@@ -2684,6 +2684,7 @@ _Appears in:_
 - [IPAddressPoolSpec](#ipaddresspoolspec)
 - [IPPrefixPoolSpec](#ipprefixpoolspec)
 - [IPPrefixSpec](#ipprefixspec)
+- [IPv4](#ipv4)
 - [InterfaceIPv4](#interfaceipv4)
 - [InterfaceIPv6](#interfaceipv6)
 - [MulticastGroups](#multicastgroups)
@@ -3125,6 +3126,7 @@ _Appears in:_
 - [NTPSpec](#ntpspec)
 - [NetworkAttachmentInterfaceStatus](#networkattachmentinterfacestatus)
 - [NetworkAttachmentSpec](#networkattachmentspec)
+- [NetworkSpec](#networkspec)
 - [NetworkVirtualizationEdgeSpec](#networkvirtualizationedgespec)
 - [NextHop](#nexthop)
 - [OSPFInterface](#ospfinterface)
@@ -6340,6 +6342,7 @@ Package v1alpha1 contains API Schema definitions for the overlay.networking.meta
 ### Resource Types
 - [Network](#network)
 - [NetworkAttachment](#networkattachment)
+- [RoutingDomain](#routingdomain)
 
 
 
@@ -6375,6 +6378,22 @@ _Appears in:_
 | Field | Description |
 | --- | --- |
 | `VLAN` | EncapsulationTypeVLAN uses IEEE 802.1Q VLAN tagging.<br /> |
+
+
+#### IPv4
+
+
+
+
+
+
+
+_Appears in:_
+- [NetworkSpec](#networkspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `address` _[IPPrefix](#ipprefix)_ | Address is the IP prefix for the SVI's Anycast Gateway |  | Format: cidr <br />Type: string <br />Required: \{\} <br /> |
 
 
 #### Network
@@ -6479,6 +6498,10 @@ NetworkSpec defines the desired state of Network
 _Appears in:_
 - [Network](#network)
 
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `routingDomainRef` _[LocalObjectReference](#localobjectreference)_ | routingDomainRef is a reference to the [RoutingDomain] that this Network is associated with, turning the Network into a Layer 3 network. |  | Optional: \{\} <br /> |
+| `ipv4` _[IPv4](#ipv4)_ | ipv4 defines the SVI's Anycast Gateway used in conjunction with the RoutingDomain |  | Optional: \{\} <br /> |
 
 
 #### NetworkStatus
@@ -6495,6 +6518,57 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Network resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### RoutingDomain
+
+
+
+RoutingDomain is the Schema for the routingdomains API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `overlay.networking.metal.ironcore.dev/v1alpha1` | | |
+| `kind` _string_ | `RoutingDomain` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  | Optional: \{\} <br /> |
+| `spec` _[RoutingDomainSpec](#routingdomainspec)_ | spec defines the desired state of RoutingDomain |  | Required: \{\} <br /> |
+| `status` _[RoutingDomainStatus](#routingdomainstatus)_ | status defines the observed state of RoutingDomain |  | Optional: \{\} <br /> |
+
+
+#### RoutingDomainSpec
+
+
+
+RoutingDomainSpec defines the desired state of RoutingDomain
+
+
+
+_Appears in:_
+- [RoutingDomain](#routingdomain)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | name of the VRF created for the RoutingDomain. |  | MaxLength: 32 <br />MinLength: 1 <br />Required: \{\} <br /> |
+
+
+#### RoutingDomainStatus
+
+
+
+RoutingDomainStatus defines the observed state of RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomain](#routingdomain)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the RoutingDomain resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
 
 
 

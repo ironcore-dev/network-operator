@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -24,6 +25,87 @@ import (
 )
 
 var _ = Describe("NetworkAttachment Controller", func() {
+	Context("When reconciling SVI gateways", func() {
+		It("preserves current gateways and removes obsolete gateways", func() {
+			network := &overlayv1alpha1.Network{
+				Name: "network", Namespace: metav1.NamespaceDefault,
+				Spec: overlayv1alpha1.NetworkSpec{IPv4: &overlayv1alpha1.IPv4{Address: v1alpha1.MustParsePrefix("192.0.2.1/24")}},
+			}
+			na := &overlayv1alpha1.NetworkAttachment{
+				Name: "attachment", Namespace: network.Namespace, UID: "attachment",
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:    v1alpha1.LocalObjectReference{Name: network.Name},
+					Encapsulation: overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 100},
+				},
+			}
+			rd := &overlayv1alpha1.RoutingDomain{Name: "routing-domain", Namespace: network.Namespace, UID: "original-routing-domain"}
+			fabric := &evpnv1alpha1.Fabric{Name: "fabric", Namespace: network.Namespace}
+			devices := map[string]*v1alpha1.Device{
+				"leaf1": {Name: "leaf1", Namespace: network.Namespace, UID: "leaf1"},
+				"leaf2": {Name: "leaf2", Namespace: network.Namespace, UID: "leaf2"},
+			}
+			builder := fake.NewClientBuilder().WithScheme(k8sClient.Scheme())
+			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}} {
+				builder.WithIndex(obj, controllerOwnerUIDKey, func(obj client.Object) []string {
+					owner := metav1.GetControllerOf(obj)
+					if owner == nil {
+						return nil
+					}
+					return []string{string(owner.UID)}
+				})
+			}
+			r := &NetworkAttachmentReconciler{Client: builder.Build(), Scheme: k8sClient.Scheme()}
+
+			By("Creating one SVI gateway per selected Device")
+			Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+			gateways := &v1alpha1.InterfaceList{}
+			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(gateways.Items).To(HaveLen(2))
+
+			By("Preserving both gateways without writes on repeated reconciliation and cleanup")
+			for range 2 {
+				Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+				Expect(r.deleteStaleResources(ctx, na, rd, devices)).To(Succeed())
+				for i := range gateways.Items {
+					original := &gateways.Items[i]
+					current := &v1alpha1.Interface{}
+					Expect(r.Get(ctx, client.ObjectKeyFromObject(original), current)).To(Succeed())
+					Expect(current.DeletionTimestamp.IsZero()).To(BeTrue())
+					Expect(current.ResourceVersion).To(Equal(original.ResourceVersion))
+					Expect(current.Spec).To(Equal(original.Spec))
+				}
+			}
+
+			By("Replacing gateways when the RoutingDomain is recreated with the same name")
+			rd = rd.DeepCopy()
+			rd.UID = "recreated-routing-domain"
+			Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+			Expect(r.deleteStaleResources(ctx, na, rd, devices)).To(Succeed())
+			for i := range gateways.Items {
+				original := &gateways.Items[i]
+				Expect(apierrors.IsNotFound(r.Get(ctx, client.ObjectKeyFromObject(original), &v1alpha1.Interface{}))).To(BeTrue())
+				device := devices[original.Spec.DeviceRef.Name]
+				current := &v1alpha1.Interface{}
+				Expect(r.Get(ctx, client.ObjectKey{Namespace: network.Namespace, Name: "routing-" + hash(rd, na, device) + "-svi"}, current)).To(Succeed())
+				Expect(current.DeletionTimestamp.IsZero()).To(BeTrue())
+				Expect(current.Spec.VrfRef).To(Equal(&v1alpha1.LocalObjectReference{Name: "routing-" + hash(rd, device) + "-vrf"}))
+			}
+
+			By("Removing only the gateway on a Device that is no longer selected")
+			delete(devices, "leaf2")
+			Expect(r.deleteStaleResources(ctx, na, rd, devices)).To(Succeed())
+			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(gateways.Items).To(HaveLen(1))
+			Expect(gateways.Items[0].Spec.DeviceRef.Name).To(Equal("leaf1"))
+			Expect(gateways.Items[0].DeletionTimestamp.IsZero()).To(BeTrue())
+
+			By("Removing the remaining gateway when the RoutingDomain is absent")
+			Expect(r.deleteStaleResources(ctx, na, nil, devices)).To(Succeed())
+			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(gateways.Items).To(BeEmpty())
+		})
+	})
+
 	Context("When reconciling a resource", func() {
 		var (
 			key        client.ObjectKey
