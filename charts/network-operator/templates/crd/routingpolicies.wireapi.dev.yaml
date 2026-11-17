@@ -223,10 +223,30 @@ spec:
                                     Communities is the list of BGP standard communities to set.
                                     The communities must be in the format defined by [RFC 1997].
                                     [RFC 1997]: https://datatracker.ietf.org/doc/html/rfc1997
+
+                                    Deprecated: Use CommunitySetRef instead. This field will be removed in a future release.
                                   items:
                                     type: string
                                   minItems: 1
                                   type: array
+                                communitySetRef:
+                                  description: |-
+                                    CommunitySetRef references a CommunitySet of type Standard in the same namespace
+                                    holding the communities to set. The CommunitySet must belong to the same device.
+                                    All members of the referenced CommunitySet must be literal community values
+                                    (no regular expressions).
+                                  properties:
+                                    name:
+                                      description: |-
+                                        Name of the referent.
+                                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                      maxLength: 63
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                  - name
+                                  type: object
+                                  x-kubernetes-map-type: atomic
                                 operation:
                                   default: Replace
                                   description: |-
@@ -236,9 +256,11 @@ spec:
                                   - Add
                                   - Replace
                                   type: string
-                              required:
-                              - communities
                               type: object
+                              x-kubernetes-validations:
+                              - message: exactly one of communities or communitySetRef
+                                  must be specified
+                                rule: has(self.communities) != has(self.communitySetRef)
                             setExtCommunity:
                               description: SetExtCommunity configures BGP extended
                                 community attributes.
@@ -248,10 +270,30 @@ spec:
                                     Communities is the list of BGP extended communities to set.
                                     The communities must be in the format defined by [RFC 4360].
                                     [RFC 4360]: https://datatracker.ietf.org/doc/html/rfc4360
+
+                                    Deprecated: Use CommunitySetRef instead. This field will be removed in a future release.
                                   items:
                                     type: string
                                   minItems: 1
                                   type: array
+                                communitySetRef:
+                                  description: |-
+                                    CommunitySetRef references a CommunitySet of type Extended in the same namespace
+                                    holding the communities to set. The CommunitySet must belong to the same device.
+                                    All members of the referenced CommunitySet must be literal community values
+                                    (no regular expressions).
+                                  properties:
+                                    name:
+                                      description: |-
+                                        Name of the referent.
+                                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                      maxLength: 63
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                  - name
+                                  type: object
+                                  x-kubernetes-map-type: atomic
                                 operation:
                                   default: Replace
                                   description: |-
@@ -261,9 +303,11 @@ spec:
                                   - Add
                                   - Replace
                                   type: string
-                              required:
-                              - communities
                               type: object
+                              x-kubernetes-validations:
+                              - message: exactly one of communities or communitySetRef
+                                  must be specified
+                                rule: has(self.communities) != has(self.communitySetRef)
                             setNextHop:
                               description: SetNextHop configures the BGP next-hop
                                 for advertised routes.
