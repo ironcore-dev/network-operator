@@ -4,6 +4,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	"github.com/ironcore-dev/network-operator/internal/apistatus"
 	"github.com/ironcore-dev/network-operator/internal/deviceutil"
 )
 
@@ -761,7 +764,54 @@ type EnsureRoutingPolicyRequest struct {
 type PolicyStatement struct {
 	Sequence   int32
 	Conditions []PolicyCondition
-	Actions    v1alpha1.PolicyActions
+	Actions    PolicyActions
+}
+
+// PolicyActions are the actions of a statement with all references resolved.
+type PolicyActions struct {
+	RouteDisposition v1alpha1.RouteDisposition
+	BgpActions       *BgpActions
+}
+
+// BgpActions are the BGP-specific actions of a statement. Unset actions are nil.
+type BgpActions struct {
+	SetCommunity    *SetCommunityAction
+	SetExtCommunity *SetCommunityAction
+	SetASPath       *v1alpha1.SetASPathAction
+	SetNextHop      *v1alpha1.SetNextHopAction
+}
+
+// SetCommunityAction sets either the members of CommunitySet or the deprecated inline Communities.
+type SetCommunityAction struct {
+	CommunitySet *v1alpha1.CommunitySet
+	Communities  []string
+	Operation    v1alpha1.CommunityOperation
+}
+
+// Values returns the community values for providers that configure them as literal values: the members of the
+// CommunitySet ordered by sequence, or the inline communities when no CommunitySet is referenced. A member holding
+// a regular expression is an invalid argument, as only literal values can be set on a route; field names the
+// referencing API field for the error.
+func (a *SetCommunityAction) Values(field string) ([]string, error) {
+	cs := a.CommunitySet
+	if cs == nil {
+		return a.Communities, nil
+	}
+	members := slices.SortedFunc(slices.Values(cs.Spec.Members), func(a, b v1alpha1.CommunityMember) int {
+		return cmp.Compare(a.Sequence, b.Sequence)
+	})
+	values := make([]string, 0, len(members))
+	for _, m := range members {
+		// '.' is not treated as a metacharacter: literal extended communities may contain IPv4 addresses.
+		if strings.ContainsAny(m.Regex, `^$*+?()[]{}|\_ `) {
+			return nil, apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+				Field:       field,
+				Description: fmt.Sprintf("member %q of CommunitySet %q is a regular expression; only literal community values can be set", m.Regex, cs.Name),
+			})
+		}
+		values = append(values, m.Regex)
+	}
+	return values, nil
 }
 
 type PolicyCondition interface{ isPolicyCondition() }

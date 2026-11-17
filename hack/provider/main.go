@@ -938,7 +938,38 @@ func performCreate(ctx context.Context, prov provider.Provider, obj client.Objec
 		for _, stmt := range res.Spec.Statements {
 			providerStmt := provider.PolicyStatement{
 				Sequence: stmt.Sequence,
-				Actions:  stmt.Actions,
+				Actions:  provider.PolicyActions{RouteDisposition: stmt.Actions.RouteDisposition},
+			}
+
+			if a := stmt.Actions.BgpActions; a != nil {
+				setCommunity := func(communities []string, ref *v1alpha1.LocalObjectReference, op v1alpha1.CommunityOperation) (*provider.SetCommunityAction, error) {
+					action := &provider.SetCommunityAction{Communities: communities, Operation: op}
+					if ref != nil {
+						cs, ok := refStore.Get(ref.Name, res.Namespace).(*v1alpha1.CommunitySet)
+						if !ok {
+							return nil, fmt.Errorf("referenced communityset %s not found in reference files for statement %d (use --ref-files)", ref.Name, stmt.Sequence)
+						}
+						action.CommunitySet = cs
+					}
+					return action, nil
+				}
+
+				bgp := &provider.BgpActions{SetASPath: a.SetASPath, SetNextHop: a.SetNextHop}
+				if c := a.SetCommunity; c != nil {
+					action, err := setCommunity(c.Communities, c.CommunitySetRef, c.Operation) //nolint:staticcheck // deprecated field, kept for backward compatibility
+					if err != nil {
+						return err
+					}
+					bgp.SetCommunity = action
+				}
+				if c := a.SetExtCommunity; c != nil {
+					action, err := setCommunity(c.Communities, c.CommunitySetRef, c.Operation) //nolint:staticcheck // deprecated field, kept for backward compatibility
+					if err != nil {
+						return err
+					}
+					bgp.SetExtCommunity = action
+				}
+				providerStmt.Actions.BgpActions = bgp
 			}
 
 			if stmt.Conditions != nil && stmt.Conditions.MatchPrefixSet != nil {
