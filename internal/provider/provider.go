@@ -4,6 +4,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	"github.com/ironcore-dev/network-operator/internal/apistatus"
 	"github.com/ironcore-dev/network-operator/internal/deviceutil"
 )
 
@@ -762,6 +765,37 @@ type PolicyStatement struct {
 	Sequence   int32
 	Conditions []PolicyCondition
 	Actions    v1alpha1.PolicyActions
+	// SetCommunitySet is the Standard CommunitySet referenced by Actions.BgpActions.SetCommunity.CommunitySetRef.
+	// It is nil when the action is not set or uses the deprecated inline communities.
+	SetCommunitySet *v1alpha1.CommunitySet
+	// SetExtCommunitySet is the Extended CommunitySet referenced by Actions.BgpActions.SetExtCommunity.CommunitySetRef.
+	// It is nil when the action is not set or uses the deprecated inline communities.
+	SetExtCommunitySet *v1alpha1.CommunitySet
+}
+
+// SetCommunityValues returns the community values of a set-community action for providers that configure them
+// as literal values: the members of the referenced CommunitySet ordered by sequence, or the deprecated inline
+// communities when no CommunitySet is referenced. A member holding a regular expression is an invalid argument,
+// as only literal values can be set on a route; field names the referencing API field for the error.
+func SetCommunityValues(inline []string, cs *v1alpha1.CommunitySet, field string) ([]string, error) {
+	if cs == nil {
+		return inline, nil
+	}
+	members := slices.SortedFunc(slices.Values(cs.Spec.Members), func(a, b v1alpha1.CommunityMember) int {
+		return cmp.Compare(a.Sequence, b.Sequence)
+	})
+	values := make([]string, 0, len(members))
+	for _, m := range members {
+		// '.' is not treated as a metacharacter: literal extended communities may contain IPv4 addresses.
+		if strings.ContainsAny(m.Regex, `^$*+?()[]{}|\_ `) {
+			return nil, apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+				Field:       field,
+				Description: fmt.Sprintf("member %q of CommunitySet %q is a regular expression; only literal community values can be set", m.Regex, cs.Name),
+			})
+		}
+		values = append(values, m.Regex)
+	}
+	return values, nil
 }
 
 type PolicyCondition interface{ isPolicyCondition() }

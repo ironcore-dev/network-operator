@@ -56,6 +56,38 @@ spec:
     - sequence: 5
       regex: "65200:[0-9][0-9]"
 
+-- communitysets/test-communityset-tag --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: CommunitySet
+metadata:
+  name: test-communityset-tag
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: BGP-COMMUNITY-TAG
+  type: Standard
+  members:
+    - sequence: 20
+      regex: "65001:200"
+    - sequence: 10
+      regex: "65001:100"
+
+-- extcommunitysets/test-extcommunityset-tag --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: CommunitySet
+metadata:
+  name: test-extcommunityset-tag
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: BGP-EXT-COMMUNITY-TAG
+  type: Extended
+  members:
+    - sequence: 10
+      regex: "65001:300"
+
 -- routingpolicies/rm-import --
 apiVersion: networking.metal.ironcore.dev/v1alpha1
 kind: RoutingPolicy
@@ -119,6 +151,18 @@ spec:
         bgpActions:
           setNextHop:
             address: "2001:db8::1"
+    - sequence: 70
+      actions:
+        routeDisposition: AcceptRoute
+        bgpActions:
+          setCommunity:
+            communitySetRef:
+              name: test-communityset-tag
+            operation: Replace
+          setExtCommunity:
+            communitySetRef:
+              name: test-extcommunityset-tag
+            operation: Add
 
 -- state/preload --
 {
@@ -189,6 +233,24 @@ spec:
                 }
               ]
             }
+          },
+          {
+            "name": "BGP-COMMUNITY-TAG",
+            "mode": "regex",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "order": 10,
+                  "action": "permit",
+                  "regex": "65001:100"
+                },
+                {
+                  "order": 20,
+                  "action": "permit",
+                  "regex": "65001:200"
+                }
+              ]
+            }
           }
         ]
       },
@@ -203,6 +265,19 @@ spec:
                   "order": 5,
                   "action": "permit",
                   "regex": "65200:[0-9][0-9]"
+                }
+              ]
+            }
+          },
+          {
+            "name": "BGP-EXT-COMMUNITY-TAG",
+            "mode": "regex",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "order": 10,
+                  "action": "permit",
+                  "regex": "65001:300"
                 }
               ]
             }
@@ -318,6 +393,35 @@ spec:
                         "addr": "2001:db8::1"
                       }
                     ]
+                  }
+                },
+                {
+                  "action": "permit",
+                  "order": 70,
+                  "srtt-items": {
+                    "additive": "enabled",
+                    "item-items": {
+                      "Item-list": [
+                        {
+                          "community": "route-target:as2-nn2:65001:300",
+                          "scope": "transitive"
+                        }
+                      ]
+                    }
+                  },
+                  "sregcomm-items": {
+                    "additive": "disabled",
+                    "noCommAttr": "disabled",
+                    "item-items": {
+                      "Item-list": [
+                        {
+                          "community": "regular:as2-nn2:65001:100"
+                        },
+                        {
+                          "community": "regular:as2-nn2:65001:200"
+                        }
+                      ]
+                    }
                   }
                 }
               ]

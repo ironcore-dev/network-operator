@@ -61,7 +61,7 @@ func NewPolicyString(name string, Statements []provider.PolicyStatement) (*Polic
 			return nil, fmt.Errorf("failed to build condition for statement %d: %w", stmt.Sequence, err)
 		}
 
-		actions, err := NewActions(stmt.Actions)
+		actions, err := NewActions(stmt)
 		if err != nil {
 			return nil, fmt.Errorf("failed to build actions for statement %d: %w", stmt.Sequence, err)
 		}
@@ -152,7 +152,8 @@ func (al *Actions) String() string {
 	return sb.String()
 }
 
-func NewActions(actions v1alpha1.PolicyActions) (Actions, error) {
+func NewActions(stmt provider.PolicyStatement) (Actions, error) {
+	actions := stmt.Actions
 	var result Actions
 	if actions.BgpActions != nil && actions.BgpActions.SetNextHop != nil {
 		return result, apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
@@ -162,15 +163,19 @@ func NewActions(actions v1alpha1.PolicyActions) (Actions, error) {
 	}
 
 	if actions.BgpActions != nil && actions.BgpActions.SetCommunity != nil {
-		result.Actions = append(result.Actions, &CommAction{
-			Values: actions.BgpActions.SetCommunity.Communities,
-		})
+		values, err := provider.SetCommunityValues(actions.BgpActions.SetCommunity.Communities, stmt.SetCommunitySet, "spec.statements[].actions.bgpActions.setCommunity.communitySetRef") //nolint:staticcheck // deprecated field, kept for backward compatibility
+		if err != nil {
+			return result, err
+		}
+		result.Actions = append(result.Actions, &CommAction{Values: values})
 	}
 
 	if actions.BgpActions != nil && actions.BgpActions.SetExtCommunity != nil {
-		result.Actions = append(result.Actions, &ExtCommAction{
-			Values: actions.BgpActions.SetExtCommunity.Communities,
-		})
+		values, err := provider.SetCommunityValues(actions.BgpActions.SetExtCommunity.Communities, stmt.SetExtCommunitySet, "spec.statements[].actions.bgpActions.setExtCommunity.communitySetRef") //nolint:staticcheck // deprecated field, kept for backward compatibility
+		if err != nil {
+			return result, err
+		}
+		result.Actions = append(result.Actions, &ExtCommAction{Values: values})
 	}
 
 	if actions.BgpActions != nil && actions.BgpActions.SetASPath != nil {
