@@ -1,0 +1,68 @@
+-- communitysets/test-communityset --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: CommunitySet
+metadata:
+  name: test-communityset
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: BGP-COMMUNITY
+  type: Standard
+  members:
+    - sequence: 10
+      regex: "65001:[0-9]+"
+    - sequence: 5
+      regex: "50000:[0-9][0-9]"
+-- communitysets/test-extcommunityset --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: CommunitySet
+metadata:
+  name: test-extcommunityset
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: BGP-EXT-COMMUNITY
+  type: Extended
+  members:
+    - sequence: 5
+      regex: "target:65200:[0-9][0-9]"
+    - sequence: 10
+      regex: "^origin:65300:[0-9]+"
+-- state/preload --
+{}
+
+-- state/expect --
+
+{
+  "routing-policy": {
+    "standard-community-set": [
+      {
+        "name": "BGP-COMMUNITY",
+        "member": [
+          "50000:[0-9][0-9]",
+          "65001:[0-9]+"
+        ]
+      }
+    ],
+    "extended-community-set": [
+      {
+        "name": "BGP-EXT-COMMUNITY",
+        "member": [
+          "^origin:65300:[0-9]+",
+          "target:65200:[0-9][0-9]"
+        ]
+      }
+    ]
+  }
+}
+
+-- state/delete --
+
+{
+  "routing-policy": {
+    "standard-community-set": [],
+    "extended-community-set": []
+  }
+}
