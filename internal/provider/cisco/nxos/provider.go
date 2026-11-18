@@ -3618,6 +3618,12 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 		sb.Patch(hmm)
 	}
 
+	if s.Spec.SyslogTimestampFormat != nil {
+		ts := new(SyslogTimestamp)
+		ts.Format = string(*s.Spec.SyslogTimestampFormat)
+		sb.Patch(ts)
+	}
+
 	// The override leaf lives under the dhcp feature tree, which only exists while the
 	// feature is enabled. Read the current feature state to decide how to realize it.
 	dhcp := &Feature{Name: FeatureDHCP}
@@ -3651,6 +3657,7 @@ func (p *Provider) ResetSystemSettings(ctx context.Context) error {
 		new(VLANReservation),
 		new(SystemJumboMTU),
 		new(DHCPRelayServerIDOverrideDisable),
+		new(SyslogTimestamp),
 	}
 	// evpn-items only exists while the EVPN feature is enabled; only reset it when present.
 	evpn := &Feature{Name: FeatureEVPN}
