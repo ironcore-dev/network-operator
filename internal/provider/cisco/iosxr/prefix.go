@@ -55,7 +55,7 @@ const (
 )
 
 type MatchPrefixLength struct {
-	EQ int8 `json:"eq,omitempty"`
-	GE int8 `json:"ge,omitempty"`
-	LE int8 `json:"le,omitempty"`
+	EQ int16 `json:"eq,omitempty"`
+	GE int16 `json:"ge,omitempty"`
+	LE int16 `json:"le,omitempty"`
 }

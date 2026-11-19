@@ -65,13 +65,13 @@ type MaskLengthRange struct {
 	// +required
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=128
-	Min int8 `json:"min"`
+	Min int16 `json:"min"`
 
 	// Maximum mask length.
 	// +required
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=128
-	Max int8 `json:"max"`
+	Max int16 `json:"max"`
 }
 
 // String returns the mask length range in OpenConfig dot-dot notation, e.g. "16..24".
