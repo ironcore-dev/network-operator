@@ -5821,6 +5821,26 @@ _Appears in:_
 | `vrfRef` _[LocalObjectReference](#localobjectreference)_ | The reference to a VRF resource used to send keepalive packets to the peer.<br />Mutually exclusive with VrfName. |  | Optional: \{\} <br /> |
 
 
+#### L2RIB
+
+
+
+L2RIB groups L2RIB duplicate host IP address detection settings,
+realized as "l2rib dup-host-ip-addr-detection" on the device.
+
+
+
+_Appears in:_
+- [SystemSpec](#systemspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `moves` _integer_ | Moves is the number of host IP moves allowed within DurationSeconds before<br />the host IP address is flagged as a duplicate (CLI: num-moves). | 5 | Maximum: 1000 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `durationSeconds` _integer_ | DurationSeconds is the detection window in seconds during which moves are<br />counted (CLI: num-moves-interval). | 180 | Maximum: 36000 <br />Minimum: 2 <br />Optional: \{\} <br /> |
+| `recoveryTimeoutSeconds` _integer_ | RecoveryTimeoutSeconds is the time in seconds after which a duplicate-marked<br />host IP address is re-evaluated (CLI: retry-timeout). Minimum is 30. | 30 | Maximum: 36000 <br />Minimum: 30 <br />Optional: \{\} <br /> |
+| `recoveryCount` _integer_ | RecoveryCount is the number of recovery attempts before the duplicate<br />detection is considered permanent (CLI: retry-count). | 5 | Maximum: 3000 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+
+
 #### LLDPConfig
 
 
@@ -6149,6 +6169,7 @@ _Appears in:_
 | `vlanLongName` _boolean_ | VlanLongName enables or disables 128-character VLAN names<br />Disabled by default. | false | Optional: \{\} <br /> |
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />Deprecated: use dhcp.relayServerIdOverrideDisable instead. This field is kept<br />only for migration and will be removed in a future release. While both are set,<br />the setting is enabled if either is true. | false | Optional: \{\} <br /> |
 | `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
+| `l2rib` _[L2RIB](#l2rib)_ | L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.<br />Configures duplicate host IP address detection<br />(CLI: "l2rib dup-host-ip-addr-detection").<br />This path only exists when the EVPN feature is enabled on the device;<br />setting it on a device without EVPN is rejected. |  | Optional: \{\} <br /> |
 
 
 #### SystemStatus
