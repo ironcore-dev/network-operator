@@ -654,7 +654,7 @@ func (p *Provider) EnsurePrefixSet(ctx context.Context, req *provider.PrefixSetR
 	s.Name = req.PrefixSet.Spec.Name
 	s.Is6 = req.PrefixSet.Is6()
 	for _, entry := range req.PrefixSet.Spec.Entries {
-		bits := int8(entry.Prefix.Bits()) // #nosec G115 -- prefix length is max 32 (IPv4) or 128 (IPv6)
+		bits := int16(entry.Prefix.Bits()) // #nosec G115 -- prefix length is max 32 (IPv4) or 128 (IPv6)
 		pfxEntry := &PrefixEntry{
 			SequenceNumber: entry.Sequence,
 			Permission:     PermissionPermit,
