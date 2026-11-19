@@ -3190,7 +3190,7 @@ _Appears in:_
 | `address` _string_ | IP address or hostname of the remote log server |  | MaxLength: 253 <br />MinLength: 1 <br />Required: \{\} <br /> |
 | `severity` _[Severity](#severity)_ | The servity level of the log messages sent to the server. |  | Enum: [Debug Info Notice Warning Error Critical Alert Emergency] <br />Required: \{\} <br /> |
 | `vrfName` _string_ | The name of the vrf used to reach the log server. |  | MaxLength: 63 <br />MinLength: 1 <br />Required: \{\} <br /> |
-| `port` _integer_ | The destination port number for syslog UDP messages to<br />the server. The default is 514. | 514 | Optional: \{\} <br /> |
+| `port` _integer_ | The destination port number for syslog UDP messages to<br />the server. The default is 514. | 514 | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 
 
 #### MACTableEntryProbe

@@ -165,6 +165,8 @@ spec:
                         The destination port number for syslog UDP messages to
                         the server. The default is 514.
                       format: int32
+                      maximum: 65535
+                      minimum: 1
                       type: integer
                     severity:
                       description: The servity level of the log messages sent to the
