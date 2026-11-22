@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"testing"
@@ -50,6 +51,14 @@ func TestSecret(t *testing.T) {
 			},
 		},
 		{
+			name: "foreign Secret only",
+			secret: &corev1.Secret{
+				Name: "test-secret", Namespace: "tenant-b",
+				Data: map[string][]byte{"foobar": []byte("baz")},
+			},
+			wantErr: true,
+		},
+		{
 			name: "missing field",
 			secret: &corev1.Secret{
 				Name:      "test-secret",
@@ -72,10 +81,9 @@ func TestSecret(t *testing.T) {
 
 			c := NewClient(client, metav1.NamespaceDefault)
 
-			v, err := c.Secret(t.Context(), &v1alpha1.SecretKeySelector{
-				Name: "test-secret",
-				Key:  "foobar",
-			})
+			var ref v1alpha1.SecretKeySelector
+			g.Expect(json.Unmarshal([]byte(`{"name":"test-secret","namespace":"tenant-b","key":"foobar"}`), &ref)).To(Succeed())
+			v, err := c.Secret(t.Context(), &ref)
 			if test.wantErr {
 				g.Expect(err).To(HaveOccurred())
 				g.Expect(v).To(BeNil())
@@ -114,6 +122,14 @@ func TestConfigMap(t *testing.T) {
 			},
 		},
 		{
+			name: "foreign ConfigMap only",
+			cm: &corev1.ConfigMap{
+				Name: "test-configmap", Namespace: "tenant-b",
+				Data: map[string]string{"foobar": "baz"},
+			},
+			wantErr: true,
+		},
+		{
 			name: "missing field",
 			cm: &corev1.ConfigMap{
 				Name:      "test-configmap",
@@ -136,10 +152,9 @@ func TestConfigMap(t *testing.T) {
 
 			c := NewClient(client, metav1.NamespaceDefault)
 
-			v, err := c.ConfigMap(t.Context(), &v1alpha1.ConfigMapKeySelector{
-				Name: "test-configmap",
-				Key:  "foobar",
-			})
+			var ref v1alpha1.ConfigMapKeySelector
+			g.Expect(json.Unmarshal([]byte(`{"name":"test-configmap","namespace":"tenant-b","key":"foobar"}`), &ref)).To(Succeed())
+			v, err := c.ConfigMap(t.Context(), &ref)
 			if test.wantErr {
 				g.Expect(err).To(HaveOccurred())
 				g.Expect(v).To(BeNil())
@@ -168,6 +183,14 @@ func TestBasicAuth(t *testing.T) {
 				},
 				Type: corev1.SecretTypeBasicAuth,
 			},
+		},
+		{
+			name: "foreign Secret only",
+			secret: &corev1.Secret{
+				Name: "test-secret", Namespace: "tenant-b", Type: corev1.SecretTypeBasicAuth,
+				Data: map[string][]byte{"username": []byte("testuser"), "password": []byte("testpass")},
+			},
+			wantErr: true,
 		},
 		{
 			name: "invalid type",
@@ -218,7 +241,9 @@ func TestBasicAuth(t *testing.T) {
 
 			c := NewClient(client, metav1.NamespaceDefault)
 
-			user, pass, err := c.BasicAuth(t.Context(), &v1alpha1.SecretReference{Name: "test-secret"})
+			var ref v1alpha1.SecretReference
+			g.Expect(json.Unmarshal([]byte(`{"name":"test-secret","namespace":"tenant-b"}`), &ref)).To(Succeed())
+			user, pass, err := c.BasicAuth(t.Context(), &ref)
 			if test.wantErr {
 				g.Expect(err).To(HaveOccurred())
 				g.Expect(user).To(BeNil())
@@ -294,6 +319,14 @@ func TestTLSSecretPEM(t *testing.T) {
 			wantCA: true,
 		},
 		{
+			name: "foreign Secret only",
+			secret: &corev1.Secret{
+				Name: "test-certificate", Namespace: "tenant-b", Type: corev1.SecretTypeTLS,
+				Data: map[string][]byte{corev1.TLSCertKey: cert.Bytes(), corev1.TLSPrivateKeyKey: key.Bytes()},
+			},
+			wantErr: true,
+		},
+		{
 			name: "invalid type",
 			secret: &corev1.Secret{
 				Name:      "test-certificate",
@@ -341,9 +374,9 @@ func TestTLSSecretPEM(t *testing.T) {
 
 			c := NewClient(client, metav1.NamespaceDefault)
 
-			result, err := c.TLSSecretPEM(t.Context(), &v1alpha1.SecretReference{
-				Name: "test-certificate",
-			})
+			var ref v1alpha1.SecretReference
+			g.Expect(json.Unmarshal([]byte(`{"name":"test-certificate","namespace":"tenant-b"}`), &ref)).To(Succeed())
+			result, err := c.TLSSecretPEM(t.Context(), &ref)
 			if test.wantErr {
 				g.Expect(err).To(HaveOccurred())
 				g.Expect(result).To(BeNil())

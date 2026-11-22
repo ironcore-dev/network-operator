@@ -296,18 +296,13 @@ func (c *ConfigBackup) SetConditions(conditions []metav1.Condition) {
 }
 
 // GetSecretRefs returns the list of SecretReferences used by this ConfigBackup.
-// Namespaces are defaulted to the ConfigBackup's namespace if not explicitly set.
+// All references resolve within the ConfigBackup's namespace.
 func (c *ConfigBackup) GetSecretRefs() []SecretReference {
 	refs := []SecretReference{}
 	if c.Spec.S3 != nil {
 		refs = append(refs, c.Spec.S3.CredentialsSecretRef)
 		if c.Spec.S3.Encryption != nil {
 			refs = append(refs, c.Spec.S3.Encryption.KeySecret.SecretReference)
-		}
-	}
-	for i := range refs {
-		if refs[i].Namespace == "" {
-			refs[i].Namespace = c.Namespace
 		}
 	}
 	return refs
