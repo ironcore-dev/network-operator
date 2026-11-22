@@ -674,7 +674,7 @@ func (r *DeviceReconciler) secretToDevices(ctx context.Context, obj client.Objec
 	requests := []ctrl.Request{}
 	for _, dev := range devices.Items {
 		if slices.ContainsFunc(dev.GetSecretRefs(), func(ref v1alpha1.SecretReference) bool {
-			return ref.Name == secret.Name && ref.Namespace == secret.Namespace
+			return ref.Name == secret.Name && dev.Namespace == secret.Namespace
 		}) {
 			log.V(2).Info("Enqueuing Device for reconciliation", "Device", klog.KObj(&dev))
 			requests = append(requests, ctrl.Request{
