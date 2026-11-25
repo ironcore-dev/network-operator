@@ -35,4 +35,8 @@ const (
 	// of NetworkAttachments sharing an encapsulation value. It is set by the
 	// overlay controller and is not consumed by controller logic.
 	EncapsulationIDLabel = "overlay.networking.metal.ironcore.dev/encapsulation-id"
+
+	// ExternalPeeringLabel is applied to all sub-resources created by an ExternalPeering controller,
+	// linking them back to the owning ExternalPeering resource.
+	ExternalPeeringLabel = "overlay.networking.metal.ironcore.dev/external-peering"
 )

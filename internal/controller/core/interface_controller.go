@@ -190,8 +190,9 @@ func (r *InterfaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// Always attempt to update the metadata/status after reconciliation
 	defer func() {
 		if !equality.Semantic.DeepEqual(orig.ObjectMeta, obj.ObjectMeta) {
-			// Pass obj.DeepCopy() to avoid Patch() modifying obj and interfering with status update below
-			if err := r.Patch(ctx, obj.DeepCopy(), client.MergeFrom(orig)); err != nil {
+			// Pass obj.DeepCopy() to avoid Patch() modifying obj and interfering with status update below.
+			// Ensure the patch is applied only to the latest resource version of the object by using optimistic locking.
+			if err := r.Patch(ctx, obj.DeepCopy(), client.MergeFromWithOptions(orig, client.MergeFromWithOptimisticLock{})); err != nil {
 				log.Error(err, "Failed to update resource metadata")
 				reterr = kerrors.NewAggregate([]error{reterr, err})
 			}
