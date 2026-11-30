@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 
@@ -406,10 +407,12 @@ func (r *FabricReconciler) reconcileSystemLoopbacks(ctx context.Context, fabric 
 	return ctrl.Result{}, nil
 }
 
-// reconcileVTEPLoopbacks ensures lo1 (primary VTEP) on VTEP devices, plus lo2 (anycast
-// VTEP) when spec.vtep.anycastVTEP is enabled. When disabled, any previously created lo2
-// Interface and Claim are removed; deleting the Claim is safe because IP stability across
-// a re-enable is handled at the allocation layer (reclaim policy / allow-binding).
+// reconcileVTEPLoopbacks ensures lo1 (primary VTEP) on every VTEP device and, when
+// spec.vtep.anycastVTEP is enabled, one shared lo2 (anycast VTEP) Claim per vtep-group
+// value with a per-device Interface referencing that shared Claim. The grouping mirrors
+// reconcileAnycastRPLoopbacks: devices carrying the same VTEPGroupLabel value form one
+// anycast group and share one IP address. When anycastVTEP is disabled, any previously
+// created per-device lo2 Interfaces and Claims are removed by deleteVTEPAnycastLoopback.
 func (r *FabricReconciler) reconcileVTEPLoopbacks(ctx context.Context, fabric *evpnv1alpha1.Fabric, state *ReconcileState) (ctrl.Result, error) {
 	selector, err := metav1.LabelSelectorAsSelector(&fabric.Spec.VTEP.DeviceSelector)
 	if err != nil {
@@ -420,28 +423,65 @@ func (r *FabricReconciler) reconcileVTEPLoopbacks(ctx context.Context, fabric *e
 		return ctrl.Result{}, fmt.Errorf("listing VTEP devices: %w", err)
 	}
 	slices.SortFunc(devices.Items, func(a, b v1alpha1.Device) int { return cmp.Compare(a.Name, b.Name) })
-	ids := []int{LoopbackVTEP}
-	if fabric.Spec.VTEP.AnycastVTEP {
-		ids = append(ids, LoopbackVTEPAnycast)
-	}
+
+	// lo1 — primary VTEP: one Claim and Interface per device, always.
 	for i := range devices.Items {
-		for _, id := range ids {
-			claimName := fmt.Sprintf("%s-%s-lo%d", fabric.Name, devices.Items[i].Name, id)
-			claim, err := r.reconcileLoopbackClaim(ctx, fabric, claimName)
-			if err != nil {
+		claimName := fmt.Sprintf("%s-%s-lo%d", fabric.Name, devices.Items[i].Name, LoopbackVTEP)
+		claim, err := r.reconcileLoopbackClaim(ctx, fabric, claimName)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		intf, err := r.reconcileLoopbackInterface(ctx, fabric, &devices.Items[i], LoopbackVTEP, claim)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if intf != nil {
+			state.loopbacks[devices.Items[i].Name] = append(state.loopbacks[devices.Items[i].Name], intf)
+		}
+	}
+
+	if !fabric.Spec.VTEP.AnycastVTEP {
+		// Disabled path: remove any lo2 Interface (and its Claim) that was previously
+		// created per-device. Group-keyed Claims are never deleted (additive only).
+		for i := range devices.Items {
+			if err := r.deleteVTEPAnycastLoopback(ctx, fabric, devices.Items[i].Name); err != nil {
 				return ctrl.Result{}, err
 			}
-			intf, err := r.reconcileLoopbackInterface(ctx, fabric, &devices.Items[i], id, claim)
+		}
+		return ctrl.Result{}, nil
+	}
+
+	// lo2 — anycast VTEP: group devices by VTEPGroupLabel value, failing hard if any
+	// device is missing the label. Grouping completes before any Claim is allocated, so
+	// a missing label aborts without side effects.
+	groups := make(map[string][]*v1alpha1.Device)
+	for i := range devices.Items {
+		groupVal, ok := devices.Items[i].Labels[evpnv1alpha1.VTEPGroupLabel]
+		if !ok {
+			r.Recorder.Eventf(fabric, nil, "Warning", evpnv1alpha1.MissingVTEPGroupLabelReason, "Reconcile",
+				"VTEP device %q is missing required label %s", devices.Items[i].Name, evpnv1alpha1.VTEPGroupLabel)
+			return ctrl.Result{}, reconcile.TerminalError(fmt.Errorf("vtep device %q is missing required label %s",
+				devices.Items[i].Name, evpnv1alpha1.VTEPGroupLabel))
+		}
+		groups[groupVal] = append(groups[groupVal], &devices.Items[i])
+	}
+	// Sort group keys for deterministic Claim allocation order.
+	groupKeys := slices.Collect(maps.Keys(groups))
+	slices.Sort(groupKeys)
+
+	for _, groupVal := range groupKeys {
+		claimName := fmt.Sprintf("%s-%s-lo%d", fabric.Name, groupVal, LoopbackVTEPAnycast)
+		claim, err := r.reconcileLoopbackClaim(ctx, fabric, claimName)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		for _, device := range groups[groupVal] {
+			intf, err := r.reconcileLoopbackInterface(ctx, fabric, device, LoopbackVTEPAnycast, claim)
 			if err != nil {
 				return ctrl.Result{}, err
 			}
 			if intf != nil {
-				state.loopbacks[devices.Items[i].Name] = append(state.loopbacks[devices.Items[i].Name], intf)
-			}
-		}
-		if !fabric.Spec.VTEP.AnycastVTEP {
-			if err := r.deleteVTEPAnycastLoopback(ctx, fabric, devices.Items[i].Name); err != nil {
-				return ctrl.Result{}, err
+				state.loopbacks[device.Name] = append(state.loopbacks[device.Name], intf)
 			}
 		}
 	}
@@ -1317,7 +1357,9 @@ func (r *FabricReconciler) reconcilePIM(ctx context.Context, deviceName string, 
 
 // reconcileVTEPNVE creates one NetworkVirtualizationEdge resource per VTEP device.
 // The NVE references lo1 (primary VTEP) as source, and lo2 (anycast VTEP) as anycast
-// source when spec.vtep.anycastVTEP is enabled.
+// source when spec.vtep.anycastVTEP is enabled. The lo2 Interface name is per-device
+// (<fabric>-<device>-lo2) and resolves to the shared group IP allocated by the
+// group-keyed Claim created by reconcileVTEPLoopbacks.
 func (r *FabricReconciler) reconcileVTEPNVE(ctx context.Context, fabric *evpnv1alpha1.Fabric, state *ReconcileState) (ctrl.Result, error) {
 	selector, err := metav1.LabelSelectorAsSelector(&fabric.Spec.VTEP.DeviceSelector)
 	if err != nil {

@@ -51,11 +51,15 @@ spec:
         clientDeviceSelector:
           matchLabels:
             networking.metal.ironcore.dev/role: evpn-leaf
-  # Leaf devices act as VTEPs with a shared anycast gateway MAC.
+  # Leaf devices act as VTEPs with a shared anycast gateway MAC and anycast VTEP address.
+  # When anycastVTEP is true, each VTEP device must carry the
+  # evpn.networking.metal.ironcore.dev/vtep-group label. Devices with the same label value
+  # share one lo2 anycast IP. Typical convention: label value = MLAG/vPC pair name.
   vtep:
     deviceSelector:
       matchLabels:
         networking.metal.ironcore.dev/role: evpn-leaf
+    anycastVTEP: true
     anycastGateway:
       virtualMAC: f0:0c:c1:5c:00:00
   # vniPool references an IndexPool from which VNIs are allocated for Networks
