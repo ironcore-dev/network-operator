@@ -88,3 +88,14 @@ const (
 	// StretchedNetworkNotSupportedReason indicates that a Network resolves to multiple Fabrics.
 	StretchedNetworkNotSupportedReason = "StretchedNetworkNotSupported"
 )
+
+// VTEP label and reason constants.
+const (
+	// VTEPGroupLabel groups VTEP devices that share one anycast VTEP (lo2) address.
+	// Devices with the same value (typically an MLAG/vPC pair) form one anycast group.
+	VTEPGroupLabel = "evpn.networking.metal.ironcore.dev/vtep-group"
+
+	// MissingVTEPGroupLabelReason indicates a selected VTEP device lacks the required
+	// vtep-group label while anycastVTEP is enabled.
+	MissingVTEPGroupLabelReason = "MissingVTEPGroupLabel"
+)

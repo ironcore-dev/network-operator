@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
@@ -114,7 +115,7 @@ var _ = Describe("Fabric Controller", func() {
 			leaf1 = &corev1alpha1.Device{
 				GenerateName: "leaf1-",
 				Namespace:    metav1.NamespaceDefault,
-				Labels:       map[string]string{"topology.kubernetes.io/zone": "test-zone", "role": "leaf"},
+				Labels:       map[string]string{"topology.kubernetes.io/zone": "test-zone", "role": "leaf", evpnv1alpha1.VTEPGroupLabel: "mlag-pair-1"},
 				Spec:         corev1alpha1.DeviceSpec{Provider: "test-provider", Endpoint: corev1alpha1.Endpoint{Address: "192.168.1.1:9339"}},
 			}
 			Expect(k8sClient.Create(ctx, leaf1)).To(Succeed())
@@ -126,7 +127,7 @@ var _ = Describe("Fabric Controller", func() {
 			leaf2 = &corev1alpha1.Device{
 				GenerateName: "leaf2-",
 				Namespace:    metav1.NamespaceDefault,
-				Labels:       map[string]string{"topology.kubernetes.io/zone": "test-zone", "role": "leaf"},
+				Labels:       map[string]string{"topology.kubernetes.io/zone": "test-zone", "role": "leaf", evpnv1alpha1.VTEPGroupLabel: "mlag-pair-1"},
 				Spec:         corev1alpha1.DeviceSpec{Provider: "test-provider", Endpoint: corev1alpha1.Endpoint{Address: "192.168.1.2:9339"}},
 			}
 			Expect(k8sClient.Create(ctx, leaf2)).To(Succeed())
@@ -272,15 +273,17 @@ var _ = Describe("Fabric Controller", func() {
 				}
 			}).Should(Succeed())
 
-			By("Verifying lo1 and lo2 Claims are created only for leaf (VTEP) devices")
+			By("Verifying lo1 Claims are created per VTEP device and one lo2 Claim per vtep-group")
 			for _, d := range []*corev1alpha1.Device{leaf1, leaf2} {
-				for _, id := range []string{"lo1", "lo2"} {
-					Eventually(func(g Gomega) {
-						claim := &poolv1alpha1.Claim{}
-						g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + d.Name + "-" + id, Namespace: metav1.NamespaceDefault}, claim)).To(Succeed())
-					}).Should(Succeed())
-				}
+				Eventually(func(g Gomega) {
+					claim := &poolv1alpha1.Claim{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + d.Name + "-lo1", Namespace: metav1.NamespaceDefault}, claim)).To(Succeed())
+				}).Should(Succeed())
 			}
+			Eventually(func(g Gomega) {
+				claim := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-mlag-pair-1-lo2", Namespace: metav1.NamespaceDefault}, claim)).To(Succeed())
+			}).Should(Succeed())
 
 			By("Verifying a single lo100 Claim is created for the spine-rp RP group")
 			Eventually(func(g Gomega) {
@@ -671,9 +674,13 @@ var _ = Describe("Fabric Controller", func() {
 				g.Expect(k8sClient.Update(ctx, f)).To(Succeed())
 			}).Should(Succeed())
 
+			// One group Claim for the shared mlag-pair-1 group (both leaf1 and leaf2).
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-mlag-pair-1-lo2", Namespace: metav1.NamespaceDefault}, &poolv1alpha1.Claim{})).To(Succeed())
+			}).Should(Succeed())
+			// Per-device Interfaces and NVE references are still per-device.
 			for _, d := range []*corev1alpha1.Device{leaf1, leaf2} {
 				Eventually(func(g Gomega) {
-					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + d.Name + "-lo2", Namespace: metav1.NamespaceDefault}, &poolv1alpha1.Claim{})).To(Succeed())
 					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + d.Name + "-lo2", Namespace: metav1.NamespaceDefault}, &corev1alpha1.Interface{})).To(Succeed())
 					nve := &corev1alpha1.NetworkVirtualizationEdge{}
 					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + d.Name + "-nve", Namespace: metav1.NamespaceDefault}, nve)).To(Succeed())
@@ -699,6 +706,306 @@ var _ = Describe("Fabric Controller", func() {
 					g.Expect(nve.Spec.AnycastSourceInterfaceRef).To(BeNil())
 				}).Should(Succeed())
 			}
+		})
+
+		It("Should create exactly one lo2 Claim for two devices sharing the same vtep-group value, and assign the same address to both Interfaces", func() {
+			// leaf1 and leaf2 both carry VTEPGroupLabel="mlag-pair-1" (set in BeforeEach).
+			By("Creating the Fabric with anycastVTEP enabled")
+			fabric := &evpnv1alpha1.Fabric{
+				GenerateName: "fabric-grp-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: evpnv1alpha1.FabricSpec{
+					DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"topology.kubernetes.io/zone": "test-zone"}},
+					Loopbacks:      evpnv1alpha1.FabricLoopbacksSpec{IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: loopbackPool.Name}},
+					Underlay: evpnv1alpha1.FabricUnderlaySpec{
+						Protocol:          evpnv1alpha1.UnderlayProtocolOSPF,
+						InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "fabric"}},
+						Addressing:        evpnv1alpha1.FabricUnderlayAddressingSpec{Unnumbered: true},
+					},
+					Overlay: evpnv1alpha1.FabricOverlaySpec{
+						Protocol: evpnv1alpha1.OverlayProtocolIBGP,
+						IBGP: &evpnv1alpha1.FabricIBGPSpec{
+							ASNumber: intstr.FromInt(65001),
+							RouteReflectors: []evpnv1alpha1.RouteReflectorGroup{{
+								Name:                 "spines",
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+						RouteTargetAllocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+							Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+						},
+					},
+					BUM: evpnv1alpha1.FabricBUMSpec{
+						Type:                  evpnv1alpha1.BUMTypeMulticast,
+						DefaultMulticastGroup: &defaultMulticastGroup,
+						PIM: &evpnv1alpha1.FabricPIMSpec{
+							AnycastRendezvousPoints: []evpnv1alpha1.AnycastRendezvousPoint{{
+								Name:                 "spine-rp",
+								MulticastGroups:      []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix("224.0.0.0/4")},
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+					},
+					VTEP: evpnv1alpha1.FabricVTEPSpec{
+						DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+						AnycastVTEP:    true,
+					},
+					VNIPool: corev1alpha1.TypedLocalObjectReference{APIVersion: poolv1alpha1.GroupVersion.String(), Kind: "IndexPool", Name: indexPool.Name},
+				},
+			}
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, fabric))).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+				Eventually(func(g Gomega) {
+					list := &poolv1alpha1.ClaimList{}
+					g.Expect(k8sClient.List(ctx, list, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+					g.Expect(list.Items).To(BeEmpty())
+				}).Should(Succeed())
+			})
+
+			By("Verifying exactly one lo2 Claim exists for the group")
+			groupClaimName := fabric.Name + "-mlag-pair-1-lo2"
+			Eventually(func(g Gomega) {
+				claim := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: groupClaimName, Namespace: metav1.NamespaceDefault}, claim)).To(Succeed())
+			}).Should(Succeed())
+			Consistently(func(g Gomega) {
+				claimList := &poolv1alpha1.ClaimList{}
+				g.Expect(k8sClient.List(ctx, claimList, client.InNamespace(metav1.NamespaceDefault),
+					client.MatchingLabels{evpnv1alpha1.FabricLabel: fabric.Name})).To(Succeed())
+				lo2Claims := make([]poolv1alpha1.Claim, 0)
+				for _, c := range claimList.Items {
+					if len(c.Name) >= 3 && c.Name[len(c.Name)-3:] == "lo2" {
+						lo2Claims = append(lo2Claims, c)
+					}
+				}
+				g.Expect(lo2Claims).To(HaveLen(1), "expected exactly one lo2 Claim for the fabric")
+			}, "2s").Should(Succeed())
+
+			By("Verifying both devices' lo2 Interfaces are created and reference the same address")
+			Eventually(func(g Gomega) {
+				intf1 := &corev1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + leaf1.Name + "-lo2", Namespace: metav1.NamespaceDefault}, intf1)).To(Succeed())
+				g.Expect(intf1.Spec.IPv4).NotTo(BeNil())
+				g.Expect(intf1.Spec.IPv4.Addresses).To(HaveLen(1))
+
+				intf2 := &corev1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + leaf2.Name + "-lo2", Namespace: metav1.NamespaceDefault}, intf2)).To(Succeed())
+				g.Expect(intf2.Spec.IPv4).NotTo(BeNil())
+				g.Expect(intf2.Spec.IPv4.Addresses).To(HaveLen(1))
+
+				g.Expect(intf1.Spec.IPv4.Addresses[0]).To(Equal(intf2.Spec.IPv4.Addresses[0]),
+					"both devices in the same vtep-group must share the same anycast lo2 address")
+			}).Should(Succeed())
+		})
+
+		It("Should create two distinct lo2 Claims for two devices in different vtep-group values", func() {
+			By("Patching leaf2 to use a different vtep-group value than leaf1")
+			Eventually(func(g Gomega) {
+				d := &corev1alpha1.Device{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(leaf2), d)).To(Succeed())
+				d.Labels[evpnv1alpha1.VTEPGroupLabel] = "mlag-pair-2"
+				g.Expect(k8sClient.Update(ctx, d)).To(Succeed())
+			}).Should(Succeed())
+			DeferCleanup(func() {
+				// Restore leaf2 to mlag-pair-1 for other tests.
+				Eventually(func(g Gomega) {
+					d := &corev1alpha1.Device{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(leaf2), d)).To(Succeed())
+					d.Labels[evpnv1alpha1.VTEPGroupLabel] = "mlag-pair-1"
+					g.Expect(k8sClient.Update(ctx, d)).To(Succeed())
+				}).Should(Succeed())
+			})
+
+			By("Creating the Fabric with anycastVTEP enabled")
+			fabric := &evpnv1alpha1.Fabric{
+				GenerateName: "fabric-2grp-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: evpnv1alpha1.FabricSpec{
+					DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"topology.kubernetes.io/zone": "test-zone"}},
+					Loopbacks:      evpnv1alpha1.FabricLoopbacksSpec{IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: loopbackPool.Name}},
+					Underlay: evpnv1alpha1.FabricUnderlaySpec{
+						Protocol:          evpnv1alpha1.UnderlayProtocolOSPF,
+						InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "fabric"}},
+						Addressing:        evpnv1alpha1.FabricUnderlayAddressingSpec{Unnumbered: true},
+					},
+					Overlay: evpnv1alpha1.FabricOverlaySpec{
+						Protocol: evpnv1alpha1.OverlayProtocolIBGP,
+						IBGP: &evpnv1alpha1.FabricIBGPSpec{
+							ASNumber: intstr.FromInt(65002),
+							RouteReflectors: []evpnv1alpha1.RouteReflectorGroup{{
+								Name:                 "spines",
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+						RouteTargetAllocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+							Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+						},
+					},
+					BUM: evpnv1alpha1.FabricBUMSpec{
+						Type:                  evpnv1alpha1.BUMTypeMulticast,
+						DefaultMulticastGroup: &defaultMulticastGroup,
+						PIM: &evpnv1alpha1.FabricPIMSpec{
+							AnycastRendezvousPoints: []evpnv1alpha1.AnycastRendezvousPoint{{
+								Name:                 "spine-rp",
+								MulticastGroups:      []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix("224.0.0.0/4")},
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+					},
+					VTEP: evpnv1alpha1.FabricVTEPSpec{
+						DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+						AnycastVTEP:    true,
+					},
+					VNIPool: corev1alpha1.TypedLocalObjectReference{APIVersion: poolv1alpha1.GroupVersion.String(), Kind: "IndexPool", Name: indexPool.Name},
+				},
+			}
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, fabric))).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+				Eventually(func(g Gomega) {
+					list := &poolv1alpha1.ClaimList{}
+					g.Expect(k8sClient.List(ctx, list, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+					g.Expect(list.Items).To(BeEmpty())
+				}).Should(Succeed())
+			})
+
+			By("Verifying two distinct lo2 Claims are created — one per group")
+			group1ClaimName := fabric.Name + "-mlag-pair-1-lo2"
+			group2ClaimName := fabric.Name + "-mlag-pair-2-lo2"
+			Eventually(func(g Gomega) {
+				claim1 := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: group1ClaimName, Namespace: metav1.NamespaceDefault}, claim1)).To(Succeed())
+				claim2 := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: group2ClaimName, Namespace: metav1.NamespaceDefault}, claim2)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Verifying the two lo2 Claims resolve to distinct addresses")
+			Eventually(func(g Gomega) {
+				claim1 := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: group1ClaimName, Namespace: metav1.NamespaceDefault}, claim1)).To(Succeed())
+				g.Expect(claim1.Status.Value).NotTo(BeEmpty())
+
+				claim2 := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: group2ClaimName, Namespace: metav1.NamespaceDefault}, claim2)).To(Succeed())
+				g.Expect(claim2.Status.Value).NotTo(BeEmpty())
+
+				g.Expect(claim1.Status.Value).NotTo(Equal(claim2.Status.Value),
+					"each vtep-group must receive a distinct anycast IP")
+			}).Should(Succeed())
+		})
+
+		It("Should set Fabric Ready=False with reason MissingVTEPGroupLabel when a selected VTEP device lacks the vtep-group label", func() {
+			By("Removing the vtep-group label from leaf1")
+			Eventually(func(g Gomega) {
+				d := &corev1alpha1.Device{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(leaf1), d)).To(Succeed())
+				delete(d.Labels, evpnv1alpha1.VTEPGroupLabel)
+				g.Expect(k8sClient.Update(ctx, d)).To(Succeed())
+			}).Should(Succeed())
+			DeferCleanup(func() {
+				// Restore label so other tests are not affected.
+				Eventually(func(g Gomega) {
+					d := &corev1alpha1.Device{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(leaf1), d)).To(Succeed())
+					if d.Labels == nil {
+						d.Labels = make(map[string]string)
+					}
+					d.Labels[evpnv1alpha1.VTEPGroupLabel] = "mlag-pair-1"
+					g.Expect(k8sClient.Update(ctx, d)).To(Succeed())
+				}).Should(Succeed())
+			})
+
+			By("Creating the Fabric with anycastVTEP enabled")
+			fabric := &evpnv1alpha1.Fabric{
+				GenerateName: "fabric-nolabel-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: evpnv1alpha1.FabricSpec{
+					DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"topology.kubernetes.io/zone": "test-zone"}},
+					Loopbacks:      evpnv1alpha1.FabricLoopbacksSpec{IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: loopbackPool.Name}},
+					Underlay: evpnv1alpha1.FabricUnderlaySpec{
+						Protocol:          evpnv1alpha1.UnderlayProtocolOSPF,
+						InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "fabric"}},
+						Addressing:        evpnv1alpha1.FabricUnderlayAddressingSpec{Unnumbered: true},
+					},
+					Overlay: evpnv1alpha1.FabricOverlaySpec{
+						Protocol: evpnv1alpha1.OverlayProtocolIBGP,
+						IBGP: &evpnv1alpha1.FabricIBGPSpec{
+							ASNumber: intstr.FromInt(65003),
+							RouteReflectors: []evpnv1alpha1.RouteReflectorGroup{{
+								Name:                 "spines",
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+						RouteTargetAllocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+							Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+						},
+					},
+					BUM: evpnv1alpha1.FabricBUMSpec{
+						Type:                  evpnv1alpha1.BUMTypeMulticast,
+						DefaultMulticastGroup: &defaultMulticastGroup,
+						PIM: &evpnv1alpha1.FabricPIMSpec{
+							AnycastRendezvousPoints: []evpnv1alpha1.AnycastRendezvousPoint{{
+								Name:                 "spine-rp",
+								MulticastGroups:      []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix("224.0.0.0/4")},
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+					},
+					VTEP: evpnv1alpha1.FabricVTEPSpec{
+						DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+						AnycastVTEP:    true,
+					},
+					VNIPool: corev1alpha1.TypedLocalObjectReference{APIVersion: poolv1alpha1.GroupVersion.String(), Kind: "IndexPool", Name: indexPool.Name},
+				},
+			}
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, fabric))).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+				Eventually(func(g Gomega) {
+					list := &poolv1alpha1.ClaimList{}
+					g.Expect(k8sClient.List(ctx, list, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+					g.Expect(list.Items).To(BeEmpty())
+				}).Should(Succeed())
+			})
+
+			By("Verifying Fabric has Ready=False")
+			// RecomputeReady sets Ready=False with reason "NotReady" (from corev1alpha1.NotReadyReason)
+			// when any sub-condition is False. The MissingVTEPGroupLabelReason appears in the
+			// recorded Event, not in the Ready condition itself.
+			Eventually(func(g Gomega) {
+				f := &evpnv1alpha1.Fabric{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(fabric), f)).To(Succeed())
+				readyCond := meta.FindStatusCondition(f.Status.Conditions, corev1alpha1.ReadyCondition)
+				g.Expect(readyCond).NotTo(BeNil(), "Ready condition must be set")
+				g.Expect(readyCond.Status).NotTo(Equal(metav1.ConditionTrue))
+			}).Should(Succeed())
+
+			By("Verifying no lo2 Claim or Interface is created for either leaf device")
+			Consistently(func(g Gomega) {
+				claimList := &poolv1alpha1.ClaimList{}
+				g.Expect(k8sClient.List(ctx, claimList, client.InNamespace(metav1.NamespaceDefault),
+					client.MatchingLabels{evpnv1alpha1.FabricLabel: fabric.Name})).To(Succeed())
+				for _, c := range claimList.Items {
+					g.Expect(c.Name).NotTo(ContainSubstring("lo2"),
+						"no lo2 Claim should be created when a device is missing the vtep-group label")
+				}
+				for _, d := range []*corev1alpha1.Device{leaf1, leaf2} {
+					g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{
+						Name:      fabric.Name + "-" + d.Name + "-lo2",
+						Namespace: metav1.NamespaceDefault,
+					}, &corev1alpha1.Interface{}))).To(BeTrue())
+				}
+			}, "2s").Should(Succeed())
 		})
 	})
 
