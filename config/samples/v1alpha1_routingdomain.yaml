@@ -7,3 +7,19 @@ metadata:
   name: routingdomain-sample
 spec:
   name: routingdomain-sample
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: RoutingDomain
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+    # Pins the VNI instead of allocating one from a pool. The value is taken
+    # verbatim; the webhook enforces range (1..16777214) and immutability.
+    # The caller must ensure uniqueness across Networks and RoutingDomains in
+    # the namespace. Duplicate detection uses uncached reads but is best-effort:
+    # concurrent creates can admit duplicate VNIs.
+    evpn.wireapi.dev/dangerously-set-vni: "10001"
+  name: routingdomain-static-vni-sample
+spec:
+  name: routingdomain-static-vni-sample

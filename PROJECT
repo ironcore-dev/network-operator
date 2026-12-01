@@ -465,6 +465,9 @@ resources:
   kind: Network
   path: github.com/ironcore-dev/network-operator/api/overlay/v1alpha1
   version: v1alpha1
+  webhooks:
+    validation: true
+    webhookVersion: v1
 - api:
     crdVersion: v1
     namespaced: true
@@ -483,6 +486,9 @@ resources:
   kind: RoutingDomain
   path: github.com/ironcore-dev/network-operator/api/overlay/v1alpha1
   version: v1alpha1
+  webhooks:
+    validation: true
+    webhookVersion: v1
 - api:
     crdVersion: v1
     namespaced: true

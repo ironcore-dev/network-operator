@@ -256,6 +256,43 @@ var _ = Describe("Network Controller", func() {
 			}).Should(Succeed())
 		})
 
+		It("waits for a forwarding context when a pinned Network has no attachments", func() {
+			By("Pinning a VNI on the Network and removing its attachment")
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				if net.Labels == nil {
+					net.Labels = map[string]string{}
+				}
+				net.Labels[evpnv1alpha1.DangerouslySetVNILabel] = "54321"
+				g.Expect(k8sClient.Update(ctx, net)).To(Succeed())
+			}).Should(Succeed())
+
+			na := &overlayv1alpha1.NetworkAttachment{Name: key.Name, Namespace: key.Namespace}
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, na))).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &overlayv1alpha1.NetworkAttachment{}))).To(BeTrue())
+			}).Should(Succeed())
+
+			By("Reporting WaitingForDependencies without creating any VNI Claim")
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				g.Expect(net.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", v1alpha1.WaitingForDependenciesReason),
+					HaveField("Message", "Waiting for NetworkAttachments to resolve a forwarding context"),
+				)))
+			}).Should(Succeed())
+
+			Consistently(func(g Gomega) {
+				claims := &poolv1alpha1.ClaimList{}
+				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkLabel: key.Name})).To(Succeed())
+				g.Expect(claims.Items).To(BeEmpty())
+			}).Should(Succeed())
+		})
+
 		It("waits for attachment resolution and recovers when an Interface matches", func() {
 			By("Waiting without allocating while no Interface matches the attachment")
 			Eventually(func(g Gomega) {

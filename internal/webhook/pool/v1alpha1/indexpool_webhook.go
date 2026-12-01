@@ -25,7 +25,7 @@ func SetupIndexPoolWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-pool-wireapi.dev-v1alpha1-indexpool,mutating=false,failurePolicy=fail,sideEffects=None,groups=pool.wireapi.dev,resources=indexpools,verbs=create;update,versions=v1alpha1,name=indexpool-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-pool-wireapi-dev-v1alpha1-indexpool,mutating=false,failurePolicy=fail,sideEffects=None,groups=pool.wireapi.dev,resources=indexpools,verbs=create;update,versions=v1alpha1,name=indexpool-v1alpha1.kb.io,admissionReviewVersions=v1
 
 // IndexPoolCustomValidator struct is responsible for validating the IndexPool resource
 // when it is created, updated, or deleted.

@@ -439,6 +439,138 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			}).Should(Succeed())
 		})
 
+		It("pins the EVPNInstance VNI from the dangerously-set-vni label", func() {
+			By("Pinning a VNI outside the Fabric VNI pool via the label on the Network before any Interface matches")
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				if net.Labels == nil {
+					net.Labels = map[string]string{}
+				}
+				net.Labels[evpnv1alpha1.DangerouslySetVNILabel] = "54321"
+				g.Expect(k8sClient.Update(ctx, net)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Creating a matching trunk Interface so the attachment selects a Device")
+			intf := &v1alpha1.Interface{
+				GenerateName: "attachment-interface-",
+				Namespace:    key.Namespace,
+				Labels:       map[string]string{"pod": "ap101"},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceKey.Name},
+					Name:       "Ethernet1/1",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+					Switchport: &v1alpha1.Switchport{Mode: v1alpha1.SwitchportModeTrunk},
+				},
+			}
+			Expect(k8sClient.Create(ctx, intf)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, intf))).To(Succeed())
+			})
+
+			na := &overlayv1alpha1.NetworkAttachment{}
+			Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+
+			By("Realizing the EVPNInstance with the pinned VNI and expected route target")
+			// The attachment picks up the pinned VNI from its parent Network's label.
+			// RouteTarget = ASN(65000):LocalAdministrator, where
+			// LocalAdministrator = (1<<28) | VNI(54321) = 268489777.
+			Eventually(func(g Gomega) {
+				current := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				g.Expect(current.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionTrue),
+					HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				g.Expect(net.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(evis.Items[0].Spec.VNI).To(Equal(int32(54321)))
+				g.Expect(evis.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.EVPNRouteTarget{{Value: "65000:268489777", Action: v1alpha1.RouteTargetActionBoth}}))
+
+				By("Not propagating the dangerously-set-vni label onto the EVPNInstance")
+				g.Expect(evis.Items[0].Labels).NotTo(HaveKey(evpnv1alpha1.DangerouslySetVNILabel))
+			}).Should(Succeed())
+
+			By("Bypassing pool allocation entirely: the pinned Network creates no VNI Claim")
+			// With the label on the Network, the Network controller skips pool allocation
+			// and uses the pinned VNI directly, so no Claim is created for the Network.
+			Consistently(func(g Gomega) {
+				claims := &poolv1alpha1.ClaimList{}
+				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkLabel: key.Name})).To(Succeed())
+				g.Expect(claims.Items).To(BeEmpty())
+			}).Should(Succeed())
+		})
+
+		It("persists pinned route-target errors on the attachment instead of retaining Ready", func() {
+			By("Pinning a VNI on the Network and creating a matching trunk Interface")
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				if net.Labels == nil {
+					net.Labels = map[string]string{}
+				}
+				net.Labels[evpnv1alpha1.DangerouslySetVNILabel] = "54321"
+				g.Expect(k8sClient.Update(ctx, net)).To(Succeed())
+			}).Should(Succeed())
+
+			intf := &v1alpha1.Interface{
+				GenerateName: "attachment-interface-",
+				Namespace:    key.Namespace,
+				Labels:       map[string]string{"pod": "ap101"},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceKey.Name},
+					Name:       "Ethernet1/1",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+					Switchport: &v1alpha1.Switchport{Mode: v1alpha1.SwitchportModeTrunk},
+				},
+			}
+			Expect(k8sClient.Create(ctx, intf)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, intf))).To(Succeed())
+			})
+
+			By("Waiting for the attachment to report Ready before introducing an unsupported Fabric ASN")
+			Eventually(func(g Gomega) {
+				current := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				g.Expect(current.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionTrue),
+					HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+			}).Should(Succeed())
+
+			By("Updating the Fabric iBGP ASN to a 4-byte value unsupported by ASNDerived route targets")
+			Eventually(func(g Gomega) {
+				fabric := &evpnv1alpha1.Fabric{}
+				g.Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
+				fabric.Spec.Overlay.IBGP.ASNumber = intstr.FromInt(65536)
+				g.Expect(k8sClient.Update(ctx, fabric)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Reporting Ready=False with UnsupportedASNumber on the NetworkAttachment")
+			Eventually(func(g Gomega) {
+				current := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				g.Expect(current.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", evpnv1alpha1.UnsupportedASNumberReason),
+				)))
+			}).Should(Succeed())
+		})
+
 		It("shares the Network allocation between attachments", func() {
 			By("Creating an unresolved attachment that must not block allocation")
 			unresolved := &overlayv1alpha1.NetworkAttachment{
