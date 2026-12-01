@@ -170,9 +170,9 @@ spec:
                 minimum: 1
                 type: integer
               syslogTimestampFormat:
-                description: |-
-                  SyslogTimestampFormat sets the granularity of timestamps in syslog messages.
-                  When unset, no timestamp format is configured and the device default applies.
+                default: seconds
+                description: SyslogTimestampFormat sets the granularity of timestamps
+                  in syslog messages.
                 enum:
                 - microseconds
                 - milliseconds
@@ -186,6 +186,7 @@ spec:
                 type: boolean
             required:
             - deviceRef
+            - syslogTimestampFormat
             type: object
           status:
             description: |-
