@@ -71,6 +71,10 @@ spec:
         "systemJumboMtu": 9216
       }
     },
-    "syslog-items": {}
+    "syslog-items": {
+      "timestamp-items": {
+        "format": "seconds"
+      }
+    }
   }
 }

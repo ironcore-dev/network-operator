@@ -76,9 +76,8 @@ type SystemSpec struct {
 	L2RIB *L2RIB `json:"l2rib,omitempty"`
 
 	// SyslogTimestampFormat sets the granularity of timestamps in syslog messages.
-	// When unset, no timestamp format is configured and the device default applies.
-	// +optional
-	SyslogTimestampFormat *SyslogTimestampFormat `json:"syslogTimestampFormat,omitempty"`
+	// +kubebuilder:default=seconds
+	SyslogTimestampFormat SyslogTimestampFormat `json:"syslogTimestampFormat"`
 }
 
 // DHCP groups DHCP-related system settings. These require the dhcp feature,

@@ -4,7 +4,8 @@
 package nxos
 
 import (
-	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	nxv1alpha1 "github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1"
+	corev1alpha1 "github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 	"github.com/ironcore-dev/network-operator/internal/transport/gnmiext"
 )
 
@@ -15,6 +16,7 @@ var (
 	_ gnmiext.DataElement = (*SyslogRemoteItems)(nil)
 	_ gnmiext.DataElement = (*SyslogFacilityItems)(nil)
 	_ gnmiext.DataElement = (*SyslogTimestamp)(nil)
+	_ gnmiext.Defaultable = (*SyslogTimestamp)(nil)
 )
 
 type SyslogOrigin struct {
@@ -92,6 +94,10 @@ func (*SyslogTimestamp) XPath() string {
 	return "System/syslog-items/timestamp-items"
 }
 
+func (s *SyslogTimestamp) Default() {
+	s.Format = string(nxv1alpha1.SyslogTimestampFormatSeconds)
+}
+
 type Transport string
 
 const (
@@ -112,23 +118,23 @@ const (
 	Debug         SeverityLevel = "debugging"
 )
 
-func SeverityLevelFrom(v v1alpha1.Severity) SeverityLevel {
+func SeverityLevelFrom(v corev1alpha1.Severity) SeverityLevel {
 	switch v {
-	case v1alpha1.SeverityEmergency:
+	case corev1alpha1.SeverityEmergency:
 		return Emergency
-	case v1alpha1.SeverityAlert:
+	case corev1alpha1.SeverityAlert:
 		return Alert
-	case v1alpha1.SeverityCritical:
+	case corev1alpha1.SeverityCritical:
 		return Critical
-	case v1alpha1.SeverityError:
+	case corev1alpha1.SeverityError:
 		return Error
-	case v1alpha1.SeverityWarning:
+	case corev1alpha1.SeverityWarning:
 		return Warning
-	case v1alpha1.SeverityNotice:
+	case corev1alpha1.SeverityNotice:
 		return Notice
-	case v1alpha1.SeverityInfo:
+	case corev1alpha1.SeverityInfo:
 		return Informational
-	case v1alpha1.SeverityDebug:
+	case corev1alpha1.SeverityDebug:
 		return Debug
 	default:
 		return Informational

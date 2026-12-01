@@ -1327,7 +1327,7 @@ func (in *System) DeepCopyInto(out *System) {
 	*out = *in
 	out.TypeMeta = in.TypeMeta
 	in.ObjectMeta.DeepCopyInto(&out.ObjectMeta)
-	in.Spec.DeepCopyInto(&out.Spec)
+	out.Spec = in.Spec
 	in.Status.DeepCopyInto(&out.Status)
 }
 
@@ -1389,11 +1389,6 @@ func (in *SystemSpec) DeepCopyInto(out *SystemSpec) {
 	if in.L2RIB != nil {
 		in, out := &in.L2RIB, &out.L2RIB
 		*out = new(L2RIB)
-		**out = **in
-	}
-	if in.SyslogTimestampFormat != nil {
-		in, out := &in.SyslogTimestampFormat, &out.SyslogTimestampFormat
-		*out = new(SyslogTimestampFormat)
 		**out = **in
 	}
 }

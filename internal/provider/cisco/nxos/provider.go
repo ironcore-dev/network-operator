@@ -3595,8 +3595,8 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 
 	sys := new(SystemJumboMTU)
 	*sys = SystemJumboMTU(s.Spec.JumboMTU)
-
-	sb.Patch(long, res, sys)
+	ts := &SyslogTimestamp{Format: string(s.Spec.SyslogTimestampFormat)}
+	sb.Patch(long, res, sys, ts)
 
 	// The evpn-items path only exists while the EVPN feature is enabled. Writing it on a
 	// device without EVPN is rejected, so require the feature when the user configures l2rib.
@@ -3616,12 +3616,6 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 		hmm.Dhrtimeout = cmp.Or(uint16(s.Spec.L2RIB.RecoveryTimeoutSeconds), hmmFwdEvpnDefaultRecoveryTimeout) //nolint:gosec // validated: max 36000 fits uint16
 		hmm.Dhrcount = cmp.Or(uint16(s.Spec.L2RIB.RecoveryCount), hmmFwdEvpnDefaultRecoveryCount)              //nolint:gosec // validated: max 3000 fits uint16
 		sb.Patch(hmm)
-	}
-
-	if s.Spec.SyslogTimestampFormat != nil {
-		ts := new(SyslogTimestamp)
-		ts.Format = string(*s.Spec.SyslogTimestampFormat)
-		sb.Patch(ts)
 	}
 
 	// The override leaf lives under the dhcp feature tree, which only exists while the

@@ -43,10 +43,11 @@ var _ = Describe("System Controller", func() {
 				Name:      name,
 				Namespace: metav1.NamespaceDefault,
 				Spec: nxv1alpha1.SystemSpec{
-					DeviceRef:    v1alpha1.LocalObjectReference{Name: name},
-					JumboMTU:     9216,
-					ReservedVlan: 3986,
-					VlanLongName: true,
+					DeviceRef:             v1alpha1.LocalObjectReference{Name: name},
+					JumboMTU:              9216,
+					ReservedVlan:          3986,
+					VlanLongName:          true,
+					SyslogTimestampFormat: nxv1alpha1.SyslogTimestampFormatSeconds,
 				},
 			}
 			Expect(k8sClient.Create(ctx, resource)).To(Succeed())
