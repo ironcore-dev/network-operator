@@ -5125,5 +5125,5 @@ func (p *Provider) GetMacSecStatus(ctx context.Context, req *provider.EnsureMacS
 }
 
 func init() {
-	provider.Register("nx.cisco.networking.metal.ironcore.dev", NewProvider)
+	provider.Register("nx.cisco.wireapi.dev", NewProvider)
 }

@@ -17,7 +17,7 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "dns-editor-role" "context" $) }}
 rules:
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - dns
   verbs:
@@ -29,7 +29,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - dns/status
   verbs:

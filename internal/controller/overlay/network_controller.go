@@ -36,9 +36,9 @@ type NetworkReconciler struct {
 	Recorder events.EventRecorder
 }
 
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks/finalizers,verbs=update
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks/finalizers,verbs=update
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to

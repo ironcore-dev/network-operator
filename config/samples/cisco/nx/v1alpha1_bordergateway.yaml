@@ -1,4 +1,4 @@
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: BorderGateway
 metadata:
   labels:
@@ -26,7 +26,7 @@ spec:
     - level: "20.0"
       traffic: Unicast
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:

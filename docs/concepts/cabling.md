@@ -18,7 +18,7 @@ There are two mechanisms, depending on whether the remote end is managed by the 
 ### Label — the operator manages both interfaces
 
 When both sides of a physical link are managed by the operator (i.e. both have an `Interface`
-resource in the same namespace), use the `networking.metal.ironcore.dev/interface-neighbor`
+resource in the same namespace), use the `wireapi.dev/interface-neighbor`
 **label**. The label value is the name of the peer `Interface` resource. Because both ends are
 known, the controller can cross-validate the device hostname and port name expressed in the
 **label** against the hostname and port name in the remote interface just through the
@@ -42,8 +42,8 @@ Kubernetes API.
 Following this example, the user can label both interfaces and trigger a validation — assuming
 `LLDP` is configured — with:
 ```bash
-kubectl label interface leaf-01-eth1-1 networking.metal.ironcore.dev/interface-neighbor=spine-01-eth1-48
-kubectl label interface spine-01-eth1-48 networking.metal.ironcore.dev/interface-neighbor=leaf-01-eth1-1
+kubectl label interface leaf-01-eth1-1 wireapi.dev/interface-neighbor=spine-01-eth1-48
+kubectl label interface spine-01-eth1-48 wireapi.dev/interface-neighbor=leaf-01-eth1-1
 ```
 
 The controller resolves the referenced `Interface`, looks up the owning `Device`'s hostname, and
@@ -77,7 +77,7 @@ This means that if you enable DNS on your devices, you should ensure that:
 
 When the remote end is **not** managed by the operator (e.g. a compute node that does not
 belong to the fabric), there is no `Interface` resource to reference. In this case, use the
-`networking.metal.ironcore.dev/interface-neighbor-raw` **annotation**. The value is a raw
+`wireapi.dev/interface-neighbor-raw` **annotation**. The value is a raw
 identifier in the format `<deviceIdentifier>::<portID>`, where `deviceIdentifier` can be
 either the LLDP Chassis ID (e.g. a MAC address) or the LLDP System Name.
 
@@ -98,7 +98,7 @@ either the LLDP Chassis ID (e.g. a MAC address) or the LLDP System Name.
 
 The user can then annotate the managed `Interface` with:
 ```bash
-kubectl annotate interface leaf-01-eth1-2 networking.metal.ironcore.dev/interface-neighbor-raw="server-01::Ethernet1/48"
+kubectl annotate interface leaf-01-eth1-2 wireapi.dev/interface-neighbor-raw="server-01::Ethernet1/48"
 ```
 
 The controller checks the annotation value against the `chassisID` and `systemName`

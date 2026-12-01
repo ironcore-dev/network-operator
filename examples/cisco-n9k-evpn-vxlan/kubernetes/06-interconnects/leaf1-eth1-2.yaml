@@ -1,9 +1,9 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
-    networking.metal.ironcore.dev/role: fabric
-    networking.metal.ironcore.dev/interface-neighbor: spine2-eth1-1
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: spine2-eth1-1
   name: leaf1-eth1-2
 spec:
   deviceRef:

@@ -17,7 +17,7 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "overlay-networkattachment-viewer-role" "context" $) }}
 rules:
 - apiGroups:
-  - overlay.networking.metal.ironcore.dev
+  - overlay.wireapi.dev
   resources:
   - networkattachments
   verbs:
@@ -25,7 +25,7 @@ rules:
   - list
   - watch
 - apiGroups:
-  - overlay.networking.metal.ironcore.dev
+  - overlay.wireapi.dev
   resources:
   - networkattachments/status
   verbs:

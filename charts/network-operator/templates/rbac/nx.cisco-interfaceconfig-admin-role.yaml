@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "nx" "context" $) }}.cisco-interfaceconfig-admin-role
 rules:
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - interfaceconfigs
   verbs:
   - '*'
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - interfaceconfigs/status
   verbs:

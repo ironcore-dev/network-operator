@@ -11,7 +11,7 @@ import (
 
 var (
 	// GroupVersion is group version used to register these objects.
-	GroupVersion = schema.GroupVersion{Group: "evpn.networking.metal.ironcore.dev", Version: "v1alpha1"}
+	GroupVersion = schema.GroupVersion{Group: "evpn.wireapi.dev", Version: "v1alpha1"}
 
 	// SchemeBuilder is used to add go types to the GroupVersionKind scheme.
 	SchemeBuilder = runtime.NewSchemeBuilder(func(s *runtime.Scheme) error {
@@ -25,20 +25,20 @@ var (
 
 const (
 	// FinalizerName is the identifier used by evpn controllers to perform cleanup before a resource is deleted.
-	FinalizerName = "evpn.networking.metal.ironcore.dev/finalizer"
+	FinalizerName = "evpn.wireapi.dev/finalizer"
 
 	// FabricLabel is applied to all sub-resources created by a Fabric controller,
 	// with the value set to the owning Fabric's name.
-	FabricLabel = "evpn.networking.metal.ironcore.dev/fabric"
+	FabricLabel = "evpn.wireapi.dev/fabric"
 
 	// NetworkLabel identifies the Network associated with an EVPN resource.
-	NetworkLabel = "evpn.networking.metal.ironcore.dev/network"
+	NetworkLabel = "evpn.wireapi.dev/network"
 
 	// NetworkAttachmentLabel identifies the NetworkAttachment that realizes an EVPN resource.
-	NetworkAttachmentLabel = "evpn.networking.metal.ironcore.dev/network-attachment"
+	NetworkAttachmentLabel = "evpn.wireapi.dev/network-attachment"
 
 	// RoutingDomainLabel identifies the RoutingDomain associated with an EVPN resource.
-	RoutingDomainLabel = "evpn.networking.metal.ironcore.dev/routing-domain"
+	RoutingDomainLabel = "evpn.wireapi.dev/routing-domain"
 )
 
 // Fabric condition types.
@@ -102,7 +102,7 @@ const (
 const (
 	// VTEPGroupLabel groups VTEP devices that share one anycast VTEP (lo2) address.
 	// Devices with the same value (typically an MLAG/vPC pair) form one anycast group.
-	VTEPGroupLabel = "evpn.networking.metal.ironcore.dev/vtep-group"
+	VTEPGroupLabel = "evpn.wireapi.dev/vtep-group"
 
 	// MissingVTEPGroupLabelReason indicates a selected VTEP device lacks the required
 	// vtep-group label while anycastVTEP is enabled.

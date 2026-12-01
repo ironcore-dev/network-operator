@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "evpn-fabric-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - evpn.networking.metal.ironcore.dev
+  - evpn.wireapi.dev
   resources:
   - fabrics
   verbs:
   - '*'
 - apiGroups:
-  - evpn.networking.metal.ironcore.dev
+  - evpn.wireapi.dev
   resources:
   - fabrics/status
   verbs:

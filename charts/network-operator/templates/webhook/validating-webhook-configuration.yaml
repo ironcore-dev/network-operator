@@ -14,12 +14,12 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-accesscontrollist
+      path: /validate-wireapi-dev-v1alpha1-accesscontrollist
   failurePolicy: Fail
   name: accesscontrollist-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - networking.metal.ironcore.dev
+    - wireapi.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -34,12 +34,12 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-bgp
+      path: /validate-wireapi-dev-v1alpha1-bgp
   failurePolicy: Fail
   name: bgp-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - networking.metal.ironcore.dev
+    - wireapi.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -54,12 +54,12 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-bgppeer
+      path: /validate-wireapi-dev-v1alpha1-bgppeer
   failurePolicy: Fail
   name: bgppeer-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - networking.metal.ironcore.dev
+    - wireapi.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -74,12 +74,12 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-dhcprelay
+      path: /validate-wireapi-dev-v1alpha1-dhcprelay
   failurePolicy: Fail
   name: dhcprelay-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - networking.metal.ironcore.dev
+    - wireapi.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -94,112 +94,12 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-interface
+      path: /validate-pool-wireapi.dev-v1alpha1-indexpool
   failurePolicy: Fail
-  name: interface-v1alpha1.kb.io
+  name: indexpool-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - networking.metal.ironcore.dev
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - interfaces
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
-      namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-macsec
-  failurePolicy: Fail
-  name: macsec-v1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - networking.metal.ironcore.dev
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - macsec
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
-      namespace: {{ .Release.Namespace }}
-      path: /validate-nx-cisco-networking-metal-ironcore-dev-v1alpha1-networkvirtualizationedgeconfig
-  failurePolicy: Fail
-  name: networkvirtualizationedgeconfig-cisco-nx-v1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - nx.cisco.networking.metal.ironcore.dev
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - networkvirtualizationedgeconfigs
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
-      namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-prefixset
-  failurePolicy: Fail
-  name: prefixset-v1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - networking.metal.ironcore.dev
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - prefixsets
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
-      namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-routingpolicy
-  failurePolicy: Fail
-  name: routingpolicy-v1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - networking.metal.ironcore.dev
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - routingpolicies
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
-      namespace: {{ .Release.Namespace }}
-      path: /validate-pool-networking-metal-ironcore-dev-v1alpha1-indexpool
-  failurePolicy: Fail
-  name: vindexpool-v1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - pool.networking.metal.ironcore.dev
+    - pool.wireapi.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -214,12 +114,32 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-pool-networking-metal-ironcore-dev-v1alpha1-ipaddresspool
+      path: /validate-wireapi-dev-v1alpha1-interface
   failurePolicy: Fail
-  name: vipaddresspool-v1alpha1.kb.io
+  name: interface-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - pool.networking.metal.ironcore.dev
+    - wireapi.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - interfaces
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
+      namespace: {{ .Release.Namespace }}
+      path: /validate-pool-wireapi.dev-v1alpha1-ipaddresspool
+  failurePolicy: Fail
+  name: ipaddresspool-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - pool.wireapi.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -234,12 +154,12 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-pool-networking-metal-ironcore-dev-v1alpha1-ipprefixpool
+      path: /validate-pool-wireapi.dev-v1alpha1-ipprefixpool
   failurePolicy: Fail
-  name: vipprefixpool-v1alpha1.kb.io
+  name: ipprefixpool-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - pool.networking.metal.ironcore.dev
+    - pool.wireapi.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -254,12 +174,92 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
-      path: /validate-networking-metal-ironcore-dev-v1alpha1-vrf
+      path: /validate-wireapi-dev-v1alpha1-macsec
+  failurePolicy: Fail
+  name: macsec-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - wireapi.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - macsec
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
+      namespace: {{ .Release.Namespace }}
+      path: /validate-nx-cisco-wireapi.dev-v1alpha1-networkvirtualizationedgeconfig
+  failurePolicy: Fail
+  name: networkvirtualizationedgeconfig-cisco-nx-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - nx.cisco.wireapi.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - networkvirtualizationedgeconfigs
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
+      namespace: {{ .Release.Namespace }}
+      path: /validate-wireapi-dev-v1alpha1-prefixset
+  failurePolicy: Fail
+  name: prefixset-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - wireapi.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - prefixsets
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
+      namespace: {{ .Release.Namespace }}
+      path: /validate-wireapi-dev-v1alpha1-routingpolicy
+  failurePolicy: Fail
+  name: routingpolicy-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - wireapi.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - routingpolicies
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
+      namespace: {{ .Release.Namespace }}
+      path: /validate-wireapi-dev-v1alpha1-vrf
   failurePolicy: Fail
   name: vrf-v1alpha1.kb.io
   rules:
   - apiGroups:
-    - networking.metal.ironcore.dev
+    - wireapi.dev
     apiVersions:
     - v1alpha1
     operations:

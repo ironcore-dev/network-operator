@@ -1,4 +1,4 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: EVPNInstance
 metadata:
   name: leaf2-vxlan-100010

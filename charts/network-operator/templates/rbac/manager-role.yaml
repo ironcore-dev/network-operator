@@ -46,7 +46,7 @@ rules:
   - create
   - patch
 - apiGroups:
-  - evpn.networking.metal.ironcore.dev
+  - evpn.wireapi.dev
   resources:
   - fabrics
   verbs:
@@ -58,13 +58,13 @@ rules:
   - update
   - watch
 - apiGroups:
-  - evpn.networking.metal.ironcore.dev
+  - evpn.wireapi.dev
   resources:
   - fabrics/finalizers
   verbs:
   - update
 - apiGroups:
-  - evpn.networking.metal.ironcore.dev
+  - evpn.wireapi.dev
   resources:
   - fabrics/status
   verbs:
@@ -72,7 +72,126 @@ rules:
   - patch
   - update
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
+  resources:
+  - aaaconfigs
+  - bgpconfigs
+  - bgppeerconfigs
+  - ethernetsegmentconfigs
+  - evpninstanceconfigs
+  - interfaceconfigs
+  - lldpconfigs
+  - managementaccessconfigs
+  - networkvirtualizationedgeconfigs
+  - pimconfigs
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - nx.cisco.wireapi.dev
+  resources:
+  - bordergateways
+  - systems
+  - vpcdomains
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - nx.cisco.wireapi.dev
+  resources:
+  - bordergateways/finalizers
+  - systems/finalizers
+  - vpcdomains/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - nx.cisco.wireapi.dev
+  resources:
+  - bordergateways/status
+  - systems/status
+  - vpcdomains/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - overlay.wireapi.dev
+  resources:
+  - networkattachments
+  - networks
+  - routingdomains
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - overlay.wireapi.dev
+  resources:
+  - networkattachments/finalizers
+  - networks/finalizers
+  - routingdomains/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - overlay.wireapi.dev
+  resources:
+  - networkattachments/status
+  - networks/status
+  - routingdomains/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - pool.wireapi.dev
+  resources:
+  - claims
+  - indexpools
+  - indices
+  - ipaddresses
+  - ipaddresspools
+  - ipprefixes
+  - ipprefixpools
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - pool.wireapi.dev
+  resources:
+  - claims/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - pool.wireapi.dev
+  resources:
+  - claims/status
+  - indexpools/status
+  - indices/status
+  - ipaddresses/status
+  - ipaddresspools/status
+  - ipprefixes/status
+  - ipprefixpools/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - wireapi.dev
   resources:
   - aaa
   - accesscontrollists
@@ -115,7 +234,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - aaa/finalizers
   - accesscontrollists/finalizers
@@ -150,7 +269,7 @@ rules:
   verbs:
   - update
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - aaa/status
   - accesscontrollists/status
@@ -184,125 +303,6 @@ rules:
   - users/status
   - vlans/status
   - vrfs/status
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
-  resources:
-  - aaaconfigs
-  - bgpconfigs
-  - bgppeerconfigs
-  - ethernetsegmentconfigs
-  - evpninstanceconfigs
-  - interfaceconfigs
-  - lldpconfigs
-  - managementaccessconfigs
-  - networkvirtualizationedgeconfigs
-  - pimconfigs
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
-  resources:
-  - bordergateways
-  - systems
-  - vpcdomains
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
-  resources:
-  - bordergateways/finalizers
-  - systems/finalizers
-  - vpcdomains/finalizers
-  verbs:
-  - update
-- apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
-  resources:
-  - bordergateways/status
-  - systems/status
-  - vpcdomains/status
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - overlay.networking.metal.ironcore.dev
-  resources:
-  - networkattachments
-  - networks
-  - routingdomains
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - overlay.networking.metal.ironcore.dev
-  resources:
-  - networkattachments/finalizers
-  - networks/finalizers
-  - routingdomains/finalizers
-  verbs:
-  - update
-- apiGroups:
-  - overlay.networking.metal.ironcore.dev
-  resources:
-  - networkattachments/status
-  - networks/status
-  - routingdomains/status
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - pool.networking.metal.ironcore.dev
-  resources:
-  - claims
-  - indexpools
-  - indices
-  - ipaddresses
-  - ipaddresspools
-  - ipprefixes
-  - ipprefixpools
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - pool.networking.metal.ironcore.dev
-  resources:
-  - claims/finalizers
-  verbs:
-  - update
-- apiGroups:
-  - pool.networking.metal.ironcore.dev
-  resources:
-  - claims/status
-  - indexpools/status
-  - indices/status
-  - ipaddresses/status
-  - ipaddresspools/status
-  - ipprefixes/status
-  - ipprefixpools/status
   verbs:
   - get
   - patch

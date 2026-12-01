@@ -24,7 +24,7 @@ func SetupIPAddressPoolWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-pool-networking-metal-ironcore-dev-v1alpha1-ipaddresspool,mutating=false,failurePolicy=fail,sideEffects=None,groups=pool.networking.metal.ironcore.dev,resources=ipaddresspools,verbs=create;update,versions=v1alpha1,name=vipaddresspool-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-pool-wireapi.dev-v1alpha1-ipaddresspool,mutating=false,failurePolicy=fail,sideEffects=None,groups=pool.wireapi.dev,resources=ipaddresspools,verbs=create;update,versions=v1alpha1,name=ipaddresspool-v1alpha1.kb.io,admissionReviewVersions=v1
 
 // IPAddressPoolCustomValidator struct is responsible for validating the IPAddressPool resource
 // when it is created, updated, or deleted.

@@ -1,18 +1,18 @@
 # API Reference
 
 ## Packages
-- [evpn.networking.metal.ironcore.dev/v1alpha1](#evpnnetworkingmetalironcoredevv1alpha1)
-- [networking.metal.ironcore.dev/v1alpha1](#networking-metal-ironcore-dev-v1alpha1)
-- [nx.cisco.networking.metal.ironcore.dev/v1alpha1](#nx-cisco-networking-metal-ironcore-dev-v1alpha1)
-- [overlay.networking.metal.ironcore.dev/v1alpha1](#overlaynetworkingmetalironcoredevv1alpha1)
-- [pool.networking.metal.ironcore.dev/v1alpha1](#pool-networking-metal-ironcore-dev-v1alpha1)
-- [xe.cisco.networking.metal.ironcore.dev/v1alpha1](#xe-cisco-networking-metal-ironcore-dev-v1alpha1)
-- [xr.cisco.networking.metal.ironcore.dev/v1alpha1](#xr-cisco-networking-metal-ironcore-dev-v1alpha1)
+- [evpn.wireapi.dev/v1alpha1](#evpn-wireapi-dev-v1alpha1)
+- [nx.cisco.wireapi.dev/v1alpha1](#nx-cisco-wireapi-dev-v1alpha1)
+- [overlay.wireapi.dev/v1alpha1](#overlay-wireapi-dev-v1alpha1)
+- [pool.wireapi.dev/v1alpha1](#pool-wireapi-dev-v1alpha1)
+- [wireapi.dev/v1alpha1](#wireapi-dev-v1alpha1)
+- [xe.cisco.wireapi.dev/v1alpha1](#xe-cisco-wireapi-dev-v1alpha1)
+- [xr.cisco.wireapi.dev/v1alpha1](#xr-cisco-wireapi-dev-v1alpha1)
 
 
-## evpn.networking.metal.ironcore.dev/v1alpha1
+## evpn.wireapi.dev/v1alpha1
 
-Package v1alpha1 contains API Schema definitions for the evpn.networking.metal.ironcore.dev v1alpha1 API group.
+Package v1alpha1 contains API Schema definitions for the evpn.wireapi.dev v1alpha1 API group.
 
 ### Resource Types
 - [Fabric](#fabric)
@@ -68,7 +68,7 @@ Fabric is the Schema for the fabrics API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `evpn.networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `evpn.wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `Fabric` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[FabricSpec](#fabricspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -368,10 +368,1795 @@ _Appears in:_
 
 
 
-## networking.metal.ironcore.dev/v1alpha1
+## nx.cisco.wireapi.dev/v1alpha1
+
+Package v1alpha1 contains API Schema definitions for the nx.cisco.wireapi.dev v1alpha1 API group.
+
+### Resource Types
+- [AAAConfig](#aaaconfig)
+- [BGPConfig](#bgpconfig)
+- [BGPPeerConfig](#bgppeerconfig)
+- [BorderGateway](#bordergateway)
+- [EVPNInstanceConfig](#evpninstanceconfig)
+- [EthernetSegmentConfig](#ethernetsegmentconfig)
+- [InterfaceConfig](#interfaceconfig)
+- [LLDPConfig](#lldpconfig)
+- [ManagementAccessConfig](#managementaccessconfig)
+- [NetworkVirtualizationEdgeConfig](#networkvirtualizationedgeconfig)
+- [PIMConfig](#pimconfig)
+- [System](#system)
+- [VPCDomain](#vpcdomain)
 
 
-Package v1alpha1 contains API Schema definitions for the networking.metal.ironcore.dev v1alpha1 API group.
+
+#### AAAConfig
+
+
+
+AAAConfig is the Schema for the aaaconfigs API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `AAAConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[AAAConfigSpec](#aaaconfigspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+
+
+#### AAAConfigSpec
+
+
+
+AAAConfigSpec defines the desired state of AAAConfig
+
+
+
+_Appears in:_
+- [AAAConfig](#aaaconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `loginErrorEnable` _boolean_ | LoginErrorEnable enables login error messages. |  | Optional: \{\} <br /> |
+| `keyEncryption` _[TACACSKeyEncryption](#tacacskeyencryption)_ | KeyEncryption specifies the default encryption type for TACACS+ keys. | Type7 | Enum: [Type6 Type7 Clear] <br /> |
+| `radiusKeyEncryption` _[RADIUSKeyEncryption](#radiuskeyencryption)_ | RADIUSKeyEncryption specifies the default encryption type for RADIUS server keys. | Type7 | Enum: [Type6 Type7 Clear] <br /> |
+
+
+#### AutoRecovery
+
+
+
+AutoRecovery holds settings to automatically restore vPC domain's operation after detecting
+that the peer is no longer reachable via the keepalive link.
+
+
+
+_Appears in:_
+- [Peer](#peer)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | Enabled indicates whether auto-recovery is enabled.<br />When enabled, the switch will wait for ReloadDelay seconds after peer failure<br />before assuming the peer is dead and restoring the vPC's domain functionality. |  | Required: \{\} <br /> |
+| `reloadDelay` _integer_ | ReloadDelay is the time in seconds (60-3600) to wait before assuming the peer is dead<br />and automatically attempting to restore the communication with the peer. | 240 | Maximum: 3600 <br />Minimum: 60 <br />Optional: \{\} <br /> |
+
+
+#### BGPConfig
+
+
+
+BGPConfig is the Schema for the bgpconfigs API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `BGPConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[BGPConfigSpec](#bgpconfigspec)_ | spec defines the desired state of BGPConfig |  | Required: \{\} <br /> |
+
+
+#### BGPConfigAddressFamilies
+
+
+
+BGPConfigAddressFamilies defines the Cisco NX-OS specific configuration for supported BGP address families.
+
+
+
+_Appears in:_
+- [BGPConfigSpec](#bgpconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `l2vpnEvpn` _[BGPL2vpnEvpn](#bgpl2vpnevpn)_ | L2vpnEvpn configures L2VPN EVPN address family support. |  | Optional: \{\} <br /> |
+| `ipv4Unicast` _[BGPConfigUnicastAddressFamily](#bgpconfigunicastaddressfamily)_ | Ipv4Unicast configures specific IPv4 unicast address family settings. |  | Optional: \{\} <br /> |
+| `ipv6Unicast` _[BGPConfigUnicastAddressFamily](#bgpconfigunicastaddressfamily)_ | Ipv6Unicast configures specific IPv6 unicast address family settings. |  | Optional: \{\} <br /> |
+
+
+#### BGPConfigSpec
+
+
+
+BGPConfigSpec defines the Cisco NX-OS specific BGP configuration.
+
+
+
+_Appears in:_
+- [BGPConfig](#bgpconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `addressFamilies` _[BGPConfigAddressFamilies](#bgpconfigaddressfamilies)_ | AddressFamilies configures supported BGP address families and their Cisco NX-OS specific settings. |  | Optional: \{\} <br /> |
+
+
+#### BGPConfigUnicastAddressFamily
+
+
+
+BGPConfigUnicastAddressFamily defines specific configuration shared
+across unicast BGP address families.
+
+
+
+_Appears in:_
+- [BGPConfigAddressFamilies](#bgpconfigaddressfamilies)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `exportGatewayIP` _boolean_ | ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,<br />required for symmetric IRB in VXLAN BGP EVPN topologies. |  | Optional: \{\} <br /> |
+| `advertiseL2vpnEvpn` _boolean_ | AdvertiseL2vpnEvpn enables advertising EVPN routes within the VRF<br />unicast address family. Required on border gateway nodes for cross-site<br />EVPN Type-5 IP prefix route advertisement. |  | Optional: \{\} <br /> |
+
+
+#### BGPL2vpnEvpn
+
+
+
+BGPL2vpnEvpn defines the configuration for L2VPN EVPN address family.
+
+
+
+_Appears in:_
+- [BGPConfigAddressFamilies](#bgpconfigaddressfamilies)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `advertisePIP` _boolean_ | AdvertisePIP controls whether the BGP EVPN address-family should advertise the primary IP address (PIP) as the next-hop<br />when advertising prefix routes or loopback interface routes in BGP on vPC enabled leaf or border leaf switches. | false | Optional: \{\} <br /> |
+
+
+#### BGPPeerConfig
+
+
+
+BGPPeerConfig is the Schema for the bgppeerconfigs API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `BGPPeerConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[BGPPeerConfigSpec](#bgppeerconfigspec)_ | spec defines the desired state of BGPPeerConfig |  | Required: \{\} <br /> |
+
+
+#### BGPPeerConfigAddressFamilies
+
+
+
+BGPPeerConfigAddressFamilies defines the Cisco NX-OS specific configuration for a BGP peer's
+supported address families. Only l2vpn-evpn is configurable, which is enforced structurally
+by exposing solely the L2vpnEvpn field.
+
+
+
+_Appears in:_
+- [BGPPeerConfigSpec](#bgppeerconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `l2vpnEvpn` _[BGPPeerConfigL2vpnEvpn](#bgppeerconfigl2vpnevpn)_ | L2vpnEvpn configures L2VPN EVPN address family support for this peer. |  | Optional: \{\} <br /> |
+
+
+#### BGPPeerConfigL2vpnEvpn
+
+
+
+BGPPeerConfigL2vpnEvpn defines the Cisco NX-OS specific configuration for the
+L2VPN EVPN address family of a BGP peer.
+
+
+
+_Appears in:_
+- [BGPPeerConfigAddressFamilies](#bgppeerconfigaddressfamilies)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `rewriteRouteTargetASN` _boolean_ | RewriteRouteTargetASN rewrites the AS portion of auto-generated EVPN Route Targets<br />when advertising to this peer. Only valid for l2vpn-evpn with rt auto. |  | Optional: \{\} <br /> |
+
+
+#### BGPPeerConfigSpec
+
+
+
+BGPPeerConfigSpec defines the Cisco NX-OS specific BGP peer configuration.
+
+
+
+_Appears in:_
+- [BGPPeerConfig](#bgppeerconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `addressFamilies` _[BGPPeerConfigAddressFamilies](#bgppeerconfigaddressfamilies)_ | AddressFamilies configures supported BGP address families and their Cisco NX-OS specific settings. |  | Optional: \{\} <br /> |
+
+
+#### BGPPeerReference
+
+
+
+BGPPeerReference defines a BGP peer used for border gateway with peer type configuration.
+
+
+
+_Appears in:_
+- [BorderGatewaySpec](#bordergatewayspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name of the referent.<br />More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names |  | MaxLength: 63 <br />MinLength: 1 <br />Required: \{\} <br /> |
+| `peerType` _[BGPPeerType](#bgppeertype)_ | PeerType specifies the role of this BGP peer in the EVPN multisite topology.<br />FabricExternal is used for peers outside the fabric, while FabricBorderLeaf is used<br />for border leaf peers within the fabric. |  | Enum: [FabricExternal FabricBorderLeaf] <br />Required: \{\} <br /> |
+
+
+#### BGPPeerType
+
+_Underlying type:_ _string_
+
+BGPPeerType defines the peer type for border gateway BGP peers.
+
+_Validation:_
+- Enum: [FabricExternal FabricBorderLeaf]
+
+_Appears in:_
+- [BGPPeerReference](#bgppeerreference)
+
+| Field | Description |
+| --- | --- |
+| `FabricExternal` | BGPPeerTypeFabricExternal represents a BGP peer outside the fabric.<br />Used for external peers in EVPN multisite configurations.<br /> |
+| `FabricBorderLeaf` | BGPPeerTypeFabricBorderLeaf represents a BGP peer that is a border leaf within the fabric.<br />Used for border leaf peers in EVPN multisite configurations.<br /> |
+
+
+#### BorderGateway
+
+
+
+BorderGateway is the Schema for the bordergateways API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `BorderGateway` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[BorderGatewaySpec](#bordergatewayspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[BorderGatewayStatus](#bordergatewaystatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### BorderGatewaySpec
+
+
+
+BorderGatewaySpec defines the desired state of BorderGateway
+
+
+
+_Appears in:_
+- [BorderGateway](#bordergateway)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.<br />Immutable. |  | Required: \{\} <br /> |
+| `adminState` _[AdminState](#adminstate)_ | AdminState indicates whether the BorderGateway instance is administratively up or down. | Up | Enum: [Up Down] <br />Optional: \{\} <br /> |
+| `multisiteId` _integer_ | MultisiteID is the identifier for the multisite border gateway. |  | ExclusiveMaximum: false <br />Maximum: 2.81474976710655e+14 <br />Minimum: 1 <br />Required: \{\} <br /> |
+| `sourceInterfaceRef` _[LocalObjectReference](#localobjectreference)_ | SourceInterfaceRef is a reference to the loopback interface used as the source for the<br />border gateway virtual IP address. A best practice is to use a separate loopback address<br />for the NVE source interface and multi-site source interface. The loopback interface must<br />be configured with a /32 IPv4 address. This /32 IP address needs be known by the transient<br />devices in the transport network and the remote VTEPs. |  | Required: \{\} <br /> |
+| `delayRestoreTime` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | DelayRestoreTime specifies the time to wait before restoring EVPN multisite border gateway<br />functionality after a failure. This allows time for the network to stabilize before resuming<br />traffic forwarding across sites. | 180s | Pattern: `^([0-9]+(\.[0-9]+)?(ns\|us\|µs\|ms\|s\|m\|h))+$` <br />Type: string <br />Optional: \{\} <br /> |
+| `interconnectInterfaceRefs` _[InterconnectInterfaceReference](#interconnectinterfacereference) array_ | InterconnectInterfaceRefs is a list of interfaces that provide connectivity to the border gateway.<br />Each interface can be configured with object tracking to monitor its availability. |  | MinItems: 1 <br />Optional: \{\} <br /> |
+| `bgpPeerRefs` _[BGPPeerReference](#bgppeerreference) array_ | BGPPeerRefs is a list of BGP peers that are part of the border gateway configuration.<br />Each peer can be configured with a peer type to specify its role in the EVPN multisite topology. |  | MinItems: 1 <br />Optional: \{\} <br /> |
+| `stormControl` _[StormControl](#stormcontrol) array_ | StormControl is the storm control configuration for the border gateway, allowing to rate-limit<br />BUM (Broadcast, Unknown unicast, Multicast) traffic on the border gateway interface. |  | MinItems: 1 <br />Optional: \{\} <br /> |
+
+
+#### BorderGatewayStatus
+
+
+
+BorderGatewayStatus defines the observed state of BorderGateway.
+
+
+
+_Appears in:_
+- [BorderGateway](#bordergateway)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | The conditions are a list of status objects that describe the state of the Banner. |  | Optional: \{\} <br /> |
+
+
+#### BufferBoost
+
+
+
+BufferBoost defines the buffer boost configuration for an interface.
+
+
+
+_Appears in:_
+- [InterfaceConfigSpec](#interfaceconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | Enabled indicates whether buffer boost is enabled on the interface.<br />Maps to CLI command: hardware profile buffer boost |  | Required: \{\} <br /> |
+
+
+#### Console
+
+
+
+Console defines the configuration for the terminal console access on the device.
+
+
+
+_Appears in:_
+- [ManagementAccessConfigSpec](#managementaccessconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `timeout` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | Timeout defines the inactivity timeout for console sessions.<br />If a session is inactive for the specified duration, it will be automatically disconnected.<br />The format is a string representing a duration (e.g., "10m" for 10 minutes). | 10m | Pattern: `^([0-9]+(\.[0-9]+)?(ns\|us\|µs\|ms\|s\|m\|h))+$` <br />Type: string <br />Optional: \{\} <br /> |
+
+
+#### DHCP
+
+
+
+DHCP groups DHCP-related system settings. These require the dhcp feature,
+which the operator enables automatically when a setting here is active.
+
+
+
+_Appears in:_
+- [SystemSpec](#systemspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />It prevents the DHCP relay agent from overriding the Server-ID (Option 54) in<br />relayed requests, which otherwise causes DHCP servers to drop the request.<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
+
+
+#### EVPNInstanceConfig
+
+
+
+EVPNInstanceConfig is the Schema for the evpninstanceconfigs API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `EVPNInstanceConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[EVPNInstanceConfigSpec](#evpninstanceconfigspec)_ | spec defines the desired state of the EVPNInstanceConfig |  | Required: \{\} <br /> |
+
+
+#### EVPNInstanceConfigSpec
+
+
+
+EVPNInstanceConfigSpec defines the Cisco NX-OS-specific configuration of an EVPNInstance.
+
+
+
+_Appears in:_
+- [EVPNInstanceConfig](#evpninstanceconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `multisiteIngressReplication` _[MultisiteIngReplMode](#multisiteingreplmode)_ | MultisiteIngressReplication controls per-VNI multisite ingress replication.<br />When enabled, BUM traffic for this VNI is replicated to remote VTEP peers<br />in the multisite domain via ingress replication.<br />Typically used on Border Gateway (BGW) nodes. | Disabled | Enum: [Disabled Enabled EnabledOptimized] <br />Optional: \{\} <br /> |
+
+
+#### EVPNMultihoming
+
+
+
+EVPNMultihoming defines EVPN ESI multihoming settings for an interface.
+
+
+
+_Appears in:_
+- [InterfaceConfigSpec](#interfaceconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `coreTracking` _boolean_ | CoreTracking enables core-link tracking on the interface.<br />When enabled on uplink (core) interfaces, the switch shuts down<br />ESI-attached access links if all tracked core-links go down,<br />preventing traffic blackholing. |  | Required: \{\} <br /> |
+
+
+#### Enabled
+
+
+
+Enabled represents a simple enabled/disabled configuration.
+
+
+
+_Appears in:_
+- [Peer](#peer)
+- [VPCDomainSpec](#vpcdomainspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | Enabled indicates whether a configuration property is administratively enabled (true) or disabled (false). |  | Required: \{\} <br /> |
+
+
+#### EthernetSegmentConfig
+
+
+
+EthernetSegmentConfig is the Schema for the ethernetsegmentconfigs API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `EthernetSegmentConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[EthernetSegmentConfigSpec](#ethernetsegmentconfigspec)_ | spec defines the desired state of the EthernetSegmentConfig |  | Required: \{\} <br /> |
+
+
+#### EthernetSegmentConfigSpec
+
+
+
+EthernetSegmentConfigSpec defines the Cisco NX-OS-specific configuration of an EthernetSegment.
+
+
+
+_Appears in:_
+- [EthernetSegmentConfig](#ethernetsegmentconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `frrAnycastSourceIP` _string_ | FRRAnycastSourceIP sets the EVPN ES fast-reroute anycast source IP<br />(evpn esi multihoming / frr-anycast-src-ip). It is applied to the device-global<br />EVPN multihoming configuration. Omit to leave it unmanaged. |  | Format: ip <br />Optional: \{\} <br /> |
+
+
+#### InterconnectInterfaceReference
+
+
+
+InterconnectInterfaceReference defines an interface used for border gateway interconnectivity
+with optional object tracking configuration.
+
+
+
+_Appears in:_
+- [BorderGatewaySpec](#bordergatewayspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name of the referent.<br />More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names |  | MaxLength: 63 <br />MinLength: 1 <br />Required: \{\} <br /> |
+| `tracking` _[InterconnectTrackingType](#interconnecttrackingtype)_ | Tracking specifies the EVPN multisite tracking mode for this interconnect interface. |  | Enum: [DataCenterInterconnect Fabric] <br />Required: \{\} <br /> |
+
+
+#### InterconnectTrackingType
+
+_Underlying type:_ _string_
+
+InterconnectTrackingType defines the tracking mode for border gateway interconnect interfaces.
+
+_Validation:_
+- Enum: [DataCenterInterconnect Fabric]
+
+_Appears in:_
+- [InterconnectInterfaceReference](#interconnectinterfacereference)
+
+| Field | Description |
+| --- | --- |
+| `DataCenterInterconnect` | InterconnectTrackingTypeDCI represents Data Center Interconnect tracking mode.<br />Used for interfaces connecting to remote data centers.<br /> |
+| `Fabric` | InterconnectTrackingTypeFabric represents Fabric tracking mode.<br />Used for interfaces connecting to the local fabric.<br /> |
+
+
+#### InterfaceConfig
+
+
+
+InterfaceConfig is the Schema for the interfaceconfigs API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `InterfaceConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[InterfaceConfigSpec](#interfaceconfigspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+
+
+#### InterfaceConfigIPv6
+
+
+
+InterfaceConfigIPv6 defines IPv6 settings for an interface.
+
+
+
+_Appears in:_
+- [InterfaceConfigSpec](#interfaceconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `suppressRouterAdvertisement` _boolean_ | SuppressRouterAdvertisement stops the interface from sending IPv6 Router<br />Advertisements. NX-OS sends them by default. Neighbours that discover<br />each other over their link-local addresses, such as unnumbered BGP peers,<br />depend on them, so this must stay disabled for such interfaces.<br />Only applied to interfaces that carry IPv6 configuration.<br />Maps to CLI command: ipv6 nd suppress-ra | false | Optional: \{\} <br /> |
+| `routerAdvertisementInterval` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | RouterAdvertisementInterval is the maximum interval between periodic<br />IPv6 Router Advertisements, between 4s and 30m in whole seconds. The<br />minimum interval is derived from it the way NX-OS does for the CLI<br />command: a third of this value, but no less than 3s.<br />Unnumbered BGP peers only discover each other once an advertisement is<br />received, so a short interval speeds up session establishment.<br />If not specified, the interface is reset to the NX-OS default of 600s.<br />Maps to CLI command: ipv6 nd ra-interval |  | Pattern: `^([0-9]+(\.[0-9]+)?(ns\|us\|µs\|ms\|s\|m\|h))+$` <br />Type: string <br />Optional: \{\} <br /> |
+
+
+#### InterfaceConfigLACP
+
+
+
+InterfaceConfigLACP defines LACP options for PortChannel interfaces.
+
+
+
+_Appears in:_
+- [InterfaceConfigSpec](#interfaceconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `vpcConvergence` _boolean_ | VPCConvergence enables faster LACP convergence in a vPC topology. |  | Optional: \{\} <br /> |
+| `suspendIndividual` _boolean_ | SuspendIndividual controls whether a member port is suspended when<br />LACP PDUs are not received. Set to false to keep the port forwarding. |  | Optional: \{\} <br /> |
+
+
+#### InterfaceConfigSpec
+
+
+
+InterfaceConfigSpec defines the desired state of InterfaceConfig
+
+
+
+_Appears in:_
+- [InterfaceConfig](#interfaceconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `spanningTree` _[SpanningTree](#spanningtree)_ | SpanningTree defines the spanning tree configuration for the interface. |  | Optional: \{\} <br /> |
+| `bufferBoost` _[BufferBoost](#bufferboost)_ | BufferBoost defines the buffer boost configuration for the interface.<br />Buffer boost increases the shared buffer space allocation for the interface. |  | Optional: \{\} <br /> |
+| `lacp` _[InterfaceConfigLACP](#interfaceconfiglacp)_ | LACP defines LACP options for PortChannel (Aggregate) interfaces. |  | Optional: \{\} <br /> |
+| `evpnMultihoming` _[EVPNMultihoming](#evpnmultihoming)_ | EVPNMultihoming defines EVPN ESI multihoming settings for the interface. |  | Optional: \{\} <br /> |
+| `ipv6` _[InterfaceConfigIPv6](#interfaceconfigipv6)_ | IPv6 defines IPv6 settings for the interface that have no equivalent in<br />the core Interface API. Neighbor Discovery is managed on every interface<br />that carries IPv6 configuration: settings left out here, and every setting<br />of an interface without this field, are reset to the platform default. |  | Optional: \{\} <br /> |
+
+
+#### KeepAlive
+
+
+
+KeepAlive defines the vPCDomain keepalive link configuration.
+The keep-alive is an out-of-band connection (often over mgmt0) used to monitor
+peer health. It does not carry data traffic.
+
+
+
+_Appears in:_
+- [Peer](#peer)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `destination` _string_ | Destination is the destination IP address of the vPC's domain peer keepalive interface.<br />This is the IP address the local switch will send keepalive messages to. |  | Format: ipv4 <br />Required: \{\} <br /> |
+| `source` _string_ | Source is the source IP address for keepalive messages.<br />This is the local IP address used to send keepalive packets to the peer. |  | Format: ipv4 <br />Required: \{\} <br /> |
+| `vrfName` _string_ | The name of the vrf used to send keepalive packets to the peer.<br />Mutually exclusive with VrfRef. |  | MaxLength: 63 <br />MinLength: 1 <br />Optional: \{\} <br /> |
+| `vrfRef` _[LocalObjectReference](#localobjectreference)_ | The reference to a VRF resource used to send keepalive packets to the peer.<br />Mutually exclusive with VrfName. |  | Optional: \{\} <br /> |
+
+
+#### L2RIB
+
+
+
+L2RIB groups L2RIB duplicate host IP address detection settings,
+realized as "l2rib dup-host-ip-addr-detection" on the device.
+
+
+
+_Appears in:_
+- [SystemSpec](#systemspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `moves` _integer_ | Moves is the number of host IP moves allowed within DurationSeconds before<br />the host IP address is flagged as a duplicate (CLI: num-moves). | 5 | Maximum: 1000 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `durationSeconds` _integer_ | DurationSeconds is the detection window in seconds during which moves are<br />counted (CLI: num-moves-interval). | 180 | Maximum: 36000 <br />Minimum: 2 <br />Optional: \{\} <br /> |
+| `recoveryTimeoutSeconds` _integer_ | RecoveryTimeoutSeconds is the time in seconds after which a duplicate-marked<br />host IP address is re-evaluated (CLI: retry-timeout). Minimum is 30. | 30 | Maximum: 36000 <br />Minimum: 30 <br />Optional: \{\} <br /> |
+| `recoveryCount` _integer_ | RecoveryCount is the number of recovery attempts before the duplicate<br />detection is considered permanent (CLI: retry-count). | 5 | Maximum: 3000 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+
+
+#### LLDPConfig
+
+
+
+LLDPConfig is the Schema for the LLDPConfig API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `LLDPConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[LLDPConfigSpec](#lldpconfigspec)_ | spec defines the desired state of LLDP |  | Required: \{\} <br /> |
+
+
+#### LLDPConfigSpec
+
+
+
+LLDPConfigSpec defines the Cisco NX-OS specific LLDP configuration.
+
+
+
+_Appears in:_
+- [LLDPConfig](#lldpconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `initDelay` _integer_ | InitDelay defines the delay in seconds before LLDP starts sending packets after interface comes up. | 2 | Maximum: 10 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `holdTime` _integer_ | HoldTime defines the time in seconds that the receiving device should hold the LLDP information before discarding it. | 120 | Maximum: 255 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+
+
+#### ManagementAccessConfig
+
+
+
+ManagementAccessConfig is the Schema for the managementaccessconfigs API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `ManagementAccessConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[ManagementAccessConfigSpec](#managementaccessconfigspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+
+
+#### ManagementAccessConfigSpec
+
+
+
+ManagementAccessConfigSpec defines the desired state of ManagementAccessConfig
+
+
+
+_Appears in:_
+- [ManagementAccessConfig](#managementaccessconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `console` _[Console](#console)_ | Console defines the configuration for the terminal console access on the device. | \{ timeout:10m \} | Optional: \{\} <br /> |
+| `ssh` _[SSH](#ssh)_ | SSH defines the SSH server configuration for the VTY terminal access on the device. |  | Optional: \{\} <br /> |
+
+
+#### MultisiteIngReplMode
+
+_Underlying type:_ _string_
+
+MultisiteIngReplMode defines the per-VNI multisite ingress-replication mode.
+
+_Validation:_
+- Enum: [Disabled Enabled EnabledOptimized]
+
+_Appears in:_
+- [EVPNInstanceConfigSpec](#evpninstanceconfigspec)
+
+| Field | Description |
+| --- | --- |
+| `Disabled` | MultisiteIngReplDisabled disables multisite ingress replication (default).<br /> |
+| `Enabled` | MultisiteIngReplEnabled enables multisite ingress replication.<br /> |
+| `EnabledOptimized` | MultisiteIngReplEnabledOptimized enables optimized multisite ingress replication.<br /> |
+
+
+#### NetworkVirtualizationEdgeConfig
+
+
+
+NetworkVirtualizationEdgeConfig is the Schema for the NetworkVirtualizationEdgeConfig API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `NetworkVirtualizationEdgeConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[NetworkVirtualizationEdgeConfigSpec](#networkvirtualizationedgeconfigspec)_ | spec defines the desired state of NVE |  | Required: \{\} <br /> |
+
+
+#### NetworkVirtualizationEdgeConfigSpec
+
+
+
+NetworkVirtualizationEdgeConfig defines the Cisco-specific configuration of a Network Virtualization Edge (NVE) object.
+
+
+
+_Appears in:_
+- [NetworkVirtualizationEdgeConfig](#networkvirtualizationedgeconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `advertiseVirtualMAC` _boolean_ | AdvertiseVirtualMAC controls if the NVE should advertise a virtual MAC address | false | Optional: \{\} <br /> |
+| `holdDownTime` _integer_ | HoldDownTime defines the duration for which the switch suppresses the advertisement of the NVE loopback address. | 180 | Maximum: 1500 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `infraVLANs` _[VLANListItem](#vlanlistitem) array_ | InfraVLANs specifies VLANs used by all SVI interfaces for uplink and vPC peer-links in VXLAN as infra-VLANs.<br />Valid VLAN IDs are 1-4092 because NX-OS always reserves VLANs 4093-4095 for internal use.<br />The provider also checks these VLANs against the device's configurable internal reserved VLAN range.<br />The total number of VLANs configured must not exceed 512.<br />Elements in the list must not overlap with each other. |  | MaxItems: 10 <br />Optional: \{\} <br /> |
+
+
+#### PIMConfig
+
+
+
+PIMConfig is the Schema for the PIMConfig API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `PIMConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[PIMConfigSpec](#pimconfigspec)_ | spec defines the desired state of PIMConfig |  | Required: \{\} <br /> |
+
+
+#### PIMConfigSpec
+
+
+
+PIMConfigSpec defines the Cisco NX-OS specific PIM configuration.
+
+
+
+_Appears in:_
+- [PIMConfig](#pimconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `logNeighborChanges` _boolean_ | LogNeighborChanges enables logging when a PIM neighbor is added or removed. |  | Optional: \{\} <br /> |
+
+
+#### Peer
+
+
+
+Peer defines settings to configure peer settings
+
+
+
+_Appears in:_
+- [VPCDomainSpec](#vpcdomainspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `adminState` _[AdminState](#adminstate)_ | AdminState defines the administrative state of the peer-link. | Up | Enum: [Up Down] <br />Optional: \{\} <br /> |
+| `interfaceRef` _[LocalObjectReference](#localobjectreference)_ | InterfaceRef is a reference to an Interface resource and identifies the interface to be used as the vPC domain's peer-link.<br />This interface carries control and data traffic between the two vPC domain peers.<br />It is usually dedicated port-channel, but it can also be a single physical interface. |  | Required: \{\} <br /> |
+| `keepalive` _[KeepAlive](#keepalive)_ | KeepAlive defines the out-of-band keepalive configuration. |  | Required: \{\} <br /> |
+| `autoRecovery` _[AutoRecovery](#autorecovery)_ | AutoRecovery defines auto-recovery settings for restoring vPC domain after peer failure. |  | Optional: \{\} <br /> |
+| `switch` _[Enabled](#enabled)_ | Switch enables peer-switch functionality on this peer.<br />When enabled, both vPC domain peers use the same spanning-tree bridge ID, allowing both<br />to forward traffic for all VLANs without blocking any ports. | \{ enabled:false \} | Optional: \{\} <br /> |
+| `gateway` _[Enabled](#enabled)_ | Gateway enables peer-gateway functionality on this peer.<br />When enabled, each vPC domain peer can act as the active gateway for packets destined to the<br />peer's MAC address, improving convergence. | \{ enabled:false \} | Optional: \{\} <br /> |
+| `l3router` _[Enabled](#enabled)_ | L3Router enables Layer 3 peer-router functionality on this peer. | \{ enabled:false \} | Optional: \{\} <br /> |
+
+
+#### RADIUSKeyEncryption
+
+_Underlying type:_ _string_
+
+RADIUSKeyEncryption defines the encryption type for RADIUS server keys.
+
+_Validation:_
+- Enum: [Type6 Type7 Clear]
+
+_Appears in:_
+- [AAAConfigSpec](#aaaconfigspec)
+
+| Field | Description |
+| --- | --- |
+| `Type6` | RADIUSKeyEncryptionType6 uses AES encryption (more secure).<br /> |
+| `Type7` | RADIUSKeyEncryptionType7 uses Cisco Type 7 encryption (reversible).<br /> |
+| `Clear` | RADIUSKeyEncryptionClear sends the key in cleartext.<br /> |
+
+
+#### SSH
+
+
+
+
+
+
+
+_Appears in:_
+- [ManagementAccessConfigSpec](#managementaccessconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `accessControlListName` _string_ | AccessControlListName defines the name of the access control list (ACL) to apply for incoming<br />SSH connections on the VTY terminal. The ACL must be configured separately on the device. |  | MaxLength: 63 <br />MinLength: 1 <br />Optional: \{\} <br /> |
+
+
+#### SpanningTree
+
+
+
+SpanningTree defines the spanning tree configuration for an interface.
+
+
+
+_Appears in:_
+- [InterfaceConfigSpec](#interfaceconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `portType` _[SpanningTreePortType](#spanningtreeporttype)_ | PortType defines the spanning tree port type. |  | Enum: [Normal Edge Network Trunk] <br />Required: \{\} <br /> |
+| `bpduGuard` _boolean_ | BPDUGuard enables BPDU guard on the interface.<br />When enabled, the port is shut down if a BPDU is received. |  | Optional: \{\} <br /> |
+| `bpduFilter` _boolean_ | BPDUFilter enables BPDU filter on the interface.<br />When enabled, BPDUs are not sent or received on the port. |  | Optional: \{\} <br /> |
+
+
+#### SpanningTreePortType
+
+_Underlying type:_ _string_
+
+SpanningTreePortType represents the spanning tree port type.
+
+_Validation:_
+- Enum: [Normal Edge Network Trunk]
+
+_Appears in:_
+- [SpanningTree](#spanningtree)
+
+| Field | Description |
+| --- | --- |
+| `Normal` | SpanningTreePortTypeNormal indicates a normal spanning tree port.<br /> |
+| `Edge` | SpanningTreePortTypeEdge indicates an edge port (connects to end devices).<br /> |
+| `Trunk` | SpanningTreePortTypeTrunk indicates a trunk port performing spanning tree calculations for multiple VLANs (connects to end devices and carries multiple VLANs).<br /> |
+| `Network` | SpanningTreePortTypeNetwork indicates a network port (connects to other switches).<br /> |
+
+
+#### Status
+
+_Underlying type:_ _string_
+
+
+
+
+
+_Appears in:_
+- [VPCDomainStatus](#vpcdomainstatus)
+
+| Field | Description |
+| --- | --- |
+| `Unknown` |  |
+| `Up` |  |
+| `Down` |  |
+
+
+#### StormControl
+
+
+
+StormControl defines the storm control configuration for the border gateway, allowing to rate-limit
+BUM (Broadcast, Unknown unicast, Multicast) traffic on the border gateway interface.
+
+
+
+_Appears in:_
+- [BorderGatewaySpec](#bordergatewayspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `level` _string_ | Level is the suppression level as a percentage of the interface bandwidth.<br />Must be a floating point number between 1.0 and 100.0. |  | Pattern: `^([1-9][0-9]?(\.[0-9]+)?\|100(\.0+)?)$` <br />Required: \{\} <br /> |
+| `traffic` _[TrafficType](#traffictype)_ | Traffic specifies the type of BUM traffic the storm control applies to. |  | Enum: [Broadcast Multicast Unicast] <br />Required: \{\} <br /> |
+
+
+#### System
+
+
+
+System is the Schema for the systems API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `System` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[SystemSpec](#systemspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[SystemStatus](#systemstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### SystemSpec
+
+
+
+SystemSpec defines the desired state of System
+
+
+
+_Appears in:_
+- [System](#system)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.<br />Immutable. |  | Required: \{\} <br /> |
+| `jumboMtu` _integer_ | JumboMtu defines the system-wide jumbo MTU setting.<br />Valid values are from 1501 to 9216. | 9216 | ExclusiveMaximum: false <br />Maximum: 9216 <br />Minimum: 1501 <br />Optional: \{\} <br /> |
+| `reservedVlan` _integer_ | ReservedVlan specifies the VLAN ID to be reserved for system use.<br />Valid values are from 1 to 4032. | 3968 | ExclusiveMaximum: false <br />Maximum: 4032 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `vlanLongName` _boolean_ | VlanLongName enables or disables 128-character VLAN names<br />Disabled by default. | false | Optional: \{\} <br /> |
+| `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />Deprecated: use dhcp.relayServerIdOverrideDisable instead. This field is kept<br />only for migration and will be removed in a future release. While both are set,<br />the setting is enabled if either is true. | false | Optional: \{\} <br /> |
+| `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
+| `l2rib` _[L2RIB](#l2rib)_ | L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.<br />Configures duplicate host IP address detection<br />(CLI: "l2rib dup-host-ip-addr-detection").<br />This path only exists when the EVPN feature is enabled on the device;<br />setting it on a device without EVPN is rejected. |  | Optional: \{\} <br /> |
+
+
+#### SystemStatus
+
+
+
+SystemStatus defines the observed state of System.
+
+
+
+_Appears in:_
+- [System](#system)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | The conditions are a list of status objects that describe the state of the Banner. |  | Optional: \{\} <br /> |
+
+
+#### TACACSKeyEncryption
+
+_Underlying type:_ _string_
+
+TACACSKeyEncryption defines the encryption type for TACACS+ server keys.
+
+_Validation:_
+- Enum: [Type6 Type7 Clear]
+
+_Appears in:_
+- [AAAConfigSpec](#aaaconfigspec)
+
+| Field | Description |
+| --- | --- |
+| `Type6` | TACACSKeyEncryptionType6 uses AES encryption (more secure).<br /> |
+| `Type7` | TACACSKeyEncryptionType7 uses Cisco Type 7 encryption (reversible).<br /> |
+| `Clear` | TACACSKeyEncryptionClear sends the key in cleartext.<br /> |
+
+
+#### TrafficType
+
+_Underlying type:_ _string_
+
+TrafficType defines the type of traffic for storm control.
+
+_Validation:_
+- Enum: [Broadcast Multicast Unicast]
+
+_Appears in:_
+- [StormControl](#stormcontrol)
+
+| Field | Description |
+| --- | --- |
+| `Broadcast` | TrafficTypeBroadcast represents broadcast traffic.<br /> |
+| `Multicast` | TrafficTypeMulticast represents multicast traffic.<br /> |
+| `Unicast` | TrafficTypeUnicast represents unicast traffic.<br /> |
+
+
+#### VLANListItem
+
+
+
+VLANListItem represents a single VLAN ID or a range start-end. If ID is set, rangeMin and rangeMax must be absent. If ID is absent, both rangeMin
+and rangeMax must be set.
+
+
+
+_Appears in:_
+- [NetworkVirtualizationEdgeConfigSpec](#networkvirtualizationedgeconfigspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `id` _integer_ |  |  | Maximum: 4092 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `rangeMin` _integer_ |  |  | Maximum: 4092 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `rangeMax` _integer_ |  |  | Maximum: 4092 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+
+
+#### VPCDomain
+
+
+
+VPCDomain is the Schema for the VPCDomains API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `VPCDomain` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[VPCDomainSpec](#vpcdomainspec)_ | spec defines the desired state of VPCDomain resource |  | Required: \{\} <br /> |
+| `status` _[VPCDomainStatus](#vpcdomainstatus)_ | status defines the observed state of VPCDomain resource |  | Optional: \{\} <br /> |
+
+
+#### VPCDomainRole
+
+_Underlying type:_ _string_
+
+The VPCDomainRole type represents the operational role of a vPC domain peer as returned by the device.
+
+
+
+_Appears in:_
+- [VPCDomainStatus](#vpcdomainstatus)
+
+| Field | Description |
+| --- | --- |
+| `Primary` |  |
+| `Primary/Secondary` |  |
+| `Secondary` |  |
+| `Secondary/Primary` |  |
+| `Unknown` |  |
+
+
+#### VPCDomainSpec
+
+
+
+VPCDomainSpec defines the desired state of a vPC domain (Virtual Port Channel Domain)
+
+
+
+_Appears in:_
+- [VPCDomain](#vpcdomain)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.<br />Immutable. |  | Required: \{\} <br /> |
+| `domainId` _integer_ | DomainID is the vPC domain ID (1-1000).<br />This uniquely identifies the vPC domain and must match on both peer switches.<br />Changing this value will recreate the vPC domain and flap the peer-link. |  | Maximum: 1000 <br />Minimum: 1 <br />Required: \{\} <br /> |
+| `adminState` _[AdminState](#adminstate)_ | AdminState is the administrative state of the vPC domain (enabled/disabled).<br />When disabled, the vPC domain is administratively shut down. | Up | Enum: [Up Down] <br />Optional: \{\} <br /> |
+| `rolePriority` _integer_ | RolePriority is the role priority for this vPC domain (1-65535).<br />The switch with the lower role priority becomes the operational primary. | 32667 | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `systemPriority` _integer_ | SystemPriority is the system priority for this vPC domain (1-65535).<br />Used to ensure that the vPC domain devices are primary devices on LACP. Must match on both peers. | 32667 | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `delayRestoreSVI` _integer_ | DelayRestoreSVI is the delay in seconds (1-3600) before bringing up interface-vlan (SVI) after peer-link comes up.<br />This prevents traffic blackholing during convergence. | 10 | Maximum: 3600 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `delayRestoreVPC` _integer_ | DelayRestoreVPC is the delay in seconds (1-3600) before bringing up the member ports after the peer-link is restored. | 30 | Maximum: 3600 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `fastConvergence` _[Enabled](#enabled)_ | FastConvergence ensures that both SVIs and member ports are shut down simultaneously when the peer-link goes down.<br />This synchronization helps prevent traffic loss. | \{ enabled:false \} | Optional: \{\} <br /> |
+| `peer` _[Peer](#peer)_ | Peer contains the vPC's domain peer configuration including peer-link, keepalive. |  | Required: \{\} <br /> |
+
+
+#### VPCDomainStatus
+
+
+
+VPCDomainStatus defines the observed state of VPCDomain.
+
+
+
+_Appears in:_
+- [VPCDomain](#vpcdomain)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | Conditions represent the latest available observations about the vPCDomain state.<br />Standard conditions include:<br />- Ready: overall readiness of the vPC domain<br />- Configured: whether the vPCDomain configuration was successfully applied to the device<br />- Operational: whether the vPC domain is operationally up. This condition is true when<br />  the status fields `PeerLinkIfOperStatus`, `KeepAliveStatus`, and `PeerStatus` are all set<br />  to `UP`.<br />For this Cisco model there is not one single unique operational property that reflects the<br />operational status of the vPC domain. The combination of peer status, keepalive status, and<br />the interface used as peer-link determine the overall health and operational condition of<br />the vPC domain. |  | Optional: \{\} <br /> |
+| `role` _[VPCDomainRole](#vpcdomainrole)_ | Role indicates the current operational role of this vPC domain peer. | Unknown | Optional: \{\} <br /> |
+| `keepaliveStatus` _[Status](#status)_ | KeepAliveStatus indicates the status of the peer via the keepalive link. | Unknown | Optional: \{\} <br /> |
+| `keepaliveStatusMsg` _string array_ | KeepAliveStatusMsg provides additional information about the keepalive status, a list of strings reported by the device. |  | Optional: \{\} <br /> |
+| `peerStatus` _[Status](#status)_ | PeerStatus indicates the status of the vPC domain peer-link in the latest consistency check with the peer. This means that if<br />the adjacency is lost, e.g., due to a shutdown link, the device will not be able to perform such check and the reported status<br />will remain unchanged (with the value of the last check). | Unknown | Optional: \{\} <br /> |
+| `peerStatusMsg` _string array_ | PeerStatusMsg provides additional information about the peer status, a list of strings reported by the device. |  | Optional: \{\} <br /> |
+| `peerUptime` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | PeerUptime indicates how long the vPC domain peer has been up and reachable via keepalive. |  | Optional: \{\} <br /> |
+| `peerLinkIf` _string_ | PeerLinkIf is the name of the interface used as the vPC domain peer-link. |  | Optional: \{\} <br /> |
+| `peerLinkIfOperStatus` _[Status](#status)_ | PeerLinkIfOperStatus is the Operational status of `PeerLinkIf`. | Unknown | Optional: \{\} <br /> |
+
+
+
+## overlay.wireapi.dev/v1alpha1
+
+Package v1alpha1 contains API Schema definitions for the overlay.wireapi.dev v1alpha1 API group.
+
+### Resource Types
+- [Network](#network)
+- [NetworkAttachment](#networkattachment)
+- [RoutingDomain](#routingdomain)
+
+
+
+#### Encapsulation
+
+
+
+Encapsulation defines the encapsulation parameters for a NetworkAttachment.
+
+
+
+_Appears in:_
+- [NetworkAttachmentSpec](#networkattachmentspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `type` _[EncapsulationType](#encapsulationtype)_ | Type is the encapsulation method. |  | Enum: [VLAN] <br />Required: \{\} <br /> |
+| `id` _integer_ | Id is the identifier for the encapsulation method. For VLAN, this is the VLAN ID. |  | Maximum: 4094 <br />Minimum: 1 <br />Required: \{\} <br /> |
+
+
+#### EncapsulationType
+
+_Underlying type:_ _string_
+
+EncapsulationType is the encapsulation method used for a NetworkAttachment.
+
+_Validation:_
+- Enum: [VLAN]
+
+_Appears in:_
+- [Encapsulation](#encapsulation)
+
+| Field | Description |
+| --- | --- |
+| `VLAN` | EncapsulationTypeVLAN uses IEEE 802.1Q VLAN tagging.<br /> |
+
+
+#### IPv4
+
+
+
+
+
+
+
+_Appears in:_
+- [NetworkSpec](#networkspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `address` _[IPPrefix](#ipprefix)_ | Address is the IP prefix for the SVI's Anycast Gateway |  | Format: cidr <br />Type: string <br />Required: \{\} <br /> |
+
+
+#### Network
+
+
+
+Network is the Schema for the networks API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `overlay.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `Network` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[NetworkSpec](#networkspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[NetworkStatus](#networkstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### NetworkAttachment
+
+
+
+NetworkAttachment is the Schema for the networkattachments API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `overlay.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `NetworkAttachment` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[NetworkAttachmentSpec](#networkattachmentspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[NetworkAttachmentStatus](#networkattachmentstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### NetworkAttachmentInterfaceStatus
+
+
+
+NetworkAttachmentInterfaceStatus records realized VLAN membership on an Interface.
+
+
+
+_Appears in:_
+- [NetworkAttachmentStatus](#networkattachmentstatus)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | deviceRef references the Device that owns the Interface. |  | Required: \{\} <br /> |
+| `interfaceRef` _[LocalObjectReference](#localobjectreference)_ | interfaceRef references the realized Interface. |  | Required: \{\} <br /> |
+
+
+#### NetworkAttachmentSpec
+
+
+
+NetworkAttachmentSpec defines the desired state of NetworkAttachment
+
+
+
+_Appears in:_
+- [NetworkAttachment](#networkattachment)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `networkRef` _[LocalObjectReference](#localobjectreference)_ | NetworkRef references the [Network] this attachment is associated with.<br />Immutable. |  | Required: \{\} <br /> |
+| `interfaceSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | InterfaceSelector selects Interface resources to attach to the network.<br />Type filtering (Physical ∪ Aggregate) is enforced by the controller at<br />reconcile time, not by the selector itself. |  | Required: \{\} <br /> |
+| `encapsulation` _[Encapsulation](#encapsulation)_ | Encapsulation defines the encapsulation parameters for this attachment. |  | Required: \{\} <br /> |
+
+
+#### NetworkAttachmentStatus
+
+
+
+NetworkAttachmentStatus defines the observed state of NetworkAttachment.
+
+
+
+_Appears in:_
+- [NetworkAttachment](#networkattachment)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the NetworkAttachment resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+| `forwardingContextRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | forwardingContextRef references the forwarding context realizing this attachment. |  | Optional: \{\} <br /> |
+| `interfaces` _[NetworkAttachmentInterfaceStatus](#networkattachmentinterfacestatus) array_ | interfaces records Interface/VLAN memberships owned by this attachment.<br />Entries may represent memberships being provisioned or cleaned up. |  | Optional: \{\} <br /> |
+
+
+#### NetworkSpec
+
+
+
+NetworkSpec defines the desired state of Network
+
+
+
+_Appears in:_
+- [Network](#network)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `routingDomainRef` _[LocalObjectReference](#localobjectreference)_ | routingDomainRef is a reference to the [RoutingDomain] that this Network is associated with, turning the Network into a Layer 3 network. |  | Optional: \{\} <br /> |
+| `ipv4` _[IPv4](#ipv4)_ | ipv4 defines the SVI's Anycast Gateway used in conjunction with the RoutingDomain |  | Optional: \{\} <br /> |
+
+
+#### NetworkStatus
+
+
+
+NetworkStatus defines the observed state of Network.
+
+
+
+_Appears in:_
+- [Network](#network)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Network resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### RoutingDomain
+
+
+
+RoutingDomain is the Schema for the routingdomains API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `overlay.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `RoutingDomain` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  | Optional: \{\} <br /> |
+| `spec` _[RoutingDomainSpec](#routingdomainspec)_ | spec defines the desired state of RoutingDomain |  | Required: \{\} <br /> |
+| `status` _[RoutingDomainStatus](#routingdomainstatus)_ | status defines the observed state of RoutingDomain |  | Optional: \{\} <br /> |
+
+
+#### RoutingDomainSpec
+
+
+
+RoutingDomainSpec defines the desired state of RoutingDomain
+
+
+
+_Appears in:_
+- [RoutingDomain](#routingdomain)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | name of the VRF created for the RoutingDomain. |  | MaxLength: 32 <br />MinLength: 1 <br />Required: \{\} <br /> |
+
+
+#### RoutingDomainStatus
+
+
+
+RoutingDomainStatus defines the observed state of RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomain](#routingdomain)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the RoutingDomain resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+
+## pool.wireapi.dev/v1alpha1
+
+Package v1alpha1 contains API Schema definitions for the pool.wireapi.dev v1alpha1 API group.
+
+### Resource Types
+- [Claim](#claim)
+- [IPAddress](#ipaddress)
+- [IPAddressPool](#ipaddresspool)
+- [IPPrefix](#ipprefix)
+- [IPPrefixPool](#ipprefixpool)
+- [Index](#index)
+- [IndexPool](#indexpool)
+
+
+
+
+
+#### Claim
+
+
+
+Claim is the Schema for the claims API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `pool.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `Claim` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[ClaimSpec](#claimspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[ClaimStatus](#claimstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### ClaimRef
+
+
+
+ClaimRef identifies the Claim bound to an allocation object.
+
+
+
+_Appears in:_
+- [IPAddressSpec](#ipaddressspec)
+- [IPPrefixSpec](#ipprefixspec)
+- [IndexSpec](#indexspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name is the name of the Claim. |  | Required: \{\} <br /> |
+| `uid` _[UID](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#uid-types-pkg)_ | UID is the UID of the Claim. When both name and UID match, the<br />allocation is considered fully bound. When the name matches but the<br />UID is stale or empty (e.g. after the original Claim was deleted and<br />recreated), the claim controller will only rebind if the allocation<br />carries the 'pool.wireapi.dev/allow-binding' annotation. |  | Required: \{\} <br /> |
+
+
+#### ClaimSpec
+
+
+
+ClaimSpec defines the desired state of Claim.
+
+
+
+_Appears in:_
+- [Claim](#claim)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the allocation pool to allocate from.<br />PoolRef is immutable once set. |  | Required: \{\} <br /> |
+
+
+#### ClaimStatus
+
+
+
+ClaimStatus defines the observed state of Claim.
+
+
+
+_Appears in:_
+- [Claim](#claim)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Claim resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+| `allocationRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | AllocationRef references the bound allocation object (Index, IPAddress, or IPPrefix).<br />Set by the claim controller after successful binding. |  | Optional: \{\} <br /> |
+| `value` _string_ | Value is the allocated resource as a string, mirrored from the bound allocation<br />for convenient access without chasing the reference. |  | Optional: \{\} <br /> |
+
+
+#### IPAddress
+
+
+
+IPAddress is the Schema for the ipaddresses API.
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `pool.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `IPAddress` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[IPAddressSpec](#ipaddressspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[IPAddressStatus](#ipaddressstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### IPAddressPool
+
+
+
+IPAddressPool is the Schema for the ipaddresspools API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `pool.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `IPAddressPool` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[IPAddressPoolSpec](#ipaddresspoolspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[IPAddressPoolStatus](#ipaddresspoolstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### IPAddressPoolSpec
+
+
+
+IPAddressPoolSpec defines the desired state of IPAddressPool
+
+
+
+_Appears in:_
+- [IPAddressPool](#ipaddresspool)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `prefixes` _[IPPrefix](#ipprefix) array_ | Prefixes defines the CIDR ranges that can be allocated. |  | Format: cidr <br />MinItems: 1 <br />Type: string <br />Required: \{\} <br /> |
+| `reclaimPolicy` _[ReclaimPolicy](#reclaimpolicy)_ | ReclaimPolicy controls what happens to an allocation when a claim is deleted.<br />Recycle returns the allocation to the pool. Retain keeps it reserved.<br />Immutable. | Recycle | Enum: [Recycle Retain] <br />Optional: \{\} <br /> |
+
+
+#### IPAddressPoolStatus
+
+
+
+IPAddressPoolStatus defines the observed state of IPAddressPool.
+
+
+
+_Appears in:_
+- [IPAddressPool](#ipaddresspool)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `allocated` _integer_ | Allocated is the number of allocated IP addresses. |  | Optional: \{\} <br /> |
+| `total` _string_ | Total is the number of allocatable IP addresses. |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPAddressPool resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### IPAddressSpec
+
+
+
+IPAddressSpec defines the desired state of IPAddress.
+
+
+
+_Appears in:_
+- [IPAddress](#ipaddress)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the IPAddressPool this address was allocated from.<br />Immutable. |  | Required: \{\} <br /> |
+| `address` _[IPAddr](#ipaddr)_ | Address is the reserved IP address.<br />Immutable. |  | Format: ip <br />Type: string <br />Required: \{\} <br /> |
+| `claimRef` _[ClaimRef](#claimref)_ | ClaimRef references the Claim bound to this address.<br />Nil when the address is unbound (pre-provisioned or retained). |  | Optional: \{\} <br /> |
+
+
+#### IPAddressStatus
+
+
+
+IPAddressStatus defines the observed state of IPAddress.
+
+
+
+_Appears in:_
+- [IPAddress](#ipaddress)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPAddress resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### IPPrefix
+
+
+
+IPPrefix is the Schema for the ipprefixes API.
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `pool.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `IPPrefix` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[IPPrefixSpec](#ipprefixspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[IPPrefixStatus](#ipprefixstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### IPPrefixPool
+
+
+
+IPPrefixPool is the Schema for the ipprefixpools API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `pool.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `IPPrefixPool` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[IPPrefixPoolSpec](#ipprefixpoolspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[IPPrefixPoolStatus](#ipprefixpoolstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### IPPrefixPoolSpec
+
+
+
+IPPrefixPoolSpec defines the desired state of IPPrefixPool
+
+
+
+_Appears in:_
+- [IPPrefixPool](#ipprefixpool)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `prefixes` _[IPPrefix](#ipprefix) array_ | Prefixes defines the base prefixes to allocate from. |  | Format: cidr <br />MinItems: 1 <br />Type: string <br />Required: \{\} <br /> |
+| `allocationPrefixLength` _integer_ | AllocationPrefixLength is the prefix length to allocate within each base prefix. |  | Maximum: 128 <br />Minimum: 0 <br />Required: \{\} <br /> |
+| `reclaimPolicy` _[ReclaimPolicy](#reclaimpolicy)_ | ReclaimPolicy controls what happens to an allocation when a claim is deleted.<br />Recycle returns the allocation to the pool. Retain keeps it reserved.<br />Immutable. | Recycle | Enum: [Recycle Retain] <br />Optional: \{\} <br /> |
+
+
+#### IPPrefixPoolStatus
+
+
+
+IPPrefixPoolStatus defines the observed state of IPPrefixPool.
+
+
+
+_Appears in:_
+- [IPPrefixPool](#ipprefixpool)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `allocated` _integer_ | Allocated is the number of allocated prefixes. |  | Optional: \{\} <br /> |
+| `total` _string_ | Total is the number of allocatable prefixes. |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPPrefixPool resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### IPPrefixSpec
+
+
+
+IPPrefixSpec defines the desired state of IPPrefix.
+
+
+
+_Appears in:_
+- [IPPrefix](#ipprefix)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the IPPrefixPool this prefix was allocated from.<br />Immutable. |  | Required: \{\} <br /> |
+| `prefix` _[IPPrefix](#ipprefix)_ | Prefix is the reserved CIDR prefix.<br />Immutable. |  | Format: cidr <br />Type: string <br />Required: \{\} <br /> |
+| `claimRef` _[ClaimRef](#claimref)_ | ClaimRef references the Claim bound to this prefix.<br />Nil when the prefix is unbound (pre-provisioned or retained). |  | Optional: \{\} <br /> |
+
+
+#### IPPrefixStatus
+
+
+
+IPPrefixStatus defines the observed state of IPPrefix.
+
+
+
+_Appears in:_
+- [IPPrefix](#ipprefix)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPPrefix resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### Index
+
+
+
+Index is the Schema for the indices API.
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `pool.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `Index` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[IndexSpec](#indexspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[IndexStatus](#indexstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### IndexPool
+
+
+
+IndexPool is the Schema for the indexpools API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `pool.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `IndexPool` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[IndexPoolSpec](#indexpoolspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
+| `status` _[IndexPoolStatus](#indexpoolstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
+
+
+#### IndexPoolSpec
+
+
+
+IndexPoolSpec defines the desired state of IndexPool
+
+
+
+_Appears in:_
+- [IndexPool](#indexpool)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `ranges` _[IndexRange](#indexrange) array_ | Ranges defines the inclusive index ranges that can be allocated.<br />Example: "64512..65534". |  | MinItems: 1 <br />Pattern: `^[0-9]+(\.\.[0-9]+)?$` <br />Type: string <br />XIntOrString: \{\} <br />Required: \{\} <br /> |
+| `reclaimPolicy` _[ReclaimPolicy](#reclaimpolicy)_ | ReclaimPolicy controls what happens to an allocation when a claim is deleted.<br />Recycle returns the allocation to the pool. Retain keeps it reserved.<br />Immutable. | Recycle | Enum: [Recycle Retain] <br />Optional: \{\} <br /> |
+
+
+#### IndexPoolStatus
+
+
+
+IndexPoolStatus defines the observed state of IndexPool.
+
+
+
+_Appears in:_
+- [IndexPool](#indexpool)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `allocated` _integer_ | Allocated is the number of allocated indices. |  | Optional: \{\} <br /> |
+| `total` _string_ | Total is the number of allocatable indices. |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IndexPool resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### IndexSpec
+
+
+
+IndexSpec defines the desired state of Index.
+
+
+
+_Appears in:_
+- [Index](#index)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the IndexPool this index was allocated from.<br />Immutable. |  | Required: \{\} <br /> |
+| `index` _integer_ | Index is the reserved value.<br />Immutable. |  | Minimum: 0 <br />Required: \{\} <br /> |
+| `claimRef` _[ClaimRef](#claimref)_ | ClaimRef references the Claim bound to this index.<br />Nil when the index is unbound (pre-provisioned or retained). |  | Optional: \{\} <br /> |
+
+
+#### IndexStatus
+
+
+
+IndexStatus defines the observed state of Index.
+
+
+
+_Appears in:_
+- [Index](#index)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Index resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+
+
+#### ReclaimPolicy
+
+_Underlying type:_ _string_
+
+ReclaimPolicy defines how allocations are handled on claim deletion.
+
+_Validation:_
+- Enum: [Recycle Retain]
+
+_Appears in:_
+- [IPAddressPoolSpec](#ipaddresspoolspec)
+- [IPPrefixPoolSpec](#ipprefixpoolspec)
+- [IndexPoolSpec](#indexpoolspec)
+
+| Field | Description |
+| --- | --- |
+| `Recycle` |  |
+| `Retain` |  |
+
+
+
+## wireapi.dev/v1alpha1
+
+
+Package v1alpha1 contains API Schema definitions for the wireapi.dev v1alpha1 API group.
 
 
 ### Resource Types
@@ -421,7 +2206,7 @@ AAA is the Schema for the aaa API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `AAA` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[AAASpec](#aaaspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -844,7 +2629,7 @@ BGP is the Schema for the bgp API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `BGP` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[BGPSpec](#bgpspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -1042,7 +2827,7 @@ BGPPeer is the Schema for the bgppeers API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `BGPPeer` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[BGPPeerSpec](#bgppeerspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -1297,7 +3082,7 @@ Banner is the Schema for the banners API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `Banner` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[BannerSpec](#bannerspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -1388,7 +3173,7 @@ Certificate is the Schema for the certificates API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `Certificate` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[CertificateSpec](#certificatespec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -1536,7 +3321,7 @@ CommunitySet is the Schema for the communitysets API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `CommunitySet` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[CommunitySetSpec](#communitysetspec)_ |  |  | Required: \{\} <br /> |
@@ -1640,7 +3425,7 @@ ConfigBackup is the Schema for the configbackups API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `ConfigBackup` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[ConfigBackupSpec](#configbackupspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -1872,7 +3657,7 @@ ConsoleConnection is the Schema for the consoleconnections API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `ConsoleConnection` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[ConsoleConnectionSpec](#consoleconnectionspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -2072,7 +3857,7 @@ DHCPRelay is the Schema for the DHCPRelays API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `DHCPRelay` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[DHCPRelaySpec](#dhcprelayspec)_ |  |  | Required: \{\} <br /> |
@@ -2131,7 +3916,7 @@ DNS is the Schema for the dns API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `DNS` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[DNSSpec](#dnsspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -2204,7 +3989,7 @@ Device is the Schema for the devices API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `Device` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[DeviceSpec](#devicespec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  |  |
@@ -2333,7 +4118,7 @@ EVPNInstance is the Schema for the evpninstances API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `EVPNInstance` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[EVPNInstanceSpec](#evpninstancespec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -2521,7 +4306,7 @@ EthernetSegment is the Schema for the ethernetsegments API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `EthernetSegment` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[EthernetSegmentSpec](#ethernetsegmentspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -2707,7 +4492,7 @@ ISIS is the Schema for the isis API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `ISIS` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[ISISSpec](#isisspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -2820,7 +4605,7 @@ Interface is the Schema for the interfaces API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `Interface` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[InterfaceSpec](#interfacespec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -3000,7 +4785,7 @@ LLDP is the Schema for the lldps API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `LLDP` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[LLDPSpec](#lldpspec)_ |  |  | Required: \{\} <br /> |
@@ -3222,7 +5007,7 @@ MacSec is the Schema for the macsecs API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `MacSec` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[MacSecSpec](#macsecspec)_ |  |  |  |
@@ -3297,7 +5082,7 @@ ManagementAccess is the Schema for the managementaccesses API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `ManagementAccess` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[ManagementAccessSpec](#managementaccessspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -3421,7 +5206,7 @@ NTP is the Schema for the ntp API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `NTP` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[NTPSpec](#ntpspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -3557,7 +5342,7 @@ The NVE resource is the equivalent to an Endpoint for a Network Virtualization O
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `NetworkVirtualizationEdge` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[NetworkVirtualizationEdgeSpec](#networkvirtualizationedgespec)_ |  |  | Required: \{\} <br /> |
@@ -3637,7 +5422,7 @@ OSPF is the Schema for the ospf API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `OSPF` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[OSPFSpec](#ospfspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -3781,7 +5566,7 @@ PIM is the Schema for the pim API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `PIM` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[PIMSpec](#pimspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -4043,7 +5828,7 @@ PrefixSet is the Schema for the prefixsets API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `PrefixSet` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[PrefixSetSpec](#prefixsetspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -4114,7 +5899,7 @@ Probe is the Schema for the probes API.
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `Probe` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[ProbeSpec](#probespec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -4385,7 +6170,7 @@ RoutingPolicy is the Schema for the routingpolicies API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `RoutingPolicy` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[RoutingPolicySpec](#routingpolicyspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -4440,7 +6225,7 @@ SNMP is the Schema for the snmp API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `SNMP` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[SNMPSpec](#snmpspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -4748,7 +6533,7 @@ StaticRoute is the Schema for the staticroutes API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `StaticRoute` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  | Optional: \{\} <br /> |
 | `spec` _[StaticRouteSpec](#staticroutespec)_ | spec defines the desired state of StaticRoute |  | Required: \{\} <br /> |
@@ -4846,7 +6631,7 @@ Syslog is the Schema for the syslogs API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `Syslog` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[SyslogSpec](#syslogspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -4993,7 +6778,7 @@ User is the Schema for the users API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `User` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[UserSpec](#userspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -5065,7 +6850,7 @@ VLAN is the Schema for the vlans API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `VLAN` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[VLANSpec](#vlanspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -5140,7 +6925,7 @@ VRF is the Schema for the vrfs API
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `apiVersion` _string_ | `networking.metal.ironcore.dev/v1alpha1` | | |
+| `apiVersion` _string_ | `wireapi.dev/v1alpha1` | | |
 | `kind` _string_ | `VRF` | | |
 | `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
 | `spec` _[VRFSpec](#vrfspec)_ | spec defines the desired state of VRF<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
@@ -5221,1801 +7006,16 @@ _Appears in:_
 
 
 
-## nx.cisco.networking.metal.ironcore.dev/v1alpha1
+## xe.cisco.wireapi.dev/v1alpha1
 
-Package v1alpha1 contains API Schema definitions for the nx.cisco.networking.metal.ironcore.dev v1alpha1 API group.
+Package v1alpha1 contains API Schema definitions for the xe.cisco.wireapi.dev v1alpha1 API group.
 
-### Resource Types
-- [AAAConfig](#aaaconfig)
-- [BGPConfig](#bgpconfig)
-- [BGPPeerConfig](#bgppeerconfig)
-- [BorderGateway](#bordergateway)
-- [EVPNInstanceConfig](#evpninstanceconfig)
-- [EthernetSegmentConfig](#ethernetsegmentconfig)
-- [InterfaceConfig](#interfaceconfig)
-- [LLDPConfig](#lldpconfig)
-- [ManagementAccessConfig](#managementaccessconfig)
-- [NetworkVirtualizationEdgeConfig](#networkvirtualizationedgeconfig)
-- [PIMConfig](#pimconfig)
-- [System](#system)
-- [VPCDomain](#vpcdomain)
 
 
 
-#### AAAConfig
+## xr.cisco.wireapi.dev/v1alpha1
 
-
-
-AAAConfig is the Schema for the aaaconfigs API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `AAAConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[AAAConfigSpec](#aaaconfigspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-
-
-#### AAAConfigSpec
-
-
-
-AAAConfigSpec defines the desired state of AAAConfig
-
-
-
-_Appears in:_
-- [AAAConfig](#aaaconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `loginErrorEnable` _boolean_ | LoginErrorEnable enables login error messages. |  | Optional: \{\} <br /> |
-| `keyEncryption` _[TACACSKeyEncryption](#tacacskeyencryption)_ | KeyEncryption specifies the default encryption type for TACACS+ keys. | Type7 | Enum: [Type6 Type7 Clear] <br /> |
-| `radiusKeyEncryption` _[RADIUSKeyEncryption](#radiuskeyencryption)_ | RADIUSKeyEncryption specifies the default encryption type for RADIUS server keys. | Type7 | Enum: [Type6 Type7 Clear] <br /> |
-
-
-#### AutoRecovery
-
-
-
-AutoRecovery holds settings to automatically restore vPC domain's operation after detecting
-that the peer is no longer reachable via the keepalive link.
-
-
-
-_Appears in:_
-- [Peer](#peer)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `enabled` _boolean_ | Enabled indicates whether auto-recovery is enabled.<br />When enabled, the switch will wait for ReloadDelay seconds after peer failure<br />before assuming the peer is dead and restoring the vPC's domain functionality. |  | Required: \{\} <br /> |
-| `reloadDelay` _integer_ | ReloadDelay is the time in seconds (60-3600) to wait before assuming the peer is dead<br />and automatically attempting to restore the communication with the peer. | 240 | Maximum: 3600 <br />Minimum: 60 <br />Optional: \{\} <br /> |
-
-
-#### BGPConfig
-
-
-
-BGPConfig is the Schema for the bgpconfigs API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `BGPConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[BGPConfigSpec](#bgpconfigspec)_ | spec defines the desired state of BGPConfig |  | Required: \{\} <br /> |
-
-
-#### BGPConfigAddressFamilies
-
-
-
-BGPConfigAddressFamilies defines the Cisco NX-OS specific configuration for supported BGP address families.
-
-
-
-_Appears in:_
-- [BGPConfigSpec](#bgpconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `l2vpnEvpn` _[BGPL2vpnEvpn](#bgpl2vpnevpn)_ | L2vpnEvpn configures L2VPN EVPN address family support. |  | Optional: \{\} <br /> |
-| `ipv4Unicast` _[BGPConfigUnicastAddressFamily](#bgpconfigunicastaddressfamily)_ | Ipv4Unicast configures specific IPv4 unicast address family settings. |  | Optional: \{\} <br /> |
-| `ipv6Unicast` _[BGPConfigUnicastAddressFamily](#bgpconfigunicastaddressfamily)_ | Ipv6Unicast configures specific IPv6 unicast address family settings. |  | Optional: \{\} <br /> |
-
-
-#### BGPConfigSpec
-
-
-
-BGPConfigSpec defines the Cisco NX-OS specific BGP configuration.
-
-
-
-_Appears in:_
-- [BGPConfig](#bgpconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `addressFamilies` _[BGPConfigAddressFamilies](#bgpconfigaddressfamilies)_ | AddressFamilies configures supported BGP address families and their Cisco NX-OS specific settings. |  | Optional: \{\} <br /> |
-
-
-#### BGPConfigUnicastAddressFamily
-
-
-
-BGPConfigUnicastAddressFamily defines specific configuration shared
-across unicast BGP address families.
-
-
-
-_Appears in:_
-- [BGPConfigAddressFamilies](#bgpconfigaddressfamilies)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `exportGatewayIP` _boolean_ | ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,<br />required for symmetric IRB in VXLAN BGP EVPN topologies. |  | Optional: \{\} <br /> |
-| `advertiseL2vpnEvpn` _boolean_ | AdvertiseL2vpnEvpn enables advertising EVPN routes within the VRF<br />unicast address family. Required on border gateway nodes for cross-site<br />EVPN Type-5 IP prefix route advertisement. |  | Optional: \{\} <br /> |
-
-
-#### BGPL2vpnEvpn
-
-
-
-BGPL2vpnEvpn defines the configuration for L2VPN EVPN address family.
-
-
-
-_Appears in:_
-- [BGPConfigAddressFamilies](#bgpconfigaddressfamilies)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `advertisePIP` _boolean_ | AdvertisePIP controls whether the BGP EVPN address-family should advertise the primary IP address (PIP) as the next-hop<br />when advertising prefix routes or loopback interface routes in BGP on vPC enabled leaf or border leaf switches. | false | Optional: \{\} <br /> |
-
-
-#### BGPPeerConfig
-
-
-
-BGPPeerConfig is the Schema for the bgppeerconfigs API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `BGPPeerConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[BGPPeerConfigSpec](#bgppeerconfigspec)_ | spec defines the desired state of BGPPeerConfig |  | Required: \{\} <br /> |
-
-
-#### BGPPeerConfigAddressFamilies
-
-
-
-BGPPeerConfigAddressFamilies defines the Cisco NX-OS specific configuration for a BGP peer's
-supported address families. Only l2vpn-evpn is configurable, which is enforced structurally
-by exposing solely the L2vpnEvpn field.
-
-
-
-_Appears in:_
-- [BGPPeerConfigSpec](#bgppeerconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `l2vpnEvpn` _[BGPPeerConfigL2vpnEvpn](#bgppeerconfigl2vpnevpn)_ | L2vpnEvpn configures L2VPN EVPN address family support for this peer. |  | Optional: \{\} <br /> |
-
-
-#### BGPPeerConfigL2vpnEvpn
-
-
-
-BGPPeerConfigL2vpnEvpn defines the Cisco NX-OS specific configuration for the
-L2VPN EVPN address family of a BGP peer.
-
-
-
-_Appears in:_
-- [BGPPeerConfigAddressFamilies](#bgppeerconfigaddressfamilies)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `rewriteRouteTargetASN` _boolean_ | RewriteRouteTargetASN rewrites the AS portion of auto-generated EVPN Route Targets<br />when advertising to this peer. Only valid for l2vpn-evpn with rt auto. |  | Optional: \{\} <br /> |
-
-
-#### BGPPeerConfigSpec
-
-
-
-BGPPeerConfigSpec defines the Cisco NX-OS specific BGP peer configuration.
-
-
-
-_Appears in:_
-- [BGPPeerConfig](#bgppeerconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `addressFamilies` _[BGPPeerConfigAddressFamilies](#bgppeerconfigaddressfamilies)_ | AddressFamilies configures supported BGP address families and their Cisco NX-OS specific settings. |  | Optional: \{\} <br /> |
-
-
-#### BGPPeerReference
-
-
-
-BGPPeerReference defines a BGP peer used for border gateway with peer type configuration.
-
-
-
-_Appears in:_
-- [BorderGatewaySpec](#bordergatewayspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `name` _string_ | Name of the referent.<br />More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names |  | MaxLength: 63 <br />MinLength: 1 <br />Required: \{\} <br /> |
-| `peerType` _[BGPPeerType](#bgppeertype)_ | PeerType specifies the role of this BGP peer in the EVPN multisite topology.<br />FabricExternal is used for peers outside the fabric, while FabricBorderLeaf is used<br />for border leaf peers within the fabric. |  | Enum: [FabricExternal FabricBorderLeaf] <br />Required: \{\} <br /> |
-
-
-#### BGPPeerType
-
-_Underlying type:_ _string_
-
-BGPPeerType defines the peer type for border gateway BGP peers.
-
-_Validation:_
-- Enum: [FabricExternal FabricBorderLeaf]
-
-_Appears in:_
-- [BGPPeerReference](#bgppeerreference)
-
-| Field | Description |
-| --- | --- |
-| `FabricExternal` | BGPPeerTypeFabricExternal represents a BGP peer outside the fabric.<br />Used for external peers in EVPN multisite configurations.<br /> |
-| `FabricBorderLeaf` | BGPPeerTypeFabricBorderLeaf represents a BGP peer that is a border leaf within the fabric.<br />Used for border leaf peers in EVPN multisite configurations.<br /> |
-
-
-#### BorderGateway
-
-
-
-BorderGateway is the Schema for the bordergateways API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `BorderGateway` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[BorderGatewaySpec](#bordergatewayspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[BorderGatewayStatus](#bordergatewaystatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### BorderGatewaySpec
-
-
-
-BorderGatewaySpec defines the desired state of BorderGateway
-
-
-
-_Appears in:_
-- [BorderGateway](#bordergateway)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.<br />Immutable. |  | Required: \{\} <br /> |
-| `adminState` _[AdminState](#adminstate)_ | AdminState indicates whether the BorderGateway instance is administratively up or down. | Up | Enum: [Up Down] <br />Optional: \{\} <br /> |
-| `multisiteId` _integer_ | MultisiteID is the identifier for the multisite border gateway. |  | ExclusiveMaximum: false <br />Maximum: 2.81474976710655e+14 <br />Minimum: 1 <br />Required: \{\} <br /> |
-| `sourceInterfaceRef` _[LocalObjectReference](#localobjectreference)_ | SourceInterfaceRef is a reference to the loopback interface used as the source for the<br />border gateway virtual IP address. A best practice is to use a separate loopback address<br />for the NVE source interface and multi-site source interface. The loopback interface must<br />be configured with a /32 IPv4 address. This /32 IP address needs be known by the transient<br />devices in the transport network and the remote VTEPs. |  | Required: \{\} <br /> |
-| `delayRestoreTime` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | DelayRestoreTime specifies the time to wait before restoring EVPN multisite border gateway<br />functionality after a failure. This allows time for the network to stabilize before resuming<br />traffic forwarding across sites. | 180s | Pattern: `^([0-9]+(\.[0-9]+)?(ns\|us\|µs\|ms\|s\|m\|h))+$` <br />Type: string <br />Optional: \{\} <br /> |
-| `interconnectInterfaceRefs` _[InterconnectInterfaceReference](#interconnectinterfacereference) array_ | InterconnectInterfaceRefs is a list of interfaces that provide connectivity to the border gateway.<br />Each interface can be configured with object tracking to monitor its availability. |  | MinItems: 1 <br />Optional: \{\} <br /> |
-| `bgpPeerRefs` _[BGPPeerReference](#bgppeerreference) array_ | BGPPeerRefs is a list of BGP peers that are part of the border gateway configuration.<br />Each peer can be configured with a peer type to specify its role in the EVPN multisite topology. |  | MinItems: 1 <br />Optional: \{\} <br /> |
-| `stormControl` _[StormControl](#stormcontrol) array_ | StormControl is the storm control configuration for the border gateway, allowing to rate-limit<br />BUM (Broadcast, Unknown unicast, Multicast) traffic on the border gateway interface. |  | MinItems: 1 <br />Optional: \{\} <br /> |
-
-
-#### BorderGatewayStatus
-
-
-
-BorderGatewayStatus defines the observed state of BorderGateway.
-
-
-
-_Appears in:_
-- [BorderGateway](#bordergateway)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | The conditions are a list of status objects that describe the state of the Banner. |  | Optional: \{\} <br /> |
-
-
-#### BufferBoost
-
-
-
-BufferBoost defines the buffer boost configuration for an interface.
-
-
-
-_Appears in:_
-- [InterfaceConfigSpec](#interfaceconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `enabled` _boolean_ | Enabled indicates whether buffer boost is enabled on the interface.<br />Maps to CLI command: hardware profile buffer boost |  | Required: \{\} <br /> |
-
-
-#### Console
-
-
-
-Console defines the configuration for the terminal console access on the device.
-
-
-
-_Appears in:_
-- [ManagementAccessConfigSpec](#managementaccessconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `timeout` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | Timeout defines the inactivity timeout for console sessions.<br />If a session is inactive for the specified duration, it will be automatically disconnected.<br />The format is a string representing a duration (e.g., "10m" for 10 minutes). | 10m | Pattern: `^([0-9]+(\.[0-9]+)?(ns\|us\|µs\|ms\|s\|m\|h))+$` <br />Type: string <br />Optional: \{\} <br /> |
-
-
-#### DHCP
-
-
-
-DHCP groups DHCP-related system settings. These require the dhcp feature,
-which the operator enables automatically when a setting here is active.
-
-
-
-_Appears in:_
-- [SystemSpec](#systemspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />It prevents the DHCP relay agent from overriding the Server-ID (Option 54) in<br />relayed requests, which otherwise causes DHCP servers to drop the request.<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
-
-
-#### EVPNInstanceConfig
-
-
-
-EVPNInstanceConfig is the Schema for the evpninstanceconfigs API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `EVPNInstanceConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[EVPNInstanceConfigSpec](#evpninstanceconfigspec)_ | spec defines the desired state of the EVPNInstanceConfig |  | Required: \{\} <br /> |
-
-
-#### EVPNInstanceConfigSpec
-
-
-
-EVPNInstanceConfigSpec defines the Cisco NX-OS-specific configuration of an EVPNInstance.
-
-
-
-_Appears in:_
-- [EVPNInstanceConfig](#evpninstanceconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `multisiteIngressReplication` _[MultisiteIngReplMode](#multisiteingreplmode)_ | MultisiteIngressReplication controls per-VNI multisite ingress replication.<br />When enabled, BUM traffic for this VNI is replicated to remote VTEP peers<br />in the multisite domain via ingress replication.<br />Typically used on Border Gateway (BGW) nodes. | Disabled | Enum: [Disabled Enabled EnabledOptimized] <br />Optional: \{\} <br /> |
-
-
-#### EVPNMultihoming
-
-
-
-EVPNMultihoming defines EVPN ESI multihoming settings for an interface.
-
-
-
-_Appears in:_
-- [InterfaceConfigSpec](#interfaceconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `coreTracking` _boolean_ | CoreTracking enables core-link tracking on the interface.<br />When enabled on uplink (core) interfaces, the switch shuts down<br />ESI-attached access links if all tracked core-links go down,<br />preventing traffic blackholing. |  | Required: \{\} <br /> |
-
-
-#### Enabled
-
-
-
-Enabled represents a simple enabled/disabled configuration.
-
-
-
-_Appears in:_
-- [Peer](#peer)
-- [VPCDomainSpec](#vpcdomainspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `enabled` _boolean_ | Enabled indicates whether a configuration property is administratively enabled (true) or disabled (false). |  | Required: \{\} <br /> |
-
-
-#### EthernetSegmentConfig
-
-
-
-EthernetSegmentConfig is the Schema for the ethernetsegmentconfigs API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `EthernetSegmentConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[EthernetSegmentConfigSpec](#ethernetsegmentconfigspec)_ | spec defines the desired state of the EthernetSegmentConfig |  | Required: \{\} <br /> |
-
-
-#### EthernetSegmentConfigSpec
-
-
-
-EthernetSegmentConfigSpec defines the Cisco NX-OS-specific configuration of an EthernetSegment.
-
-
-
-_Appears in:_
-- [EthernetSegmentConfig](#ethernetsegmentconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `frrAnycastSourceIP` _string_ | FRRAnycastSourceIP sets the EVPN ES fast-reroute anycast source IP<br />(evpn esi multihoming / frr-anycast-src-ip). It is applied to the device-global<br />EVPN multihoming configuration. Omit to leave it unmanaged. |  | Format: ip <br />Optional: \{\} <br /> |
-
-
-#### InterconnectInterfaceReference
-
-
-
-InterconnectInterfaceReference defines an interface used for border gateway interconnectivity
-with optional object tracking configuration.
-
-
-
-_Appears in:_
-- [BorderGatewaySpec](#bordergatewayspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `name` _string_ | Name of the referent.<br />More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names |  | MaxLength: 63 <br />MinLength: 1 <br />Required: \{\} <br /> |
-| `tracking` _[InterconnectTrackingType](#interconnecttrackingtype)_ | Tracking specifies the EVPN multisite tracking mode for this interconnect interface. |  | Enum: [DataCenterInterconnect Fabric] <br />Required: \{\} <br /> |
-
-
-#### InterconnectTrackingType
-
-_Underlying type:_ _string_
-
-InterconnectTrackingType defines the tracking mode for border gateway interconnect interfaces.
-
-_Validation:_
-- Enum: [DataCenterInterconnect Fabric]
-
-_Appears in:_
-- [InterconnectInterfaceReference](#interconnectinterfacereference)
-
-| Field | Description |
-| --- | --- |
-| `DataCenterInterconnect` | InterconnectTrackingTypeDCI represents Data Center Interconnect tracking mode.<br />Used for interfaces connecting to remote data centers.<br /> |
-| `Fabric` | InterconnectTrackingTypeFabric represents Fabric tracking mode.<br />Used for interfaces connecting to the local fabric.<br /> |
-
-
-#### InterfaceConfig
-
-
-
-InterfaceConfig is the Schema for the interfaceconfigs API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `InterfaceConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[InterfaceConfigSpec](#interfaceconfigspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-
-
-#### InterfaceConfigIPv6
-
-
-
-InterfaceConfigIPv6 defines IPv6 settings for an interface.
-
-
-
-_Appears in:_
-- [InterfaceConfigSpec](#interfaceconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `suppressRouterAdvertisement` _boolean_ | SuppressRouterAdvertisement stops the interface from sending IPv6 Router<br />Advertisements. NX-OS sends them by default. Neighbours that discover<br />each other over their link-local addresses, such as unnumbered BGP peers,<br />depend on them, so this must stay disabled for such interfaces.<br />Only applied to interfaces that carry IPv6 configuration.<br />Maps to CLI command: ipv6 nd suppress-ra | false | Optional: \{\} <br /> |
-| `routerAdvertisementInterval` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | RouterAdvertisementInterval is the maximum interval between periodic<br />IPv6 Router Advertisements, between 4s and 30m in whole seconds. The<br />minimum interval is derived from it the way NX-OS does for the CLI<br />command: a third of this value, but no less than 3s.<br />Unnumbered BGP peers only discover each other once an advertisement is<br />received, so a short interval speeds up session establishment.<br />If not specified, the interface is reset to the NX-OS default of 600s.<br />Maps to CLI command: ipv6 nd ra-interval |  | Pattern: `^([0-9]+(\.[0-9]+)?(ns\|us\|µs\|ms\|s\|m\|h))+$` <br />Type: string <br />Optional: \{\} <br /> |
-
-
-#### InterfaceConfigLACP
-
-
-
-InterfaceConfigLACP defines LACP options for PortChannel interfaces.
-
-
-
-_Appears in:_
-- [InterfaceConfigSpec](#interfaceconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `vpcConvergence` _boolean_ | VPCConvergence enables faster LACP convergence in a vPC topology. |  | Optional: \{\} <br /> |
-| `suspendIndividual` _boolean_ | SuspendIndividual controls whether a member port is suspended when<br />LACP PDUs are not received. Set to false to keep the port forwarding. |  | Optional: \{\} <br /> |
-
-
-#### InterfaceConfigSpec
-
-
-
-InterfaceConfigSpec defines the desired state of InterfaceConfig
-
-
-
-_Appears in:_
-- [InterfaceConfig](#interfaceconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `spanningTree` _[SpanningTree](#spanningtree)_ | SpanningTree defines the spanning tree configuration for the interface. |  | Optional: \{\} <br /> |
-| `bufferBoost` _[BufferBoost](#bufferboost)_ | BufferBoost defines the buffer boost configuration for the interface.<br />Buffer boost increases the shared buffer space allocation for the interface. |  | Optional: \{\} <br /> |
-| `lacp` _[InterfaceConfigLACP](#interfaceconfiglacp)_ | LACP defines LACP options for PortChannel (Aggregate) interfaces. |  | Optional: \{\} <br /> |
-| `evpnMultihoming` _[EVPNMultihoming](#evpnmultihoming)_ | EVPNMultihoming defines EVPN ESI multihoming settings for the interface. |  | Optional: \{\} <br /> |
-| `ipv6` _[InterfaceConfigIPv6](#interfaceconfigipv6)_ | IPv6 defines IPv6 settings for the interface that have no equivalent in<br />the core Interface API. Neighbor Discovery is managed on every interface<br />that carries IPv6 configuration: settings left out here, and every setting<br />of an interface without this field, are reset to the platform default. |  | Optional: \{\} <br /> |
-
-
-#### KeepAlive
-
-
-
-KeepAlive defines the vPCDomain keepalive link configuration.
-The keep-alive is an out-of-band connection (often over mgmt0) used to monitor
-peer health. It does not carry data traffic.
-
-
-
-_Appears in:_
-- [Peer](#peer)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `destination` _string_ | Destination is the destination IP address of the vPC's domain peer keepalive interface.<br />This is the IP address the local switch will send keepalive messages to. |  | Format: ipv4 <br />Required: \{\} <br /> |
-| `source` _string_ | Source is the source IP address for keepalive messages.<br />This is the local IP address used to send keepalive packets to the peer. |  | Format: ipv4 <br />Required: \{\} <br /> |
-| `vrfName` _string_ | The name of the vrf used to send keepalive packets to the peer.<br />Mutually exclusive with VrfRef. |  | MaxLength: 63 <br />MinLength: 1 <br />Optional: \{\} <br /> |
-| `vrfRef` _[LocalObjectReference](#localobjectreference)_ | The reference to a VRF resource used to send keepalive packets to the peer.<br />Mutually exclusive with VrfName. |  | Optional: \{\} <br /> |
-
-
-#### L2RIB
-
-
-
-L2RIB groups L2RIB duplicate host IP address detection settings,
-realized as "l2rib dup-host-ip-addr-detection" on the device.
-
-
-
-_Appears in:_
-- [SystemSpec](#systemspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `moves` _integer_ | Moves is the number of host IP moves allowed within DurationSeconds before<br />the host IP address is flagged as a duplicate (CLI: num-moves). | 5 | Maximum: 1000 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `durationSeconds` _integer_ | DurationSeconds is the detection window in seconds during which moves are<br />counted (CLI: num-moves-interval). | 180 | Maximum: 36000 <br />Minimum: 2 <br />Optional: \{\} <br /> |
-| `recoveryTimeoutSeconds` _integer_ | RecoveryTimeoutSeconds is the time in seconds after which a duplicate-marked<br />host IP address is re-evaluated (CLI: retry-timeout). Minimum is 30. | 30 | Maximum: 36000 <br />Minimum: 30 <br />Optional: \{\} <br /> |
-| `recoveryCount` _integer_ | RecoveryCount is the number of recovery attempts before the duplicate<br />detection is considered permanent (CLI: retry-count). | 5 | Maximum: 3000 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-
-
-#### LLDPConfig
-
-
-
-LLDPConfig is the Schema for the LLDPConfig API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `LLDPConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[LLDPConfigSpec](#lldpconfigspec)_ | spec defines the desired state of LLDP |  | Required: \{\} <br /> |
-
-
-#### LLDPConfigSpec
-
-
-
-LLDPConfigSpec defines the Cisco NX-OS specific LLDP configuration.
-
-
-
-_Appears in:_
-- [LLDPConfig](#lldpconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `initDelay` _integer_ | InitDelay defines the delay in seconds before LLDP starts sending packets after interface comes up. | 2 | Maximum: 10 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `holdTime` _integer_ | HoldTime defines the time in seconds that the receiving device should hold the LLDP information before discarding it. | 120 | Maximum: 255 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-
-
-#### ManagementAccessConfig
-
-
-
-ManagementAccessConfig is the Schema for the managementaccessconfigs API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `ManagementAccessConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[ManagementAccessConfigSpec](#managementaccessconfigspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-
-
-#### ManagementAccessConfigSpec
-
-
-
-ManagementAccessConfigSpec defines the desired state of ManagementAccessConfig
-
-
-
-_Appears in:_
-- [ManagementAccessConfig](#managementaccessconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `console` _[Console](#console)_ | Console defines the configuration for the terminal console access on the device. | \{ timeout:10m \} | Optional: \{\} <br /> |
-| `ssh` _[SSH](#ssh)_ | SSH defines the SSH server configuration for the VTY terminal access on the device. |  | Optional: \{\} <br /> |
-
-
-#### MultisiteIngReplMode
-
-_Underlying type:_ _string_
-
-MultisiteIngReplMode defines the per-VNI multisite ingress-replication mode.
-
-_Validation:_
-- Enum: [Disabled Enabled EnabledOptimized]
-
-_Appears in:_
-- [EVPNInstanceConfigSpec](#evpninstanceconfigspec)
-
-| Field | Description |
-| --- | --- |
-| `Disabled` | MultisiteIngReplDisabled disables multisite ingress replication (default).<br /> |
-| `Enabled` | MultisiteIngReplEnabled enables multisite ingress replication.<br /> |
-| `EnabledOptimized` | MultisiteIngReplEnabledOptimized enables optimized multisite ingress replication.<br /> |
-
-
-#### NetworkVirtualizationEdgeConfig
-
-
-
-NetworkVirtualizationEdgeConfig is the Schema for the NetworkVirtualizationEdgeConfig API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `NetworkVirtualizationEdgeConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[NetworkVirtualizationEdgeConfigSpec](#networkvirtualizationedgeconfigspec)_ | spec defines the desired state of NVE |  | Required: \{\} <br /> |
-
-
-#### NetworkVirtualizationEdgeConfigSpec
-
-
-
-NetworkVirtualizationEdgeConfig defines the Cisco-specific configuration of a Network Virtualization Edge (NVE) object.
-
-
-
-_Appears in:_
-- [NetworkVirtualizationEdgeConfig](#networkvirtualizationedgeconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `advertiseVirtualMAC` _boolean_ | AdvertiseVirtualMAC controls if the NVE should advertise a virtual MAC address | false | Optional: \{\} <br /> |
-| `holdDownTime` _integer_ | HoldDownTime defines the duration for which the switch suppresses the advertisement of the NVE loopback address. | 180 | Maximum: 1500 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `infraVLANs` _[VLANListItem](#vlanlistitem) array_ | InfraVLANs specifies VLANs used by all SVI interfaces for uplink and vPC peer-links in VXLAN as infra-VLANs.<br />Valid VLAN IDs are 1-4092 because NX-OS always reserves VLANs 4093-4095 for internal use.<br />The provider also checks these VLANs against the device's configurable internal reserved VLAN range.<br />The total number of VLANs configured must not exceed 512.<br />Elements in the list must not overlap with each other. |  | MaxItems: 10 <br />Optional: \{\} <br /> |
-
-
-#### PIMConfig
-
-
-
-PIMConfig is the Schema for the PIMConfig API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `PIMConfig` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[PIMConfigSpec](#pimconfigspec)_ | spec defines the desired state of PIMConfig |  | Required: \{\} <br /> |
-
-
-#### PIMConfigSpec
-
-
-
-PIMConfigSpec defines the Cisco NX-OS specific PIM configuration.
-
-
-
-_Appears in:_
-- [PIMConfig](#pimconfig)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `logNeighborChanges` _boolean_ | LogNeighborChanges enables logging when a PIM neighbor is added or removed. |  | Optional: \{\} <br /> |
-
-
-#### Peer
-
-
-
-Peer defines settings to configure peer settings
-
-
-
-_Appears in:_
-- [VPCDomainSpec](#vpcdomainspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `adminState` _[AdminState](#adminstate)_ | AdminState defines the administrative state of the peer-link. | Up | Enum: [Up Down] <br />Optional: \{\} <br /> |
-| `interfaceRef` _[LocalObjectReference](#localobjectreference)_ | InterfaceRef is a reference to an Interface resource and identifies the interface to be used as the vPC domain's peer-link.<br />This interface carries control and data traffic between the two vPC domain peers.<br />It is usually dedicated port-channel, but it can also be a single physical interface. |  | Required: \{\} <br /> |
-| `keepalive` _[KeepAlive](#keepalive)_ | KeepAlive defines the out-of-band keepalive configuration. |  | Required: \{\} <br /> |
-| `autoRecovery` _[AutoRecovery](#autorecovery)_ | AutoRecovery defines auto-recovery settings for restoring vPC domain after peer failure. |  | Optional: \{\} <br /> |
-| `switch` _[Enabled](#enabled)_ | Switch enables peer-switch functionality on this peer.<br />When enabled, both vPC domain peers use the same spanning-tree bridge ID, allowing both<br />to forward traffic for all VLANs without blocking any ports. | \{ enabled:false \} | Optional: \{\} <br /> |
-| `gateway` _[Enabled](#enabled)_ | Gateway enables peer-gateway functionality on this peer.<br />When enabled, each vPC domain peer can act as the active gateway for packets destined to the<br />peer's MAC address, improving convergence. | \{ enabled:false \} | Optional: \{\} <br /> |
-| `l3router` _[Enabled](#enabled)_ | L3Router enables Layer 3 peer-router functionality on this peer. | \{ enabled:false \} | Optional: \{\} <br /> |
-
-
-#### RADIUSKeyEncryption
-
-_Underlying type:_ _string_
-
-RADIUSKeyEncryption defines the encryption type for RADIUS server keys.
-
-_Validation:_
-- Enum: [Type6 Type7 Clear]
-
-_Appears in:_
-- [AAAConfigSpec](#aaaconfigspec)
-
-| Field | Description |
-| --- | --- |
-| `Type6` | RADIUSKeyEncryptionType6 uses AES encryption (more secure).<br /> |
-| `Type7` | RADIUSKeyEncryptionType7 uses Cisco Type 7 encryption (reversible).<br /> |
-| `Clear` | RADIUSKeyEncryptionClear sends the key in cleartext.<br /> |
-
-
-#### SSH
-
-
-
-
-
-
-
-_Appears in:_
-- [ManagementAccessConfigSpec](#managementaccessconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `accessControlListName` _string_ | AccessControlListName defines the name of the access control list (ACL) to apply for incoming<br />SSH connections on the VTY terminal. The ACL must be configured separately on the device. |  | MaxLength: 63 <br />MinLength: 1 <br />Optional: \{\} <br /> |
-
-
-#### SpanningTree
-
-
-
-SpanningTree defines the spanning tree configuration for an interface.
-
-
-
-_Appears in:_
-- [InterfaceConfigSpec](#interfaceconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `portType` _[SpanningTreePortType](#spanningtreeporttype)_ | PortType defines the spanning tree port type. |  | Enum: [Normal Edge Network Trunk] <br />Required: \{\} <br /> |
-| `bpduGuard` _boolean_ | BPDUGuard enables BPDU guard on the interface.<br />When enabled, the port is shut down if a BPDU is received. |  | Optional: \{\} <br /> |
-| `bpduFilter` _boolean_ | BPDUFilter enables BPDU filter on the interface.<br />When enabled, BPDUs are not sent or received on the port. |  | Optional: \{\} <br /> |
-
-
-#### SpanningTreePortType
-
-_Underlying type:_ _string_
-
-SpanningTreePortType represents the spanning tree port type.
-
-_Validation:_
-- Enum: [Normal Edge Network Trunk]
-
-_Appears in:_
-- [SpanningTree](#spanningtree)
-
-| Field | Description |
-| --- | --- |
-| `Normal` | SpanningTreePortTypeNormal indicates a normal spanning tree port.<br /> |
-| `Edge` | SpanningTreePortTypeEdge indicates an edge port (connects to end devices).<br /> |
-| `Trunk` | SpanningTreePortTypeTrunk indicates a trunk port performing spanning tree calculations for multiple VLANs (connects to end devices and carries multiple VLANs).<br /> |
-| `Network` | SpanningTreePortTypeNetwork indicates a network port (connects to other switches).<br /> |
-
-
-#### Status
-
-_Underlying type:_ _string_
-
-
-
-
-
-_Appears in:_
-- [VPCDomainStatus](#vpcdomainstatus)
-
-| Field | Description |
-| --- | --- |
-| `Unknown` |  |
-| `Up` |  |
-| `Down` |  |
-
-
-#### StormControl
-
-
-
-StormControl defines the storm control configuration for the border gateway, allowing to rate-limit
-BUM (Broadcast, Unknown unicast, Multicast) traffic on the border gateway interface.
-
-
-
-_Appears in:_
-- [BorderGatewaySpec](#bordergatewayspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `level` _string_ | Level is the suppression level as a percentage of the interface bandwidth.<br />Must be a floating point number between 1.0 and 100.0. |  | Pattern: `^([1-9][0-9]?(\.[0-9]+)?\|100(\.0+)?)$` <br />Required: \{\} <br /> |
-| `traffic` _[TrafficType](#traffictype)_ | Traffic specifies the type of BUM traffic the storm control applies to. |  | Enum: [Broadcast Multicast Unicast] <br />Required: \{\} <br /> |
-
-
-#### System
-
-
-
-System is the Schema for the systems API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `System` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[SystemSpec](#systemspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[SystemStatus](#systemstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### SystemSpec
-
-
-
-SystemSpec defines the desired state of System
-
-
-
-_Appears in:_
-- [System](#system)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.<br />Immutable. |  | Required: \{\} <br /> |
-| `jumboMtu` _integer_ | JumboMtu defines the system-wide jumbo MTU setting.<br />Valid values are from 1501 to 9216. | 9216 | ExclusiveMaximum: false <br />Maximum: 9216 <br />Minimum: 1501 <br />Optional: \{\} <br /> |
-| `reservedVlan` _integer_ | ReservedVlan specifies the VLAN ID to be reserved for system use.<br />Valid values are from 1 to 4032. | 3968 | ExclusiveMaximum: false <br />Maximum: 4032 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `vlanLongName` _boolean_ | VlanLongName enables or disables 128-character VLAN names<br />Disabled by default. | false | Optional: \{\} <br /> |
-| `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />Deprecated: use dhcp.relayServerIdOverrideDisable instead. This field is kept<br />only for migration and will be removed in a future release. While both are set,<br />the setting is enabled if either is true. | false | Optional: \{\} <br /> |
-| `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
-| `l2rib` _[L2RIB](#l2rib)_ | L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.<br />Configures duplicate host IP address detection<br />(CLI: "l2rib dup-host-ip-addr-detection").<br />This path only exists when the EVPN feature is enabled on the device;<br />setting it on a device without EVPN is rejected. |  | Optional: \{\} <br /> |
-
-
-#### SystemStatus
-
-
-
-SystemStatus defines the observed state of System.
-
-
-
-_Appears in:_
-- [System](#system)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | The conditions are a list of status objects that describe the state of the Banner. |  | Optional: \{\} <br /> |
-
-
-#### TACACSKeyEncryption
-
-_Underlying type:_ _string_
-
-TACACSKeyEncryption defines the encryption type for TACACS+ server keys.
-
-_Validation:_
-- Enum: [Type6 Type7 Clear]
-
-_Appears in:_
-- [AAAConfigSpec](#aaaconfigspec)
-
-| Field | Description |
-| --- | --- |
-| `Type6` | TACACSKeyEncryptionType6 uses AES encryption (more secure).<br /> |
-| `Type7` | TACACSKeyEncryptionType7 uses Cisco Type 7 encryption (reversible).<br /> |
-| `Clear` | TACACSKeyEncryptionClear sends the key in cleartext.<br /> |
-
-
-#### TrafficType
-
-_Underlying type:_ _string_
-
-TrafficType defines the type of traffic for storm control.
-
-_Validation:_
-- Enum: [Broadcast Multicast Unicast]
-
-_Appears in:_
-- [StormControl](#stormcontrol)
-
-| Field | Description |
-| --- | --- |
-| `Broadcast` | TrafficTypeBroadcast represents broadcast traffic.<br /> |
-| `Multicast` | TrafficTypeMulticast represents multicast traffic.<br /> |
-| `Unicast` | TrafficTypeUnicast represents unicast traffic.<br /> |
-
-
-#### VLANListItem
-
-
-
-VLANListItem represents a single VLAN ID or a range start-end. If ID is set, rangeMin and rangeMax must be absent. If ID is absent, both rangeMin
-and rangeMax must be set.
-
-
-
-_Appears in:_
-- [NetworkVirtualizationEdgeConfigSpec](#networkvirtualizationedgeconfigspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `id` _integer_ |  |  | Maximum: 4092 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `rangeMin` _integer_ |  |  | Maximum: 4092 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `rangeMax` _integer_ |  |  | Maximum: 4092 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-
-
-#### VPCDomain
-
-
-
-VPCDomain is the Schema for the VPCDomains API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `VPCDomain` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[VPCDomainSpec](#vpcdomainspec)_ | spec defines the desired state of VPCDomain resource |  | Required: \{\} <br /> |
-| `status` _[VPCDomainStatus](#vpcdomainstatus)_ | status defines the observed state of VPCDomain resource |  | Optional: \{\} <br /> |
-
-
-#### VPCDomainRole
-
-_Underlying type:_ _string_
-
-The VPCDomainRole type represents the operational role of a vPC domain peer as returned by the device.
-
-
-
-_Appears in:_
-- [VPCDomainStatus](#vpcdomainstatus)
-
-| Field | Description |
-| --- | --- |
-| `Primary` |  |
-| `Primary/Secondary` |  |
-| `Secondary` |  |
-| `Secondary/Primary` |  |
-| `Unknown` |  |
-
-
-#### VPCDomainSpec
-
-
-
-VPCDomainSpec defines the desired state of a vPC domain (Virtual Port Channel Domain)
-
-
-
-_Appears in:_
-- [VPCDomain](#vpcdomain)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.<br />Immutable. |  | Required: \{\} <br /> |
-| `domainId` _integer_ | DomainID is the vPC domain ID (1-1000).<br />This uniquely identifies the vPC domain and must match on both peer switches.<br />Changing this value will recreate the vPC domain and flap the peer-link. |  | Maximum: 1000 <br />Minimum: 1 <br />Required: \{\} <br /> |
-| `adminState` _[AdminState](#adminstate)_ | AdminState is the administrative state of the vPC domain (enabled/disabled).<br />When disabled, the vPC domain is administratively shut down. | Up | Enum: [Up Down] <br />Optional: \{\} <br /> |
-| `rolePriority` _integer_ | RolePriority is the role priority for this vPC domain (1-65535).<br />The switch with the lower role priority becomes the operational primary. | 32667 | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `systemPriority` _integer_ | SystemPriority is the system priority for this vPC domain (1-65535).<br />Used to ensure that the vPC domain devices are primary devices on LACP. Must match on both peers. | 32667 | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `delayRestoreSVI` _integer_ | DelayRestoreSVI is the delay in seconds (1-3600) before bringing up interface-vlan (SVI) after peer-link comes up.<br />This prevents traffic blackholing during convergence. | 10 | Maximum: 3600 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `delayRestoreVPC` _integer_ | DelayRestoreVPC is the delay in seconds (1-3600) before bringing up the member ports after the peer-link is restored. | 30 | Maximum: 3600 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `fastConvergence` _[Enabled](#enabled)_ | FastConvergence ensures that both SVIs and member ports are shut down simultaneously when the peer-link goes down.<br />This synchronization helps prevent traffic loss. | \{ enabled:false \} | Optional: \{\} <br /> |
-| `peer` _[Peer](#peer)_ | Peer contains the vPC's domain peer configuration including peer-link, keepalive. |  | Required: \{\} <br /> |
-
-
-#### VPCDomainStatus
-
-
-
-VPCDomainStatus defines the observed state of VPCDomain.
-
-
-
-_Appears in:_
-- [VPCDomain](#vpcdomain)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | Conditions represent the latest available observations about the vPCDomain state.<br />Standard conditions include:<br />- Ready: overall readiness of the vPC domain<br />- Configured: whether the vPCDomain configuration was successfully applied to the device<br />- Operational: whether the vPC domain is operationally up. This condition is true when<br />  the status fields `PeerLinkIfOperStatus`, `KeepAliveStatus`, and `PeerStatus` are all set<br />  to `UP`.<br />For this Cisco model there is not one single unique operational property that reflects the<br />operational status of the vPC domain. The combination of peer status, keepalive status, and<br />the interface used as peer-link determine the overall health and operational condition of<br />the vPC domain. |  | Optional: \{\} <br /> |
-| `role` _[VPCDomainRole](#vpcdomainrole)_ | Role indicates the current operational role of this vPC domain peer. | Unknown | Optional: \{\} <br /> |
-| `keepaliveStatus` _[Status](#status)_ | KeepAliveStatus indicates the status of the peer via the keepalive link. | Unknown | Optional: \{\} <br /> |
-| `keepaliveStatusMsg` _string array_ | KeepAliveStatusMsg provides additional information about the keepalive status, a list of strings reported by the device. |  | Optional: \{\} <br /> |
-| `peerStatus` _[Status](#status)_ | PeerStatus indicates the status of the vPC domain peer-link in the latest consistency check with the peer. This means that if<br />the adjacency is lost, e.g., due to a shutdown link, the device will not be able to perform such check and the reported status<br />will remain unchanged (with the value of the last check). | Unknown | Optional: \{\} <br /> |
-| `peerStatusMsg` _string array_ | PeerStatusMsg provides additional information about the peer status, a list of strings reported by the device. |  | Optional: \{\} <br /> |
-| `peerUptime` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#duration-v1-meta)_ | PeerUptime indicates how long the vPC domain peer has been up and reachable via keepalive. |  | Optional: \{\} <br /> |
-| `peerLinkIf` _string_ | PeerLinkIf is the name of the interface used as the vPC domain peer-link. |  | Optional: \{\} <br /> |
-| `peerLinkIfOperStatus` _[Status](#status)_ | PeerLinkIfOperStatus is the Operational status of `PeerLinkIf`. | Unknown | Optional: \{\} <br /> |
-
-
-
-## overlay.networking.metal.ironcore.dev/v1alpha1
-
-Package v1alpha1 contains API Schema definitions for the overlay.networking.metal.ironcore.dev v1alpha1 API group.
-
-### Resource Types
-- [Network](#network)
-- [NetworkAttachment](#networkattachment)
-- [RoutingDomain](#routingdomain)
-
-
-
-#### Encapsulation
-
-
-
-Encapsulation defines the encapsulation parameters for a NetworkAttachment.
-
-
-
-_Appears in:_
-- [NetworkAttachmentSpec](#networkattachmentspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `type` _[EncapsulationType](#encapsulationtype)_ | Type is the encapsulation method. |  | Enum: [VLAN] <br />Required: \{\} <br /> |
-| `id` _integer_ | Id is the identifier for the encapsulation method. For VLAN, this is the VLAN ID. |  | Maximum: 4094 <br />Minimum: 1 <br />Required: \{\} <br /> |
-
-
-#### EncapsulationType
-
-_Underlying type:_ _string_
-
-EncapsulationType is the encapsulation method used for a NetworkAttachment.
-
-_Validation:_
-- Enum: [VLAN]
-
-_Appears in:_
-- [Encapsulation](#encapsulation)
-
-| Field | Description |
-| --- | --- |
-| `VLAN` | EncapsulationTypeVLAN uses IEEE 802.1Q VLAN tagging.<br /> |
-
-
-#### IPv4
-
-
-
-
-
-
-
-_Appears in:_
-- [NetworkSpec](#networkspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `address` _[IPPrefix](#ipprefix)_ | Address is the IP prefix for the SVI's Anycast Gateway |  | Format: cidr <br />Type: string <br />Required: \{\} <br /> |
-
-
-#### Network
-
-
-
-Network is the Schema for the networks API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `overlay.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `Network` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[NetworkSpec](#networkspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[NetworkStatus](#networkstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### NetworkAttachment
-
-
-
-NetworkAttachment is the Schema for the networkattachments API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `overlay.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `NetworkAttachment` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[NetworkAttachmentSpec](#networkattachmentspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[NetworkAttachmentStatus](#networkattachmentstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### NetworkAttachmentInterfaceStatus
-
-
-
-NetworkAttachmentInterfaceStatus records realized VLAN membership on an Interface.
-
-
-
-_Appears in:_
-- [NetworkAttachmentStatus](#networkattachmentstatus)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `deviceRef` _[LocalObjectReference](#localobjectreference)_ | deviceRef references the Device that owns the Interface. |  | Required: \{\} <br /> |
-| `interfaceRef` _[LocalObjectReference](#localobjectreference)_ | interfaceRef references the realized Interface. |  | Required: \{\} <br /> |
-
-
-#### NetworkAttachmentSpec
-
-
-
-NetworkAttachmentSpec defines the desired state of NetworkAttachment
-
-
-
-_Appears in:_
-- [NetworkAttachment](#networkattachment)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `networkRef` _[LocalObjectReference](#localobjectreference)_ | NetworkRef references the [Network] this attachment is associated with.<br />Immutable. |  | Required: \{\} <br /> |
-| `interfaceSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | InterfaceSelector selects Interface resources to attach to the network.<br />Type filtering (Physical ∪ Aggregate) is enforced by the controller at<br />reconcile time, not by the selector itself. |  | Required: \{\} <br /> |
-| `encapsulation` _[Encapsulation](#encapsulation)_ | Encapsulation defines the encapsulation parameters for this attachment. |  | Required: \{\} <br /> |
-
-
-#### NetworkAttachmentStatus
-
-
-
-NetworkAttachmentStatus defines the observed state of NetworkAttachment.
-
-
-
-_Appears in:_
-- [NetworkAttachment](#networkattachment)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the NetworkAttachment resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-| `forwardingContextRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | forwardingContextRef references the forwarding context realizing this attachment. |  | Optional: \{\} <br /> |
-| `interfaces` _[NetworkAttachmentInterfaceStatus](#networkattachmentinterfacestatus) array_ | interfaces records Interface/VLAN memberships owned by this attachment.<br />Entries may represent memberships being provisioned or cleaned up. |  | Optional: \{\} <br /> |
-
-
-#### NetworkSpec
-
-
-
-NetworkSpec defines the desired state of Network
-
-
-
-_Appears in:_
-- [Network](#network)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `routingDomainRef` _[LocalObjectReference](#localobjectreference)_ | routingDomainRef is a reference to the [RoutingDomain] that this Network is associated with, turning the Network into a Layer 3 network. |  | Optional: \{\} <br /> |
-| `ipv4` _[IPv4](#ipv4)_ | ipv4 defines the SVI's Anycast Gateway used in conjunction with the RoutingDomain |  | Optional: \{\} <br /> |
-
-
-#### NetworkStatus
-
-
-
-NetworkStatus defines the observed state of Network.
-
-
-
-_Appears in:_
-- [Network](#network)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Network resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-#### RoutingDomain
-
-
-
-RoutingDomain is the Schema for the routingdomains API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `overlay.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `RoutingDomain` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  | Optional: \{\} <br /> |
-| `spec` _[RoutingDomainSpec](#routingdomainspec)_ | spec defines the desired state of RoutingDomain |  | Required: \{\} <br /> |
-| `status` _[RoutingDomainStatus](#routingdomainstatus)_ | status defines the observed state of RoutingDomain |  | Optional: \{\} <br /> |
-
-
-#### RoutingDomainSpec
-
-
-
-RoutingDomainSpec defines the desired state of RoutingDomain
-
-
-
-_Appears in:_
-- [RoutingDomain](#routingdomain)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `name` _string_ | name of the VRF created for the RoutingDomain. |  | MaxLength: 32 <br />MinLength: 1 <br />Required: \{\} <br /> |
-
-
-#### RoutingDomainStatus
-
-
-
-RoutingDomainStatus defines the observed state of RoutingDomain.
-
-
-
-_Appears in:_
-- [RoutingDomain](#routingdomain)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the RoutingDomain resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-
-## pool.networking.metal.ironcore.dev/v1alpha1
-
-Package v1alpha1 contains API Schema definitions for the pool.networking.metal.ironcore.dev v1alpha1 API group.
-
-### Resource Types
-- [Claim](#claim)
-- [IPAddress](#ipaddress)
-- [IPAddressPool](#ipaddresspool)
-- [IPPrefix](#ipprefix)
-- [IPPrefixPool](#ipprefixpool)
-- [Index](#index)
-- [IndexPool](#indexpool)
-
-
-
-
-
-#### Claim
-
-
-
-Claim is the Schema for the claims API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `pool.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `Claim` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[ClaimSpec](#claimspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[ClaimStatus](#claimstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### ClaimRef
-
-
-
-ClaimRef identifies the Claim bound to an allocation object.
-
-
-
-_Appears in:_
-- [IPAddressSpec](#ipaddressspec)
-- [IPPrefixSpec](#ipprefixspec)
-- [IndexSpec](#indexspec)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `name` _string_ | Name is the name of the Claim. |  | Required: \{\} <br /> |
-| `uid` _[UID](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#uid-types-pkg)_ | UID is the UID of the Claim. When both name and UID match, the<br />allocation is considered fully bound. When the name matches but the<br />UID is stale or empty (e.g. after the original Claim was deleted and<br />recreated), the claim controller will only rebind if the allocation<br />carries the 'pool.networking.metal.ironcore.dev/allow-binding' annotation. |  | Required: \{\} <br /> |
-
-
-#### ClaimSpec
-
-
-
-ClaimSpec defines the desired state of Claim.
-
-
-
-_Appears in:_
-- [Claim](#claim)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the allocation pool to allocate from.<br />PoolRef is immutable once set. |  | Required: \{\} <br /> |
-
-
-#### ClaimStatus
-
-
-
-ClaimStatus defines the observed state of Claim.
-
-
-
-_Appears in:_
-- [Claim](#claim)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Claim resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-| `allocationRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | AllocationRef references the bound allocation object (Index, IPAddress, or IPPrefix).<br />Set by the claim controller after successful binding. |  | Optional: \{\} <br /> |
-| `value` _string_ | Value is the allocated resource as a string, mirrored from the bound allocation<br />for convenient access without chasing the reference. |  | Optional: \{\} <br /> |
-
-
-#### IPAddress
-
-
-
-IPAddress is the Schema for the ipaddresses API.
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `pool.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `IPAddress` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[IPAddressSpec](#ipaddressspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[IPAddressStatus](#ipaddressstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### IPAddressPool
-
-
-
-IPAddressPool is the Schema for the ipaddresspools API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `pool.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `IPAddressPool` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[IPAddressPoolSpec](#ipaddresspoolspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[IPAddressPoolStatus](#ipaddresspoolstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### IPAddressPoolSpec
-
-
-
-IPAddressPoolSpec defines the desired state of IPAddressPool
-
-
-
-_Appears in:_
-- [IPAddressPool](#ipaddresspool)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `prefixes` _[IPPrefix](#ipprefix) array_ | Prefixes defines the CIDR ranges that can be allocated. |  | Format: cidr <br />MinItems: 1 <br />Type: string <br />Required: \{\} <br /> |
-| `reclaimPolicy` _[ReclaimPolicy](#reclaimpolicy)_ | ReclaimPolicy controls what happens to an allocation when a claim is deleted.<br />Recycle returns the allocation to the pool. Retain keeps it reserved.<br />Immutable. | Recycle | Enum: [Recycle Retain] <br />Optional: \{\} <br /> |
-
-
-#### IPAddressPoolStatus
-
-
-
-IPAddressPoolStatus defines the observed state of IPAddressPool.
-
-
-
-_Appears in:_
-- [IPAddressPool](#ipaddresspool)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `allocated` _integer_ | Allocated is the number of allocated IP addresses. |  | Optional: \{\} <br /> |
-| `total` _string_ | Total is the number of allocatable IP addresses. |  | Optional: \{\} <br /> |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPAddressPool resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-#### IPAddressSpec
-
-
-
-IPAddressSpec defines the desired state of IPAddress.
-
-
-
-_Appears in:_
-- [IPAddress](#ipaddress)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the IPAddressPool this address was allocated from.<br />Immutable. |  | Required: \{\} <br /> |
-| `address` _[IPAddr](#ipaddr)_ | Address is the reserved IP address.<br />Immutable. |  | Format: ip <br />Type: string <br />Required: \{\} <br /> |
-| `claimRef` _[ClaimRef](#claimref)_ | ClaimRef references the Claim bound to this address.<br />Nil when the address is unbound (pre-provisioned or retained). |  | Optional: \{\} <br /> |
-
-
-#### IPAddressStatus
-
-
-
-IPAddressStatus defines the observed state of IPAddress.
-
-
-
-_Appears in:_
-- [IPAddress](#ipaddress)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPAddress resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-#### IPPrefix
-
-
-
-IPPrefix is the Schema for the ipprefixes API.
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `pool.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `IPPrefix` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[IPPrefixSpec](#ipprefixspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[IPPrefixStatus](#ipprefixstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### IPPrefixPool
-
-
-
-IPPrefixPool is the Schema for the ipprefixpools API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `pool.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `IPPrefixPool` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[IPPrefixPoolSpec](#ipprefixpoolspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[IPPrefixPoolStatus](#ipprefixpoolstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### IPPrefixPoolSpec
-
-
-
-IPPrefixPoolSpec defines the desired state of IPPrefixPool
-
-
-
-_Appears in:_
-- [IPPrefixPool](#ipprefixpool)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `prefixes` _[IPPrefix](#ipprefix) array_ | Prefixes defines the base prefixes to allocate from. |  | Format: cidr <br />MinItems: 1 <br />Type: string <br />Required: \{\} <br /> |
-| `allocationPrefixLength` _integer_ | AllocationPrefixLength is the prefix length to allocate within each base prefix. |  | Maximum: 128 <br />Minimum: 0 <br />Required: \{\} <br /> |
-| `reclaimPolicy` _[ReclaimPolicy](#reclaimpolicy)_ | ReclaimPolicy controls what happens to an allocation when a claim is deleted.<br />Recycle returns the allocation to the pool. Retain keeps it reserved.<br />Immutable. | Recycle | Enum: [Recycle Retain] <br />Optional: \{\} <br /> |
-
-
-#### IPPrefixPoolStatus
-
-
-
-IPPrefixPoolStatus defines the observed state of IPPrefixPool.
-
-
-
-_Appears in:_
-- [IPPrefixPool](#ipprefixpool)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `allocated` _integer_ | Allocated is the number of allocated prefixes. |  | Optional: \{\} <br /> |
-| `total` _string_ | Total is the number of allocatable prefixes. |  | Optional: \{\} <br /> |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPPrefixPool resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-#### IPPrefixSpec
-
-
-
-IPPrefixSpec defines the desired state of IPPrefix.
-
-
-
-_Appears in:_
-- [IPPrefix](#ipprefix)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the IPPrefixPool this prefix was allocated from.<br />Immutable. |  | Required: \{\} <br /> |
-| `prefix` _[IPPrefix](#ipprefix)_ | Prefix is the reserved CIDR prefix.<br />Immutable. |  | Format: cidr <br />Type: string <br />Required: \{\} <br /> |
-| `claimRef` _[ClaimRef](#claimref)_ | ClaimRef references the Claim bound to this prefix.<br />Nil when the prefix is unbound (pre-provisioned or retained). |  | Optional: \{\} <br /> |
-
-
-#### IPPrefixStatus
-
-
-
-IPPrefixStatus defines the observed state of IPPrefix.
-
-
-
-_Appears in:_
-- [IPPrefix](#ipprefix)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IPPrefix resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-#### Index
-
-
-
-Index is the Schema for the indices API.
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `pool.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `Index` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[IndexSpec](#indexspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[IndexStatus](#indexstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### IndexPool
-
-
-
-IndexPool is the Schema for the indexpools API
-
-
-
-
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `apiVersion` _string_ | `pool.networking.metal.ironcore.dev/v1alpha1` | | |
-| `kind` _string_ | `IndexPool` | | |
-| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
-| `spec` _[IndexPoolSpec](#indexpoolspec)_ | Specification of the desired state of the resource.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Required: \{\} <br /> |
-| `status` _[IndexPoolStatus](#indexpoolstatus)_ | Status of the resource. This is set and updated automatically.<br />Read-only.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
-
-
-#### IndexPoolSpec
-
-
-
-IndexPoolSpec defines the desired state of IndexPool
-
-
-
-_Appears in:_
-- [IndexPool](#indexpool)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `ranges` _[IndexRange](#indexrange) array_ | Ranges defines the inclusive index ranges that can be allocated.<br />Example: "64512..65534". |  | MinItems: 1 <br />Pattern: `^[0-9]+(\.\.[0-9]+)?$` <br />Type: string <br />XIntOrString: \{\} <br />Required: \{\} <br /> |
-| `reclaimPolicy` _[ReclaimPolicy](#reclaimpolicy)_ | ReclaimPolicy controls what happens to an allocation when a claim is deleted.<br />Recycle returns the allocation to the pool. Retain keeps it reserved.<br />Immutable. | Recycle | Enum: [Recycle Retain] <br />Optional: \{\} <br /> |
-
-
-#### IndexPoolStatus
-
-
-
-IndexPoolStatus defines the observed state of IndexPool.
-
-
-
-_Appears in:_
-- [IndexPool](#indexpool)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `allocated` _integer_ | Allocated is the number of allocated indices. |  | Optional: \{\} <br /> |
-| `total` _string_ | Total is the number of allocatable indices. |  | Optional: \{\} <br /> |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the IndexPool resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-#### IndexSpec
-
-
-
-IndexSpec defines the desired state of Index.
-
-
-
-_Appears in:_
-- [Index](#index)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `poolRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | PoolRef references the IndexPool this index was allocated from.<br />Immutable. |  | Required: \{\} <br /> |
-| `index` _integer_ | Index is the reserved value.<br />Immutable. |  | Minimum: 0 <br />Required: \{\} <br /> |
-| `claimRef` _[ClaimRef](#claimref)_ | ClaimRef references the Claim bound to this index.<br />Nil when the index is unbound (pre-provisioned or retained). |  | Optional: \{\} <br /> |
-
-
-#### IndexStatus
-
-
-
-IndexStatus defines the observed state of Index.
-
-
-
-_Appears in:_
-- [Index](#index)
-
-| Field | Description | Default | Validation |
-| --- | --- | --- | --- |
-| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Index resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-
-
-
-
-#### ReclaimPolicy
-
-_Underlying type:_ _string_
-
-ReclaimPolicy defines how allocations are handled on claim deletion.
-
-_Validation:_
-- Enum: [Recycle Retain]
-
-_Appears in:_
-- [IPAddressPoolSpec](#ipaddresspoolspec)
-- [IPPrefixPoolSpec](#ipprefixpoolspec)
-- [IndexPoolSpec](#indexpoolspec)
-
-| Field | Description |
-| --- | --- |
-| `Recycle` |  |
-| `Retain` |  |
-
-
-
-## xe.cisco.networking.metal.ironcore.dev/v1alpha1
-
-Package v1alpha1 contains API Schema definitions for the xe.cisco.networking.metal.ironcore.dev v1alpha1 API group.
-
-
-
-
-## xr.cisco.networking.metal.ironcore.dev/v1alpha1
-
-Package v1alpha1 contains API Schema definitions for the xr.cisco.networking.metal.ironcore.dev v1alpha1 API group.
+Package v1alpha1 contains API Schema definitions for the xr.cisco.wireapi.dev v1alpha1 API group.
 
 
 
