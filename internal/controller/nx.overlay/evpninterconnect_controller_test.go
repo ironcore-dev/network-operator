@@ -158,7 +158,7 @@ var _ = Describe("reconcileInterfaces", func() {
 	// createDevice creates a minimal valid Device and tracks it for cleanup.
 	createDevice := func(name string) {
 		device := &corev1alpha1.Device{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: metav1.NamespaceDefault},
+			Name: name, Namespace: metav1.NamespaceDefault,
 			Spec: corev1alpha1.DeviceSpec{
 				Endpoint: corev1alpha1.Endpoint{Address: "192.168.10.2:9339"},
 				Provider: "test-provider",
@@ -172,7 +172,7 @@ var _ = Describe("reconcileInterfaces", func() {
 	// the given device and tracks it for cleanup.
 	createSwitchportInterface := func(name, deviceName string) {
 		intf := &corev1alpha1.Interface{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: metav1.NamespaceDefault},
+			Name: name, Namespace: metav1.NamespaceDefault,
 			Spec: corev1alpha1.InterfaceSpec{
 				DeviceRef:  corev1alpha1.LocalObjectReference{Name: deviceName},
 				Name:       "Ethernet1/1",
@@ -189,7 +189,7 @@ var _ = Describe("reconcileInterfaces", func() {
 	// tracks it for cleanup.
 	createLoopbackInterface := func(name, deviceName string) {
 		intf := &corev1alpha1.Interface{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: metav1.NamespaceDefault},
+			Name: name, Namespace: metav1.NamespaceDefault,
 			Spec: corev1alpha1.InterfaceSpec{
 				DeviceRef:  corev1alpha1.LocalObjectReference{Name: deviceName},
 				Name:       "Loopback0",
@@ -214,8 +214,8 @@ var _ = Describe("reconcileInterfaces", func() {
 	// reconcileInterfaces only reads its Namespace, Name and Spec.Interfaces.
 	newIC := func(interfaces ...nxoverlayv1alpha1.DCIInterface) *nxoverlayv1alpha1.EVPNInterconnect {
 		return &nxoverlayv1alpha1.EVPNInterconnect{
-			ObjectMeta: metav1.ObjectMeta{Name: "test-ic", Namespace: metav1.NamespaceDefault},
-			Spec:       nxoverlayv1alpha1.EVPNInterconnectSpec{Interfaces: interfaces},
+			Name: "test-ic", Namespace: metav1.NamespaceDefault,
+			Spec: nxoverlayv1alpha1.EVPNInterconnectSpec{Interfaces: interfaces},
 		}
 	}
 
