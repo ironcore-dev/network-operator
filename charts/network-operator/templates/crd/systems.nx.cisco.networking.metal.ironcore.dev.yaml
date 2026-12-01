@@ -186,7 +186,6 @@ spec:
                 type: boolean
             required:
             - deviceRef
-            - syslogTimestampFormat
             type: object
           status:
             description: |-

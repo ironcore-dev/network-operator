@@ -76,6 +76,7 @@ type SystemSpec struct {
 	L2RIB *L2RIB `json:"l2rib,omitempty"`
 
 	// SyslogTimestampFormat sets the granularity of timestamps in syslog messages.
+	// +optional
 	// +kubebuilder:default=seconds
 	SyslogTimestampFormat SyslogTimestampFormat `json:"syslogTimestampFormat"`
 }

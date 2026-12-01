@@ -6191,7 +6191,7 @@ _Appears in:_
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />Deprecated: use dhcp.relayServerIdOverrideDisable instead. This field is kept<br />only for migration and will be removed in a future release. While both are set,<br />the setting is enabled if either is true. | false | Optional: \{\} <br /> |
 | `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
 | `l2rib` _[L2RIB](#l2rib)_ | L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.<br />Configures duplicate host IP address detection<br />(CLI: "l2rib dup-host-ip-addr-detection").<br />This path only exists when the EVPN feature is enabled on the device;<br />setting it on a device without EVPN is rejected. |  | Optional: \{\} <br /> |
-| `syslogTimestampFormat` _[SyslogTimestampFormat](#syslogtimestampformat)_ | SyslogTimestampFormat sets the granularity of timestamps in syslog messages. | seconds | Enum: [microseconds milliseconds seconds] <br /> |
+| `syslogTimestampFormat` _[SyslogTimestampFormat](#syslogtimestampformat)_ | SyslogTimestampFormat sets the granularity of timestamps in syslog messages. | seconds | Enum: [microseconds milliseconds seconds] <br />Optional: \{\} <br /> |
 
 
 #### SystemStatus
