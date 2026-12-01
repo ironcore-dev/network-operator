@@ -222,40 +222,49 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 		forwardingContextRef = ref
 	}
 
+	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
+	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
+	// auto-derived from the VNI in both cases. The webhook enforces label immutability
+	// and rejects pinned-VNI conflicts visible at validation time.
+	_, hasVNILabel := net.Labels[evpnv1alpha1.DangerouslySetVNILabel]
+
 	claim := &poolv1alpha1.Claim{
 		Name:      "vni-" + hash(net),
 		Namespace: net.Namespace,
 	}
-	err := r.Get(ctx, client.ObjectKeyFromObject(claim), claim)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("get VNI claim %q: %w", claim.Name, err)
-	}
-	if err == nil && forwardingContextRef == nil {
-		owner := metav1.GetControllerOf(claim)
-		if owner == nil {
+
+	if !hasVNILabel {
+		err := r.Get(ctx, client.ObjectKeyFromObject(claim), claim)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("get VNI claim %q: %w", claim.Name, err)
+		}
+		if err == nil && forwardingContextRef == nil {
+			owner := metav1.GetControllerOf(claim)
+			if owner == nil {
+				conditions.Set(net, metav1.Condition{
+					Type:    v1alpha1.ReadyCondition,
+					Status:  metav1.ConditionFalse,
+					Reason:  evpnv1alpha1.FabricResolutionFailedReason,
+					Message: fmt.Sprintf("VNI claim %q has no Fabric controller owner", claim.Name),
+				})
+				return nil
+			}
+			forwardingContextRef = &v1alpha1.TypedLocalObjectReference{
+				APIVersion: owner.APIVersion,
+				Kind:       owner.Kind,
+				Name:       owner.Name,
+			}
+		}
+
+		if forwardingContextRef == nil {
 			conditions.Set(net, metav1.Condition{
 				Type:    v1alpha1.ReadyCondition,
 				Status:  metav1.ConditionFalse,
-				Reason:  evpnv1alpha1.FabricResolutionFailedReason,
-				Message: fmt.Sprintf("VNI claim %q has no Fabric controller owner", claim.Name),
+				Reason:  v1alpha1.WaitingForDependenciesReason,
+				Message: "Waiting for NetworkAttachments to resolve a forwarding context",
 			})
 			return nil
 		}
-		forwardingContextRef = &v1alpha1.TypedLocalObjectReference{
-			APIVersion: owner.APIVersion,
-			Kind:       owner.Kind,
-			Name:       owner.Name,
-		}
-	}
-
-	if forwardingContextRef == nil {
-		conditions.Set(net, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: "Waiting for NetworkAttachments to resolve a forwarding context",
-		})
-		return nil
 	}
 
 	fabric := &evpnv1alpha1.Fabric{}
@@ -272,14 +281,16 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 		return fmt.Errorf("get fabric %q: %w", forwardingContextRef.Name, err)
 	}
 
-	claim, err = resolveVNIClaim(ctx, r.Client, net, fabric, claim, map[string]string{
-		evpnv1alpha1.NetworkLabel: net.Name,
-	})
-	if err != nil {
-		return err
-	}
-	if claim == nil {
-		return nil
+	if !hasVNILabel {
+		allocatedClaim, err := resolveVNIClaim(ctx, r.Client, net, fabric, claim, map[string]string{
+			evpnv1alpha1.NetworkLabel: net.Name,
+		})
+		if err != nil {
+			return err
+		}
+		if allocatedClaim == nil {
+			return nil
+		}
 	}
 
 	conditions.Set(net, metav1.Condition{

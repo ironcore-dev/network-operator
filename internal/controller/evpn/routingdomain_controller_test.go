@@ -301,6 +301,46 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}
 		})
 
+		It("pins the VNI from the dangerously-set-vni label without allocating a Claim", func() {
+			By("Creating a RoutingDomain with the VNI label set at creation time and attaching a Device")
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &overlayv1alpha1.RoutingDomain{Name: key.Name, Namespace: key.Namespace}))).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &overlayv1alpha1.RoutingDomain{}))).To(BeTrue())
+			}).Should(Succeed())
+			pinned := &overlayv1alpha1.RoutingDomain{
+				GenerateName: "test-routing-domain-",
+				Namespace:    key.Namespace,
+				Labels:       map[string]string{evpnv1alpha1.DangerouslySetVNILabel: "12345"},
+				Spec:         overlayv1alpha1.RoutingDomainSpec{Name: "TEST"},
+			}
+			Expect(k8sClient.Create(ctx, pinned)).To(Succeed())
+			key = client.ObjectKeyFromObject(pinned)
+			addAttachment(deviceKey, 100)
+
+			By("Realizing the RoutingDomain with the pinned VNI and no Claim")
+			rd := &overlayv1alpha1.RoutingDomain{}
+			routeTarget := fmt.Sprintf("65000:%d", int64(1<<28)|12345)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(evis.Items[0].Spec.VNI).To(Equal(int32(12345)))
+				vrfs := &v1alpha1.VRFList{}
+				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+				g.Expect(vrfs.Items).To(HaveLen(1))
+				g.Expect(vrfs.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}}))
+			}).Should(Succeed())
+
+			By("Not allocating any Claim for the pinned RoutingDomain")
+			claims := &poolv1alpha1.ClaimList{}
+			Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+			Expect(claims.Items).To(BeEmpty())
+		})
+
 		It("cleans up unused routing resources and releases the VNI on deletion", func() {
 			addAttachment(deviceKey, 100)
 			rd, claim := waitReady()

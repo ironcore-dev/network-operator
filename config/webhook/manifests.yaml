@@ -90,7 +90,7 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-pool-wireapi.dev-v1alpha1-indexpool
+      path: /validate-pool-wireapi-dev-v1alpha1-indexpool
   failurePolicy: Fail
   name: indexpool-v1alpha1.kb.io
   rules:
@@ -130,7 +130,7 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-pool-wireapi.dev-v1alpha1-ipaddresspool
+      path: /validate-pool-wireapi-dev-v1alpha1-ipaddresspool
   failurePolicy: Fail
   name: ipaddresspool-v1alpha1.kb.io
   rules:
@@ -150,7 +150,7 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-pool-wireapi.dev-v1alpha1-ipprefixpool
+      path: /validate-pool-wireapi-dev-v1alpha1-ipprefixpool
   failurePolicy: Fail
   name: ipprefixpool-v1alpha1.kb.io
   rules:
@@ -190,7 +190,27 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-nx-cisco-wireapi.dev-v1alpha1-networkvirtualizationedgeconfig
+      path: /validate-overlay-wireapi-dev-v1alpha1-network
+  failurePolicy: Fail
+  name: network-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - overlay.wireapi.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - networks
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-nx-cisco-wireapi-dev-v1alpha1-networkvirtualizationedgeconfig
   failurePolicy: Fail
   name: networkvirtualizationedgeconfig-cisco-nx-v1alpha1.kb.io
   rules:
@@ -223,6 +243,26 @@ webhooks:
     - UPDATE
     resources:
     - prefixsets
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-overlay-wireapi-dev-v1alpha1-routingdomain
+  failurePolicy: Fail
+  name: routingdomain-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - overlay.wireapi.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - routingdomains
   sideEffects: None
 - admissionReviewVersions:
   - v1

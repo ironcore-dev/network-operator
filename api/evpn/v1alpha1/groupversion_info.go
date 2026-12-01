@@ -39,6 +39,21 @@ const (
 
 	// RoutingDomainLabel identifies the RoutingDomain associated with an EVPN resource.
 	RoutingDomainLabel = "evpn.wireapi.dev/routing-domain"
+
+	// DangerouslySetVNILabel pins a resource's VNI to the label value verbatim instead of
+	// allocating one from the fabric's VNI pool. It applies to RoutingDomains and
+	// Networks, which share a single VNI namespace.
+	//
+	// Dangerous because it bypasses pool allocation: the operator cannot guarantee the chosen
+	// VNI is free, so a bad value risks a collision. The caller must ensure uniqueness across
+	// RoutingDomains and Networks in the namespace. The webhook uses uncached API reads to
+	// reject conflicts visible at validation time, but concurrent creates can admit duplicates;
+	// duplicate detection is best-effort, not an atomic uniqueness guarantee.
+	//
+	// The pinned VNI is immutable: once set it cannot be changed or removed, and the label cannot
+	// be added to an existing resource — recreate the resource to pin or unpin a VNI. When the
+	// label is absent, the VNI is allocated from the pool as usual.
+	DangerouslySetVNILabel = "evpn.wireapi.dev/dangerously-set-vni"
 )
 
 // Fabric condition types.
@@ -94,7 +109,8 @@ const (
 	// ResourceConflictReason indicates that an existing resource prevents attachment realization.
 	ResourceConflictReason = "ResourceConflict"
 
-	// StretchedNetworkNotSupportedReason indicates that a Network resolves to multiple Fabrics.
+	// StretchedNetworkNotSupportedReason indicates that a Network
+	// resolves to multiple Fabrics or a Fabric other than the one owning its VNI Claim.
 	StretchedNetworkNotSupportedReason = "StretchedNetworkNotSupported"
 )
 
