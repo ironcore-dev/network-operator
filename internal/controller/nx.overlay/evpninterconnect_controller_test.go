@@ -810,6 +810,22 @@ func newUnderlayLoopback(deviceName, addr string) *corev1alpha1.Interface {
 	}
 }
 
+// newLoopback0 builds a fabric-managed Router-ID loopback (Loopback0) for the given device.
+func newLoopback0(deviceName, addr string) *corev1alpha1.Interface {
+	return &corev1alpha1.Interface{
+		Name:      deviceName + "-lo0",
+		Namespace: metav1.NamespaceDefault,
+		Spec: corev1alpha1.InterfaceSpec{
+			DeviceRef: corev1alpha1.LocalObjectReference{Name: deviceName},
+			Name:      "Loopback0",
+			Type:      corev1alpha1.InterfaceTypeLoopback,
+			IPv4: &corev1alpha1.InterfaceIPv4{
+				Addresses: []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix(addr)},
+			},
+		},
+	}
+}
+
 // newUnderlayFakeReconciler creates an EVPNInterconnectReconciler backed by a fake client
 // seeded with the given objects, using the full scheme from the test suite.
 func newUnderlayFakeReconciler(objects ...client.Object) *EVPNInterconnectReconciler {
@@ -822,13 +838,14 @@ func newUnderlayFakeReconciler(objects ...client.Object) *EVPNInterconnectReconc
 var _ = Describe("reconcileUnderlay", func() {
 	It("dispatches to reconcileOSPF for OSPF protocol", func() {
 		ic := testInterconnect()
-		r := newUnderlayFakeReconciler(ic)
 		lb := newUnderlayLoopback("device-a", "192.0.2.1/32")
+		lo0 := newLoopback0("device-a", "10.0.1.1/32")
+		deviceA := &corev1alpha1.Device{Name: "device-a", Namespace: metav1.NamespaceDefault, Spec: corev1alpha1.DeviceSpec{Provider: "interconnect-test-nxos"}}
+		deviceA.UID = "device-a-uid"
+		r := newUnderlayFakeReconciler(ic, lo0)
 		state := &ReconcileState{
-			interfaces: map[string]*corev1alpha1.Interface{
-				"eth0": newUnderlayInterface("eth0", "device-a", "10.0.0.1/30"),
-			},
 			loopbacks: map[string]*corev1alpha1.Interface{"device-a": lb},
+			devices:   map[string]*corev1alpha1.Device{"device-a": deviceA},
 		}
 
 		_, err := r.reconcileUnderlay(ctx, ic, state)
@@ -846,14 +863,17 @@ var _ = Describe("reconcileUnderlay", func() {
 		Expect(err.Error()).To(ContainSubstring("BGP underlay is not supported"))
 	})
 
-	It("errors when state has no interfaces (OSPF)", func() {
+	It("errors when loopbacks is empty (OSPF)", func() {
 		ic := testInterconnect()
 		r := newUnderlayFakeReconciler(ic)
-		state := &ReconcileState{interfaces: map[string]*corev1alpha1.Interface{}}
+		state := &ReconcileState{
+			loopbacks: map[string]*corev1alpha1.Interface{},
+			devices:   map[string]*corev1alpha1.Device{"device-a": {}},
+		}
 
 		_, err := r.reconcileUnderlay(ctx, ic, state)
 		Expect(err).To(HaveOccurred())
-		Expect(err.Error()).To(ContainSubstring("no interfaces resolved"))
+		Expect(err.Error()).To(ContainSubstring("no loopback interfaces resolved"))
 	})
 })
 
@@ -861,12 +881,14 @@ var _ = Describe("reconcileOSPF", func() {
 	var (
 		ic    *nxoverlayv1alpha1.EVPNInterconnect
 		lb    *corev1alpha1.Interface
+		lo0   *corev1alpha1.Interface
 		state *ReconcileState
 	)
 
 	BeforeEach(func() {
 		ic = testInterconnect()
 		lb = newUnderlayLoopback("device-a", "192.0.2.1/32")
+		lo0 = newLoopback0("device-a", "10.0.1.1/32")
 		deviceA := &corev1alpha1.Device{Name: "device-a", Namespace: metav1.NamespaceDefault, Spec: corev1alpha1.DeviceSpec{Provider: "interconnect-test-nxos"}}
 		deviceA.UID = "device-a-uid"
 		state = &ReconcileState{
@@ -879,7 +901,7 @@ var _ = Describe("reconcileOSPF", func() {
 	})
 
 	It("creates one OSPF resource per device", func() {
-		r := newUnderlayFakeReconciler(ic)
+		r := newUnderlayFakeReconciler(ic, lo0)
 
 		_, err := r.reconcileOSPF(ctx, ic, state)
 		Expect(err).NotTo(HaveOccurred())
@@ -891,15 +913,14 @@ var _ = Describe("reconcileOSPF", func() {
 		ospf := &ospfList.Items[0]
 		Expect(ospf.Name).To(Equal("underlay-" + hash(ic, state.devices["device-a"])))
 		Expect(ospf.Spec.DeviceRef.Name).To(Equal("device-a"))
-		Expect(ospf.Spec.Instance).To(Equal("UNDERLAY"))
-		Expect(ospf.Spec.RouterID).To(Equal("10.0.0.1"))
+		Expect(ospf.Spec.Instance).To(Equal("DCI-underlay-" + hash(ic, state.devices["device-a"])))
+		Expect(ospf.Spec.RouterID).To(Equal("10.0.1.1"))
 		Expect(ospf.Labels[nxoverlayv1alpha1.EVPNInterconnectLabel]).To(Equal(ic.Name))
 		Expect(ospf.OwnerReferences).To(ContainElement(SatisfyAll(
 			HaveField("Kind", "EVPNInterconnect"),
 			HaveField("Name", ic.Name),
 		)))
-		Expect(ospf.Spec.InterfaceRefs).To(ContainElement(HaveField("Name", "eth0")))
-		Expect(ospf.Spec.InterfaceRefs).To(ContainElement(SatisfyAll(
+		Expect(ospf.Spec.InterfaceRefs).To(ConsistOf(SatisfyAll(
 			HaveField("Name", "lo0"),
 			HaveField("Passive", Not(BeNil())),
 		)))
@@ -927,12 +948,13 @@ var _ = Describe("reconcileOSPF", func() {
 
 	It("creates one OSPF resource per device when interfaces span two devices", func() {
 		lb2 := newUnderlayLoopback("device-b", "192.0.2.2/32")
+		lo0b := newLoopback0("device-b", "10.0.1.2/32")
 		deviceB := &corev1alpha1.Device{Name: "device-b", Namespace: metav1.NamespaceDefault, Spec: corev1alpha1.DeviceSpec{Provider: "interconnect-test-nxos"}}
 		deviceB.UID = "device-b-uid"
 		state.interfaces["eth1"] = newUnderlayInterface("eth1", "device-b", "10.0.0.2/30")
 		state.loopbacks["device-b"] = lb2
 		state.devices["device-b"] = deviceB
-		r := newUnderlayFakeReconciler(ic)
+		r := newUnderlayFakeReconciler(ic, lo0, lo0b)
 
 		_, err := r.reconcileOSPF(ctx, ic, state)
 		Expect(err).NotTo(HaveOccurred())
@@ -949,7 +971,7 @@ var _ = Describe("reconcileOSPF", func() {
 	})
 
 	It("is idempotent: re-running does not change an existing OSPF resource", func() {
-		r := newUnderlayFakeReconciler(ic)
+		r := newUnderlayFakeReconciler(ic, lo0)
 
 		_, err := r.reconcileOSPF(ctx, ic, state)
 		Expect(err).NotTo(HaveOccurred())
@@ -966,9 +988,9 @@ var _ = Describe("reconcileOSPF", func() {
 		Expect(ospf.ResourceVersion).To(Equal(firstRV))
 	})
 
-	It("groups multiple interfaces on the same device into one OSPF resource", func() {
-		state.interfaces["eth2"] = newUnderlayInterface("eth2", "device-a", "10.0.0.1/30")
-		r := newUnderlayFakeReconciler(ic)
+	It("only adds the loopback to InterfaceRefs regardless of how many DCI interfaces exist", func() {
+		state.interfaces["eth2"] = newUnderlayInterface("eth2", "device-a", "10.0.0.2/30")
+		r := newUnderlayFakeReconciler(ic, lo0)
 
 		_, err := r.reconcileOSPF(ctx, ic, state)
 		Expect(err).NotTo(HaveOccurred())
@@ -976,51 +998,7 @@ var _ = Describe("reconcileOSPF", func() {
 		ospfList := &corev1alpha1.OSPFList{}
 		Expect(r.List(ctx, ospfList)).To(Succeed())
 		Expect(ospfList.Items).To(HaveLen(1))
-		// 2 DCI interfaces + 1 loopback
-		Expect(ospfList.Items[0].Spec.InterfaceRefs).To(HaveLen(3))
-	})
-})
-
-var _ = Describe("ospfRouterID", func() {
-	It("returns the IPv4 address of the first interface", func() {
-		intfs := []*corev1alpha1.Interface{
-			newUnderlayInterface("eth0", "device-a", "10.0.0.1/30"),
-		}
-		routerID, err := ospfRouterID(intfs)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(routerID).To(Equal("10.0.0.1"))
-	})
-
-	It("errors when an interface has no IPv4 address", func() {
-		intfs := []*corev1alpha1.Interface{
-			{Name: "eth0", Spec: corev1alpha1.InterfaceSpec{}},
-		}
-		_, err := ospfRouterID(intfs)
-		Expect(err).To(HaveOccurred())
-		Expect(err.Error()).To(ContainSubstring("eth0"))
-	})
-
-	DescribeTable("errors when interfaces on the same device disagree on router-id",
-		func(addr1, addr2 string) {
-			intfs := []*corev1alpha1.Interface{
-				newUnderlayInterface("eth0", "device-a", addr1),
-				newUnderlayInterface("eth1", "device-a", addr2),
-			}
-			_, err := ospfRouterID(intfs)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("eth1"))
-		},
-		Entry("different /30 addresses", "10.0.0.1/30", "10.0.0.5/30"),
-		Entry("different /31 addresses", "10.0.0.0/31", "10.0.0.2/31"),
-	)
-
-	It("accepts multiple interfaces that all share the same router-id", func() {
-		intfs := make([]*corev1alpha1.Interface, 3)
-		for i := range intfs {
-			intfs[i] = newUnderlayInterface(fmt.Sprintf("eth%d", i), "device-a", "10.0.0.1/30")
-		}
-		routerID, err := ospfRouterID(intfs)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(routerID).To(Equal("10.0.0.1"))
+		Expect(ospfList.Items[0].Spec.InterfaceRefs).To(HaveLen(1))
+		Expect(ospfList.Items[0].Spec.InterfaceRefs[0].Name).To(Equal("lo0"))
 	})
 })
