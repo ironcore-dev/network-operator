@@ -1,4 +1,4 @@
-apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+apiVersion: pool.wireapi.dev/v1alpha1
 kind: IPPrefix
 metadata:
   labels:
@@ -8,10 +8,10 @@ metadata:
   # The allow-binding annotation permits a Claim with a matching claimRef name
   # to rebind this allocation by updating the UID.
   annotations:
-    pool.networking.metal.ironcore.dev/allow-binding: "true"
+    pool.wireapi.dev/allow-binding: "true"
 spec:
   poolRef:
-    apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+    apiVersion: pool.wireapi.dev/v1alpha1
     kind: IPPrefixPool
     name: ipprefixpool-sample
   # Pre-allocated /24 subnet reserved for a specific rack or availability zone.

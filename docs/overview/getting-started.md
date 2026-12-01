@@ -28,10 +28,10 @@ Available versions can be found on the [GitHub packages page](https://github.com
 
 ```bash
 kubectl get pods -n network-operator
-kubectl get crds | grep networking.metal.ironcore.dev
+kubectl get crds | grep wireapi.dev
 ```
 
-You should see the controller-manager pod running and CRDs like `devices.networking.metal.ironcore.dev`, `interfaces.networking.metal.ironcore.dev`, etc.
+You should see the controller-manager pod running and CRDs like `devices.wireapi.dev`, `interfaces.wireapi.dev`, etc.
 
 ## Configuration
 
@@ -43,16 +43,16 @@ Select the provider for each `Device` through the required `spec.provider` field
 
 | Provider       | `spec.provider` value                         |
 | -------------- | --------------------------------------------- |
-| OpenConfig     | `openconfig.networking.metal.ironcore.dev`    |
-| Cisco NX-OS    | `nx.cisco.networking.metal.ironcore.dev`      |
-| Cisco IOS-XR   | `iosxr.cisco.networking.metal.ironcore.dev`   |
-| Nokia SR Linux | `srlinux.nokia.networking.metal.ironcore.dev` |
+| OpenConfig     | `openconfig.wireapi.dev`    |
+| Cisco NX-OS    | `nx.cisco.wireapi.dev`      |
+| Cisco IOS-XR   | `iosxr.cisco.wireapi.dev`   |
+| Nokia SR Linux | `srlinux.nokia.wireapi.dev` |
 
 ```yaml
 spec:
   endpoint:
     address: 192.0.2.10:9339
-  provider: nx.cisco.networking.metal.ironcore.dev
+  provider: nx.cisco.wireapi.dev
 ```
 
 ### Provisioning Server
@@ -70,7 +70,7 @@ Upgrade to a newer version using `helm upgrade` with the desired `--version` fla
 CRDs persist after a `helm uninstall` by default (`crd.keep: true`). To remove them manually:
 
 ```bash
-kubectl get crds -o name | grep networking.metal.ironcore.dev | xargs kubectl delete
+kubectl get crds -o name | grep wireapi.dev | xargs kubectl delete
 ```
 
 ## Next Steps

@@ -9,7 +9,7 @@ Setting `spec.paused: true` on a Device pauses reconciliation of the Device
 **and all of its child resources** (Interfaces, VRFs, VLANs, BGP, etc.).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   name: leaf-01
@@ -17,7 +17,7 @@ spec:
   paused: true
   endpoint:
     address: 10.0.0.1:9339
-  provider: openconfig.networking.metal.ironcore.dev
+  provider: openconfig.wireapi.dev
 ```
 
 ::: tip
@@ -33,16 +33,16 @@ kubectl patch device leaf-01 --type merge -p '{"spec":{"paused":false}}'
 
 ## Pausing Individual Resources
 
-The `networking.metal.ironcore.dev/paused` annotation can be applied to any
+The `wireapi.dev/paused` annotation can be applied to any
 resource to pause its reconciliation independently of the parent Device.
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: VRF
 metadata:
   name: vrf-prod
   annotations:
-    networking.metal.ironcore.dev/paused: "true"
+    wireapi.dev/paused: "true"
 spec:
   deviceRef:
     name: leaf-01
@@ -53,10 +53,10 @@ spec:
 You can quickly pause and unpause a resource using `kubectl annotate`:
 ```bash
 # Pause
-kubectl annotate vrf vrf-prod networking.metal.ironcore.dev/paused=true
+kubectl annotate vrf vrf-prod wireapi.dev/paused=true
 
 # Unpause
-kubectl annotate vrf vrf-prod networking.metal.ironcore.dev/paused-
+kubectl annotate vrf vrf-prod wireapi.dev/paused-
 ```
 :::
 
@@ -72,7 +72,7 @@ in priority order:
 | 1        | `spec.paused: true` on the Device                                 |
 | 2        | Device `status.phase` is not `Running`                            |
 | 3        | Device `Reachable` condition is not `True`                        |
-| 4        | `networking.metal.ironcore.dev/paused` annotation on the resource |
+| 4        | `wireapi.dev/paused` annotation on the resource |
 
 ::: info
 The Device itself is exempt from automatic pausing (priorities 2 and 3). It

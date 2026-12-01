@@ -1,8 +1,8 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
-    networking.metal.ironcore.dev/role: host
+    wireapi.dev/role: host
   name: leaf2-eth1-10
 spec:
   deviceRef:

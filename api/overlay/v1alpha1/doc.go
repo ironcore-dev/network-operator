@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and IronCore contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package v1alpha1 contains API Schema definitions for the overlay.networking.metal.ironcore.dev v1alpha1 API group.
+// Package v1alpha1 contains API Schema definitions for the overlay.wireapi.dev v1alpha1 API group.
 // +kubebuilder:validation:Required
 // +kubebuilder:object:generate=true
-// +groupName=overlay.networking.metal.ironcore.dev
+// +groupName=overlay.wireapi.dev
 package v1alpha1

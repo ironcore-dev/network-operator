@@ -7,7 +7,7 @@ type: Opaque
 stringData:
   server-key: "supersecretkey"
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: AAA
 metadata:
   name: aaa-tacacs
@@ -16,7 +16,7 @@ spec:
   deviceRef:
     name: leaf1
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: AAAConfig
   #   name: aaa-tacacs-nxos
   serverGroups:

@@ -3,7 +3,7 @@
 # and allow the plugins properly work.
 # More info: https://book.kubebuilder.io/reference/project-config.html
 cliVersion: 4.15.0
-domain: networking.metal.ironcore.dev
+domain: wireapi.dev
 layout:
 - go.kubebuilder.io/v4
 multigroup: true
@@ -18,7 +18,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: Interface
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -29,7 +29,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: Device
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -37,7 +37,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: Banner
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -45,7 +45,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: User
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -53,7 +53,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: DNS
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -61,7 +61,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: NTP
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -69,7 +69,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: AccessControlList
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -80,7 +80,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: Certificate
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -88,7 +88,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: SNMP
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -96,7 +96,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: Syslog
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -104,7 +104,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: ManagementAccess
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -112,7 +112,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: ISIS
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -120,7 +120,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: VRF
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -131,8 +131,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: metal.ironcore.dev
-  group: networking
+  domain: wireapi.dev
   kind: PIM
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -140,7 +139,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: BGP
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -151,7 +150,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: BGPPeer
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -162,7 +161,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: OSPF
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -170,7 +169,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: System
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -178,7 +177,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: ManagementAccessConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -187,7 +186,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: VLAN
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -195,7 +194,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: EVPNInstance
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -203,7 +202,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: PrefixSet
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -214,7 +213,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: RoutingPolicy
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -225,7 +224,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: VPCDomain
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -234,7 +233,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: BorderGateway
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -243,7 +242,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: NetworkVirtualizationEdge
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -253,7 +252,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: NetworkVirtualizationEdgeConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -264,7 +263,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: InterfaceConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -273,14 +272,14 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: LLDP
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: BGPConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -288,7 +287,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: PIMConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -297,7 +296,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: DHCPRelay
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -308,7 +307,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: StaticRoute
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -316,7 +315,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: ConfigBackup
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -324,7 +323,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: EthernetSegment
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -332,14 +331,14 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: AAA
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: AAAConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -347,7 +346,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: EthernetSegmentConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -355,7 +354,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: EVPNInstanceConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1
@@ -364,7 +363,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: pool
   kind: IndexPool
   path: github.com/ironcore-dev/network-operator/api/pool/v1alpha1
@@ -376,7 +375,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: pool
   kind: IPAddressPool
   path: github.com/ironcore-dev/network-operator/api/pool/v1alpha1
@@ -388,7 +387,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: pool
   kind: IPPrefixPool
   path: github.com/ironcore-dev/network-operator/api/pool/v1alpha1
@@ -400,7 +399,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: pool
   kind: Claim
   path: github.com/ironcore-dev/network-operator/api/pool/v1alpha1
@@ -409,7 +408,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: pool
   kind: Index
   path: github.com/ironcore-dev/network-operator/api/pool/v1alpha1
@@ -418,7 +417,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: pool
   kind: IPAddress
   path: github.com/ironcore-dev/network-operator/api/pool/v1alpha1
@@ -427,7 +426,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: pool
   kind: IPPrefix
   path: github.com/ironcore-dev/network-operator/api/pool/v1alpha1
@@ -436,7 +435,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: evpn
   kind: Fabric
   path: github.com/ironcore-dev/network-operator/api/evpn/v1alpha1
@@ -445,7 +444,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: Probe
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -453,7 +452,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   kind: ConsoleConnection
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -461,7 +460,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: overlay
   kind: Network
   path: github.com/ironcore-dev/network-operator/api/overlay/v1alpha1
@@ -470,7 +469,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: overlay
   kind: NetworkAttachment
   path: github.com/ironcore-dev/network-operator/api/overlay/v1alpha1
@@ -479,7 +478,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: overlay
   kind: RoutingDomain
   path: github.com/ironcore-dev/network-operator/api/overlay/v1alpha1
@@ -488,7 +487,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
+  domain: wireapi.dev
   group: overlay
   kind: ExternalPeering
   path: github.com/ironcore-dev/network-operator/api/overlay/v1alpha1
@@ -497,8 +496,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
-  group: core
+  domain: wireapi.dev
   kind: CommunitySet
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -506,8 +504,7 @@ resources:
     crdVersion: v1
     namespaced: true
   controller: true
-  domain: networking.metal.ironcore.dev
-  group: core
+  domain: wireapi.dev
   kind: MacSec
   path: github.com/ironcore-dev/network-operator/api/core/v1alpha1
   version: v1alpha1
@@ -517,7 +514,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
-  domain: cisco.networking.metal.ironcore.dev
+  domain: cisco.wireapi.dev
   group: nx
   kind: BGPPeerConfig
   path: github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1

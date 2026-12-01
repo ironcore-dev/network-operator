@@ -45,13 +45,13 @@ type RoutingDomainReconciler struct {
 	Recorder events.EventRecorder
 }
 
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=routingdomains,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=routingdomains/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=routingdomains/finalizers,verbs=update
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks,verbs=get;list;watch
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=get;list;watch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=evpn.networking.metal.ironcore.dev,resources=fabrics,verbs=get;list;watch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=routingdomains,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=routingdomains/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=routingdomains/finalizers,verbs=update
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks,verbs=get;list;watch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=evpn.wireapi.dev,resources=fabrics,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -187,7 +187,8 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (map[string]*v1alpha1.Device, error) {
 	log := ctrl.LoggerFrom(ctx)
 	networks := &overlayv1alpha1.NetworkList{}
-	if err := r.List(ctx,
+	if err := r.List(
+		ctx,
 		networks,
 		client.InNamespace(rd.Namespace),
 		client.MatchingFields{networkRoutingDomainRefIndexKey: rd.Name},
@@ -198,7 +199,8 @@ func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overla
 	for n := range networks.Items {
 		net := &networks.Items[n]
 		attachments := &overlayv1alpha1.NetworkAttachmentList{}
-		if err := r.List(ctx,
+		if err := r.List(
+			ctx,
 			attachments,
 			client.InNamespace(net.Namespace),
 			client.MatchingFields{networkAttachmentNetworkRefKey: net.Name},

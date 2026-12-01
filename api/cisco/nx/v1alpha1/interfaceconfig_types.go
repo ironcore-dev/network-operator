@@ -10,7 +10,7 @@ import (
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 )
 
-// +kubebuilder:rbac:groups=nx.cisco.networking.metal.ironcore.dev,resources=interfaceconfigs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=interfaceconfigs,verbs=get;list;watch
 
 // InterfaceConfigSpec defines the desired state of InterfaceConfig
 type InterfaceConfigSpec struct {

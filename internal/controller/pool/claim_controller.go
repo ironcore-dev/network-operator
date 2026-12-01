@@ -36,16 +36,16 @@ type ClaimReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=claims/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=claims/finalizers,verbs=update
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=indices,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=indexpools,verbs=get;list;watch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipaddresses,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipaddresspools,verbs=get;list;watch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipprefixes,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipprefixpools,verbs=get;list;watch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipprefixpools/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims/finalizers,verbs=update
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=indices,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=indexpools,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipaddresses,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipaddresspools,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipprefixes,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipprefixpools,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipprefixpools/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to

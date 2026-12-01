@@ -174,7 +174,7 @@ func (o *MoveOptions) Run(ctx context.Context) error {
 
 	// Pause devices on source.
 	fmt.Fprintf(o.Root.IOStreams.Out, "Pausing Devices on source...\n")
-	device := schema.GroupVersionResource{Group: "networking.metal.ironcore.dev", Version: "v1alpha1", Resource: "devices"}
+	device := schema.GroupVersionResource{Group: "wireapi.dev", Version: "v1alpha1", Resource: "devices"}
 	patch := must(json.Marshal(map[string]any{
 		"spec": map[string]any{"paused": true},
 	}))

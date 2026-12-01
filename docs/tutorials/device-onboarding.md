@@ -37,25 +37,25 @@ Before creating a `Device` resource, ensure:
 A minimal `Device` resource without ZTP:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   name: leaf1
   labels:
     topology.kubernetes.io/zone: dc-1a
-    networking.metal.ironcore.dev/role: evpn-leaf
+    wireapi.dev/role: evpn-leaf
 spec:
   endpoint:
     address: 192.168.1.10:50051
     secretRef:
       name: device-credentials
-  provider: openconfig.networking.metal.ironcore.dev
+  provider: openconfig.wireapi.dev
 ```
 
 A `Device` with ZTP provisioning enabled:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   name: leaf2
@@ -69,7 +69,7 @@ spec:
         secretRef:
           name: gnmi-ca
         key: ca.crt
-  provider: nx.cisco.networking.metal.ironcore.dev
+  provider: nx.cisco.wireapi.dev
   provisioning:
     image:
       url: http://images.example.com/nxos-10.4.3.bin
@@ -268,7 +268,7 @@ own controller that connects to the device and applies configuration.
 Example — creating a loopback interface:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf2-lo0
@@ -286,7 +286,7 @@ spec:
 Example — enabling BGP:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGP
 metadata:
   name: leaf2-bgp
@@ -316,19 +316,19 @@ The operator supports maintenance actions via an annotation on the Device:
 ```bash
 # Reboot the device
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=reboot
+  wireapi.dev/maintenance=reboot
 
 # Factory reset (erases config, resets phase to Pending)
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=factory-reset
+  wireapi.dev/maintenance=factory-reset
 
 # Re-trigger ZTP provisioning
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=reprovision
+  wireapi.dev/maintenance=reprovision
 
 # Reset phase to Pending (recover from Failed without device-side action)
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=reset-phase
+  wireapi.dev/maintenance=reset-phase
 ```
 
 The annotation is removed automatically after the operation succeeds. Failed

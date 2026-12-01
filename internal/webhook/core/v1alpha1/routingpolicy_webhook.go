@@ -24,7 +24,7 @@ func SetupRoutingPolicyWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-networking-metal-ironcore-dev-v1alpha1-routingpolicy,mutating=false,failurePolicy=Fail,sideEffects=None,groups=networking.metal.ironcore.dev,resources=routingpolicies,verbs=create;update,versions=v1alpha1,name=routingpolicy-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-wireapi-dev-v1alpha1-routingpolicy,mutating=false,failurePolicy=Fail,sideEffects=None,groups=wireapi.dev,resources=routingpolicies,verbs=create;update,versions=v1alpha1,name=routingpolicy-v1alpha1.kb.io,admissionReviewVersions=v1
 
 // RoutingPolicyCustomValidator struct is responsible for validating the RoutingPolicy resource
 // when it is created, updated, or deleted.

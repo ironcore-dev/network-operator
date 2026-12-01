@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "pool-ipprefix-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - pool.networking.metal.ironcore.dev
+  - pool.wireapi.dev
   resources:
   - ipprefixes
   verbs:
   - '*'
 - apiGroups:
-  - pool.networking.metal.ironcore.dev
+  - pool.wireapi.dev
   resources:
   - ipprefixes/status
   verbs:

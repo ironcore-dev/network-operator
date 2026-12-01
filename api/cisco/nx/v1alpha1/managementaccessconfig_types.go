@@ -10,7 +10,7 @@ import (
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 )
 
-// +kubebuilder:rbac:groups=nx.cisco.networking.metal.ironcore.dev,resources=managementaccessconfigs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=managementaccessconfigs,verbs=get;list;watch
 
 // ManagementAccessConfigSpec defines the desired state of ManagementAccessConfig
 type ManagementAccessConfigSpec struct {

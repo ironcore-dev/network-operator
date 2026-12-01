@@ -477,7 +477,7 @@ var _ = Describe("LLDP Controller", func() {
 					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceName},
 					AdminState: v1alpha1.AdminStateUp,
 					ProviderConfigRef: &v1alpha1.TypedLocalObjectReference{
-						APIVersion: "nx.cisco.networking.metal.ironcore.dev/v1alpha1",
+						APIVersion: "nx.cisco.wireapi.dev/v1alpha1",
 						Kind:       "LLDPConfig",
 						Name:       "non-existent-config",
 					},

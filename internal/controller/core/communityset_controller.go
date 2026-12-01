@@ -47,9 +47,9 @@ type CommunitySetReconciler struct {
 	Locker           *resourcelock.ResourceLocker
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=communitysets,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=communitysets/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=communitysets/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=communitysets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=communitysets/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=communitysets/finalizers,verbs=update
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 func (r *CommunitySetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {

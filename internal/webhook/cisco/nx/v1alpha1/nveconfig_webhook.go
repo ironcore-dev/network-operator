@@ -27,7 +27,7 @@ func SetupNetworkVirtualizationEdgeConfigWebhookWithManager(mgr ctrl.Manager) er
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-nx-cisco-networking-metal-ironcore-dev-v1alpha1-networkvirtualizationedgeconfig,mutating=false,failurePolicy=Fail,sideEffects=None,groups=nx.cisco.networking.metal.ironcore.dev,resources=networkvirtualizationedgeconfigs,verbs=create;update,versions=v1alpha1,name=networkvirtualizationedgeconfig-cisco-nx-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-nx-cisco-wireapi.dev-v1alpha1-networkvirtualizationedgeconfig,mutating=false,failurePolicy=Fail,sideEffects=None,groups=nx.cisco.wireapi.dev,resources=networkvirtualizationedgeconfigs,verbs=create;update,versions=v1alpha1,name=networkvirtualizationedgeconfig-cisco-nx-v1alpha1.kb.io,admissionReviewVersions=v1
 
 // NetworkVirtualizationEdgeConfigCustomValidator struct is responsible for validating the NetworkVirtualizationEdgeConfig resource
 // when it is created, updated, or deleted.

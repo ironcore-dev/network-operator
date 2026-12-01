@@ -31,9 +31,9 @@ type IPPrefixReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipprefixes,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipprefixes/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipprefixpools,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipprefixes,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipprefixes/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipprefixpools,verbs=get;list;watch
 
 func (r *IPPrefixReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {
 	log := ctrl.LoggerFrom(ctx)

@@ -1,0 +1,204 @@
+# AAA with a renamed TACACS+ server group and an existing RADIUS server group.
+#
+# - GR_OLD is renamed to GR_NEW, which takes over the authorization settings. Without
+#   priv-lvl-authorization every TACACS+ user would get full admin access.
+# - 2001:db8::1 loses the source address, which is not in the spec, and keeps the
+#   tls-profile, which is not part of the API.
+# - 10.0.1.1 is up to date, so its stored key is kept.
+-- secrets/aaa-keys --
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aaa-keys
+  namespace: default
+type: Opaque
+stringData:
+  tacacs: tacacskey
+  radius: radiuskey
+
+-- aaas/aaa --
+apiVersion: wireapi.dev/v1alpha1
+kind: AAA
+metadata:
+  name: aaa
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  serverGroups:
+    - name: GR_NEW
+      type: TACACS
+      servers:
+        - address: 10.0.0.1
+          tacacs:
+            keySecretRef:
+              name: aaa-keys
+              key: tacacs
+    - name: GR_RADIUS
+      type: RADIUS
+      servers:
+        - address: "2001:db8::1"
+          radius:
+            keySecretRef:
+              name: aaa-keys
+              key: radius
+        - address: 10.0.1.1
+          radius:
+            keySecretRef:
+              name: aaa-keys
+              key: radius
+  authentication:
+    methods:
+      - type: Group
+        groupName: GR_NEW
+      - type: Local
+
+-- state/preload --
+{
+  "system": {
+    "aaa": {
+      "server-group": [
+        {
+          "name": "local",
+          "type": "srl_nokia-aaa-types:local"
+        },
+        {
+          "name": "GR_OLD",
+          "type": "srl_nokia-aaa-types:tacacs",
+          "tacacs": {
+            "priv-lvl-authorization": true,
+            "service-request": {
+              "nokia-srl-authorization-role": true
+            }
+          },
+          "server": [
+            {
+              "address": "10.0.0.1",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "port": 49,
+                "secret-key": "tacacskey"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GR_RADIUS",
+          "type": "srl_nokia-aaa-types:radius",
+          "server": [
+            {
+              "address": "2001:db8::1",
+              "network-instance": "mgmt",
+              "tls-profile": "radsec",
+              "radius": {
+                "auth-port": 1812,
+                "acct-port": 1813,
+                "secret-key": "$aes1$stored$key",
+                "source-address": "2001:db8::10"
+              }
+            },
+            {
+              "address": "10.0.1.1",
+              "network-instance": "mgmt",
+              "radius": {
+                "auth-port": 1812,
+                "acct-port": 1813,
+                "secret-key": "$aes1$stored$key"
+              }
+            }
+          ]
+        }
+      ],
+      "authentication": {
+        "authentication-method": [
+          "GR_OLD",
+          "local"
+        ]
+      }
+    }
+  }
+}
+
+-- state/expect --
+{
+  "system": {
+    "aaa": {
+      "server-group": [
+        {
+          "name": "local",
+          "type": "srl_nokia-aaa-types:local"
+        },
+        {
+          "name": "GR_NEW",
+          "type": "srl_nokia-aaa-types:tacacs",
+          "tacacs": {
+            "priv-lvl-authorization": true,
+            "service-request": {
+              "nokia-srl-authorization-role": true
+            }
+          },
+          "server": [
+            {
+              "address": "10.0.0.1",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "port": 49,
+                "secret-key": "tacacskey"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GR_RADIUS",
+          "type": "srl_nokia-aaa-types:radius",
+          "server": [
+            {
+              "address": "2001:db8::1",
+              "network-instance": "mgmt",
+              "tls-profile": "radsec",
+              "radius": {
+                "auth-port": 1812,
+                "acct-port": 1813,
+                "secret-key": "radiuskey"
+              }
+            },
+            {
+              "address": "10.0.1.1",
+              "network-instance": "mgmt",
+              "radius": {
+                "auth-port": 1812,
+                "acct-port": 1813,
+                "secret-key": "$aes1$stored$key"
+              }
+            }
+          ]
+        }
+      ],
+      "authentication": {
+        "authentication-method": [
+          "GR_NEW",
+          "local"
+        ]
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "system": {
+    "aaa": {
+      "server-group": [
+        {
+          "name": "local",
+          "type": "srl_nokia-aaa-types:local"
+        }
+      ],
+      "authentication": {
+        "authentication-method": [
+          "local"
+        ]
+      }
+    }
+  }
+}

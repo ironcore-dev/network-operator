@@ -29,9 +29,9 @@ type IPAddressPoolReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipaddresspools,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipaddresspools/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=ipaddresses,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipaddresspools,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipaddresspools/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=ipaddresses,verbs=get;list;watch
 
 func (r *IPAddressPoolReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {
 	log := ctrl.LoggerFrom(ctx)

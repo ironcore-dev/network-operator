@@ -72,7 +72,7 @@ kubectl net get devices leaf1 -o yaml
 
 ### Pause and unpause resources
 
-The `pause` and `unpause` subcommands set or remove the `networking.metal.ironcore.dev/paused` annotation. For devices, `--recursive` also sets `spec.paused` to propagate to child resources.
+The `pause` and `unpause` subcommands set or remove the `wireapi.dev/paused` annotation. For devices, `--recursive` also sets `spec.paused` to propagate to child resources.
 
 ```bash
 # Pause a single interface
@@ -121,8 +121,8 @@ kubectl net completion fish | source
 
 | Flag             | Label                                       | Available for |
 | ---------------- | ------------------------------------------- | ------------- |
-| `--device`, `-d` | `networking.metal.ironcore.dev/device-name` | All resources |
-| `--aggregate`    | `networking.metal.ironcore.dev/aggregate`   | Interfaces    |
-| `--vrf`          | `networking.metal.ironcore.dev/vrf`         | Interfaces    |
-| `--routed-vlan`  | `networking.metal.ironcore.dev/routed-vlan` | VLANs         |
-| `--evi`          | `networking.metal.ironcore.dev/l2vni`       | VLANs         |
+| `--device`, `-d` | `wireapi.dev/device-name` | All resources |
+| `--aggregate`    | `wireapi.dev/aggregate`   | Interfaces    |
+| `--vrf`          | `wireapi.dev/vrf`         | Interfaces    |
+| `--routed-vlan`  | `wireapi.dev/routed-vlan` | VLANs         |
+| `--evi`          | `wireapi.dev/l2vni`       | VLANs         |

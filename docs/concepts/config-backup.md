@@ -21,7 +21,7 @@ The controller supports three backup types:
 ## Local Backup Example
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConfigBackup
 metadata:
   name: leaf-1-local
@@ -40,7 +40,7 @@ spec:
 ## Startup Backup Example
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConfigBackup
 metadata:
   name: leaf-1-startup
@@ -53,7 +53,7 @@ spec:
 ## Remote Backup Example
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConfigBackup
 metadata:
   name: leaf-1-remote
