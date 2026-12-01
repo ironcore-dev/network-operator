@@ -59,6 +59,7 @@ import (
 	tftpserver "github.com/ironcore-dev/network-operator/internal/tftp"
 	webhooknxv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/cisco/nx/v1alpha1"
 	webhookv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/core/v1alpha1"
+	webhookoverlayv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/overlay/v1alpha1"
 	webhookpoolv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/pool/v1alpha1"
 	// +kubebuilder:scaffold:imports
 )
@@ -811,6 +812,16 @@ func main() { //nolint:gocyclo
 
 		if err := webhookpoolv1alpha1.SetupIPPrefixPoolWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "IPPrefixPool")
+			os.Exit(1)
+		}
+
+		if err := webhookoverlayv1alpha1.SetupRoutingDomainWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "RoutingDomain")
+			os.Exit(1)
+		}
+
+		if err := webhookoverlayv1alpha1.SetupNetworkAttachmentWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "NetworkAttachment")
 			os.Exit(1)
 		}
 	}

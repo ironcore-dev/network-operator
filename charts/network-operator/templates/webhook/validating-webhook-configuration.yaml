@@ -254,6 +254,26 @@ webhooks:
     service:
       name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
       namespace: {{ .Release.Namespace }}
+      path: /validate-overlay-networking-metal-ironcore-dev-v1alpha1-networkattachment
+  failurePolicy: Fail
+  name: vnetworkattachment-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - overlay.networking.metal.ironcore.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - networkattachments
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
+      namespace: {{ .Release.Namespace }}
       path: /validate-networking-metal-ironcore-dev-v1alpha1-vrf
   failurePolicy: Fail
   name: vrf-v1alpha1.kb.io
@@ -267,5 +287,25 @@ webhooks:
     - UPDATE
     resources:
     - vrfs
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ include "network-operator.resourceName" (dict "suffix" "webhook-service" "context" $) }}
+      namespace: {{ .Release.Namespace }}
+      path: /validate-overlay-networking-metal-ironcore-dev-v1alpha1-routingdomain
+  failurePolicy: Fail
+  name: vroutingdomain-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - overlay.networking.metal.ironcore.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - routingdomains
   sideEffects: None
 {{- end }}

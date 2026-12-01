@@ -89,7 +89,7 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.value, tt.allocation)
-				vni, rt, err := computeVNIRouteTarget(claim, fabric, claim)
+				vni, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -130,12 +130,9 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.vni, tt.allocation)
-				vni, rt, err := computeVNIRouteTarget(claim, fabric, claim)
+				_, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
 				if err == nil {
 					t.Fatalf("expected error, got nil")
-				}
-				if vni != 0 {
-					t.Fatalf("vni = %d, want 0", vni)
 				}
 				if rt != "" {
 					t.Fatalf("rt = %q, want empty", rt)

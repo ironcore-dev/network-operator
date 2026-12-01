@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and IronCore contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package v1alpha1
+
+import (
+	"context"
+	"fmt"
+
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	overlayv1alpha1 "github.com/ironcore-dev/network-operator/api/overlay/v1alpha1"
+)
+
+// log is for logging in this package.
+var networkattachmentlog = logf.Log.WithName("networkattachment-resource")
+
+// SetupNetworkAttachmentWebhookWithManager registers the webhook for NetworkAttachment in the manager.
+func SetupNetworkAttachmentWebhookWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewWebhookManagedBy(mgr, &overlayv1alpha1.NetworkAttachment{}).
+		WithValidator(&NetworkAttachmentCustomValidator{Client: mgr.GetClient()}).
+		Complete()
+}
+
+// +kubebuilder:webhook:path=/validate-overlay-networking-metal-ironcore-dev-v1alpha1-networkattachment,mutating=false,failurePolicy=fail,sideEffects=None,groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=create;update,versions=v1alpha1,name=vnetworkattachment-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=get;list;watch
+
+// NetworkAttachmentCustomValidator validates the NetworkAttachment resource, enforcing that a VNI
+// pinned via the DangerouslySetVNILabel is well-formed, unique, and immutable.
+type NetworkAttachmentCustomValidator struct {
+	Client client.Client
+}
+
+var _ admission.Validator[*overlayv1alpha1.NetworkAttachment] = &NetworkAttachmentCustomValidator{}
+
+// ValidateCreate implements admission.Validator so a webhook will be registered for the type NetworkAttachment.
+func (v *NetworkAttachmentCustomValidator) ValidateCreate(ctx context.Context, na *overlayv1alpha1.NetworkAttachment) (admission.Warnings, error) {
+	networkattachmentlog.Info("Validation for NetworkAttachment upon creation", "name", na.GetName())
+	value, ok := na.Labels[overlayv1alpha1.DangerouslySetVNILabel]
+	if !ok {
+		return nil, nil
+	}
+	return nil, validatePinnedVNI(ctx, v.Client, na, value)
+}
+
+// ValidateUpdate implements admission.Validator so a webhook will be registered for the type NetworkAttachment.
+func (v *NetworkAttachmentCustomValidator) ValidateUpdate(ctx context.Context, oldNA, newNA *overlayv1alpha1.NetworkAttachment) (admission.Warnings, error) {
+	networkattachmentlog.Info("Validation for NetworkAttachment upon update", "name", newNA.GetName())
+	oldValue, hadLabel := oldNA.Labels[overlayv1alpha1.DangerouslySetVNILabel]
+	newValue, hasLabel := newNA.Labels[overlayv1alpha1.DangerouslySetVNILabel]
+
+	switch {
+	case hadLabel && !hasLabel:
+		return nil, fmt.Errorf("label %q is immutable and must not be removed", overlayv1alpha1.DangerouslySetVNILabel)
+	case hadLabel && hasLabel && oldValue != newValue:
+		return nil, fmt.Errorf("label %q is immutable and must not be changed", overlayv1alpha1.DangerouslySetVNILabel)
+	case !hadLabel && hasLabel:
+		return nil, fmt.Errorf("label %q must not be added to an existing NetworkAttachment; recreate the NetworkAttachment to pin a VNI", overlayv1alpha1.DangerouslySetVNILabel)
+	}
+
+	if !hasLabel {
+		return nil, nil
+	}
+	return nil, validatePinnedVNI(ctx, v.Client, newNA, newValue)
+}
+
+// ValidateDelete implements admission.Validator so a webhook will be registered for the type NetworkAttachment.
+func (v *NetworkAttachmentCustomValidator) ValidateDelete(_ context.Context, _ *overlayv1alpha1.NetworkAttachment) (admission.Warnings, error) {
+	return nil, nil
+}
