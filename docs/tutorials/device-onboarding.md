@@ -49,6 +49,7 @@ spec:
     address: 192.168.1.10:50051
     secretRef:
       name: device-credentials
+  provider: openconfig.networking.metal.ironcore.dev
 ```
 
 A `Device` with ZTP provisioning enabled:
@@ -68,6 +69,7 @@ spec:
         secretRef:
           name: gnmi-ca
         key: ca.crt
+  provider: nx.cisco.networking.metal.ironcore.dev
   provisioning:
     image:
       url: http://images.example.com/nxos-10.4.3.bin
@@ -86,8 +88,9 @@ Once created, a Device progresses through the following phases:
 ```mermaid
 stateDiagram-v2
     [*] --> Pending
-    Pending --> Provisioning : spec.provisioning set
+    Pending --> Provisioning : provisioning supported
     Pending --> Running : no provisioning configured
+    Pending --> Failed : provisioning unsupported
     Provisioning --> Provisioned : ZTP reports success
     Provisioning --> Failed : timeout or error
     Provisioned --> Running : post-provisioning checks pass
@@ -98,11 +101,11 @@ stateDiagram-v2
 
 | Phase            | Description                                                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Pending**      | Initial state. If `spec.provisioning` is set and the provider supports it, transitions to `Provisioning`. Otherwise skips directly to `Running`.                         |
-| **Provisioning** | The device is expected to call the operator's provisioning HTTP endpoints. Times out after 1 hour if no provisioning request is received.                                |
+| **Pending**      | Initial state. Without `spec.provisioning`, the Device transitions to `Running`. With provisioning configured, it transitions to `Provisioning` if supported by the provider, or `Failed` if unsupported. |
+| **Provisioning** | The device is expected to call the operator's provisioning HTTP endpoints. Provisioning times out one hour after the device first contacts the operator if it has not completed. |
 | **Provisioned**  | The ZTP script reported success. The operator waits for any reboot to complete, then runs post-provisioning verification (e.g. confirming the correct firmware version). |
 | **Running**      | The device is fully operational. The operator periodically connects, fetches hardware info, port inventory, and reports reachability.                                    |
-| **Failed**       | Provisioning timed out or reported an error. Requires manual intervention (see [Maintenance Operations](#maintenance-operations)).                                       |
+| **Failed**       | Provisioning is unsupported, timed out, or reported an error. Requires manual intervention (see [Maintenance Operations](#maintenance-operations)).                     |
 
 ## Zero Touch Provisioning (ZTP)
 
@@ -318,8 +321,8 @@ kubectl patch device leaf2 --type merge -p '{"spec":{"paused":true}}'
 
 | Symptom                            | Check                                                                                               |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Device stuck in `Pending`          | Verify `spec.provisioning` is set and the provider supports provisioning.                           |
+| Device stuck in `Pending`          | Verify the Device is being reconciled and check its status conditions.                                |
 | Device stuck in `Provisioning`     | Ensure the device can reach the operator's provisioning HTTP port. Check the device serial matches. |
-| `Failed` phase                     | Inspect `status.provisioning[].error`. Use `reset-phase` annotation after fixing the root cause.    |
+| `Failed` phase                     | Verify the provider supports provisioning and inspect `status.provisioning[].error`. Use `reset-phase` after fixing the root cause. |
 | `Ready=Unknown`, `Reachable=False` | Verify network connectivity, credentials, and TLS configuration.                                    |
 | Ports not populated                | Ports refresh after reboot detection. Check `status.lastRebootTime`.                                |

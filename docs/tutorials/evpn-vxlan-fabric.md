@@ -116,6 +116,7 @@ spec:
     address: 192.168.5.2:50011
     secretRef:
       name: fabric-credentials
+  provider: nx.cisco.networking.metal.ironcore.dev
 ```
 
 ```bash
