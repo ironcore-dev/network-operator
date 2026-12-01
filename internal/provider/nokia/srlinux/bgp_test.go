@@ -1,0 +1,224 @@
+// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and IronCore contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package srlinux
+
+import (
+	"context"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/util/intstr"
+
+	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	"github.com/ironcore-dev/network-operator/internal/apistatus"
+	"github.com/ironcore-dev/network-operator/internal/provider"
+	"github.com/ironcore-dev/network-operator/internal/transport/gnmiext"
+)
+
+func bgpReq(spec v1alpha1.BGPSpec) *provider.EnsureBGPRequest {
+	return &provider.EnsureBGPRequest{BGP: &v1alpha1.BGP{Spec: spec}}
+}
+
+// unicastAF builds a BGPUnicastAddressFamily with the given enabled state and
+// optional multipath, setting the promoted field without an embedded literal.
+func unicastAF(enabled bool, mp *v1alpha1.BGPMultipath) *v1alpha1.BGPUnicastAddressFamily {
+	af := &v1alpha1.BGPUnicastAddressFamily{}
+	af.Enabled = enabled
+	af.Multipath = mp
+	return af
+}
+
+// captureBGP runs fn against a provider whose client reports no existing config
+// and records every queued Set element for inspection.
+func captureBGP(t *testing.T, fn func(p *Provider) error) []gnmiext.DataElement {
+	t.Helper()
+	var captured []gnmiext.DataElement
+	mock := &gnmiext.ClientMock{
+		GetConfigFunc: func(context.Context, ...gnmiext.DataElement) error { return gnmiext.ErrNil },
+		DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
+			b.Split(func(el gnmiext.DataElement) bool {
+				captured = append(captured, el)
+				return true
+			})
+			return nil
+		},
+	}
+	if err := fn(&Provider{client: mock}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	return captured
+}
+
+func findContainer(t *testing.T, els []gnmiext.DataElement) *bgpContainer {
+	t.Helper()
+	for _, el := range els {
+		if c, ok := el.(*bgpContainer); ok {
+			return c
+		}
+	}
+	t.Fatal("no bgpContainer queued")
+	return nil
+}
+
+// ensureBGPErr runs EnsureBGP against a no-op client and returns the error.
+func ensureBGPErr(t *testing.T, req *provider.EnsureBGPRequest) error {
+	t.Helper()
+	mock := &gnmiext.ClientMock{
+		GetConfigFunc: func(context.Context, ...gnmiext.DataElement) error { return gnmiext.ErrNil },
+		DoFunc:        func(context.Context, *gnmiext.SetBuilder) error { return nil },
+	}
+	return (&Provider{client: mock}).EnsureBGP(t.Context(), req)
+}
+
+func TestEnsureBGPGlobalAndAddressFamilies(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{
+		AdminState: v1alpha1.AdminStateUp,
+		ASNumber:   intstr.FromInt32(65000),
+		RouterID:   "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+			Ipv6Unicast: unicastAF(true, nil),
+		},
+	})
+
+	els := captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
+
+	c := findContainer(t, els)
+	if c.NetworkInstance != defaultNetworkInstance || c.AdminState != AdminStEnable || c.AutonomousSystem != 65000 || c.RouterID != "10.0.0.1" {
+		t.Fatalf("unexpected bgpContainer: %+v", c)
+	}
+
+	v4, ok := c.AfiSafi.Get(afiSafiIPv4Unicast)
+	if !ok || v4.AdminState != AdminStEnable {
+		t.Fatalf("missing/invalid ipv4-unicast afi-safi: %+v", c.AfiSafi)
+	}
+	v6, ok := c.AfiSafi.Get(afiSafiIPv6Unicast)
+	if !ok || v6.AdminState != AdminStEnable {
+		t.Fatalf("missing/invalid ipv6-unicast afi-safi: %+v", c.AfiSafi)
+	}
+	if v4.Multipath != nil {
+		t.Fatalf("expected no multipath, got %+v", v4.Multipath)
+	}
+}
+
+func TestEnsureBGPAdminStateDownDisablesInstance(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{
+		AdminState: v1alpha1.AdminStateDown,
+		ASNumber:   intstr.FromInt32(65000),
+		RouterID:   "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+		},
+	})
+	c := findContainer(t, captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) }))
+	if c.AdminState != AdminStDisable {
+		t.Fatalf("adminState Down must map to %q, got %q", AdminStDisable, c.AdminState)
+	}
+}
+
+func TestEnsureBGPDisabledAddressFamilyWritesDisable(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(false, nil),
+		},
+	})
+	c := findContainer(t, captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) }))
+	v4, ok := c.AfiSafi.Get(afiSafiIPv4Unicast)
+	if !ok || v4.AdminState != AdminStDisable {
+		t.Fatalf("disabled ipv4-unicast must still be written with admin-state disable, got %+v", v4)
+	}
+}
+
+func TestEnsureBGPMultipath(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, &v1alpha1.BGPMultipath{
+				Ebgp: &v1alpha1.BGPMultipathEbgp{AllowMultipleAs: true, MaximumPaths: 8},
+				Ibgp: &v1alpha1.BGPMultipathIbgp{MaximumPaths: 4},
+			}),
+		},
+	})
+	c := findContainer(t, captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) }))
+	v4, _ := c.AfiSafi.Get(afiSafiIPv4Unicast)
+	if v4.Multipath == nil {
+		t.Fatal("expected multipath")
+	}
+	if v4.Multipath.AllowMultipleAS == nil || !*v4.Multipath.AllowMultipleAS {
+		t.Fatalf("expected allow-multiple-as true, got %+v", v4.Multipath.AllowMultipleAS)
+	}
+	if v4.Multipath.Ebgp == nil || v4.Multipath.Ebgp.MaximumPaths != 8 {
+		t.Fatalf("expected ebgp maximum-paths 8, got %+v", v4.Multipath.Ebgp)
+	}
+	if v4.Multipath.Ibgp == nil || v4.Multipath.Ibgp.MaximumPaths != 4 {
+		t.Fatalf("expected ibgp maximum-paths 4, got %+v", v4.Multipath.Ibgp)
+	}
+}
+
+func TestEnsureBGPRejectsUnsupportedFields(t *testing.T) {
+	policyRef := v1alpha1.LocalObjectReference{Name: "rp"}
+	tests := map[string]v1alpha1.BGPSpec{
+		"l2vpnEvpn": {
+			ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1",
+			AddressFamilies: &v1alpha1.BGPAddressFamilies{L2vpnEvpn: &v1alpha1.BGPL2vpnEvpn{}},
+		},
+		"redistributeDirect": {
+			ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1",
+			AddressFamilies: &v1alpha1.BGPAddressFamilies{Ipv4Unicast: &v1alpha1.BGPUnicastAddressFamily{
+				RedistributeDirectRoutes: &v1alpha1.BGPRedistributeDirectRoutes{RoutingPolicyRef: policyRef},
+			}},
+		},
+		"aggregateAddresses": {
+			ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1",
+			AddressFamilies: &v1alpha1.BGPAddressFamilies{Ipv4Unicast: &v1alpha1.BGPUnicastAddressFamily{
+				AggregateAddresses: []v1alpha1.BGPAggregateAddress{{Prefix: v1alpha1.MustParsePrefix("10.0.0.0/24")}},
+			}},
+		},
+	}
+	for name, spec := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := ensureBGPErr(t, bgpReq(spec))
+			se, ok := apistatus.FromError(err)
+			if !ok || se.Code != apistatus.CodeUnsupportedField {
+				t.Fatalf("expected UnsupportedField error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestEnsureBGPRejectsNonDefaultVRF(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1"})
+	req.VRF = &v1alpha1.VRF{Spec: v1alpha1.VRFSpec{Name: "blue"}}
+	err := ensureBGPErr(t, req)
+	se, ok := apistatus.FromError(err)
+	if !ok || se.Code != apistatus.CodeUnsupportedField {
+		t.Fatalf("expected UnsupportedField error for non-default VRF, got %v", err)
+	}
+}
+
+func TestAsnToUint32(t *testing.T) {
+	tests := map[string]struct {
+		in   intstr.IntOrString
+		want uint32
+	}{
+		"plain int":     {intstr.FromInt32(65000), 65000},
+		"plain string":  {intstr.FromString("65001"), 65001},
+		"dotted":        {intstr.FromString("1.1"), 65537},
+		"dotted zero":   {intstr.FromString("0.100"), 100},
+		"dotted maxlow": {intstr.FromString("1.0"), 65536},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := asnToUint32(tc.in)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("asnToUint32(%v) = %d, want %d", tc.in, got, tc.want)
+			}
+		})
+	}
+}
