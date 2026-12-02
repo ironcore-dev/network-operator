@@ -49,6 +49,33 @@ func captureBGP(t *testing.T, fn func(p *Provider) error) []gnmiext.DataElement 
 	return captured
 }
 
+// captureBGPWithCurrent is like captureBGP but lets the test seed the device's
+// current state: populate fills the *bgpContainer passed to GetConfig so the
+// stale-deletion loop in EnsureBGP sees entries the desired spec no longer wants.
+func captureBGPWithCurrent(t *testing.T, populate func(*bgpContainer), fn func(p *Provider) error) []gnmiext.DataElement {
+	t.Helper()
+	var captured []gnmiext.DataElement
+	mock := &gnmiext.ClientMock{
+		GetConfigFunc: func(_ context.Context, els ...gnmiext.DataElement) error {
+			if c, ok := els[0].(*bgpContainer); ok {
+				populate(c)
+			}
+			return nil
+		},
+		DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
+			b.Split(func(el gnmiext.DataElement) bool {
+				captured = append(captured, el)
+				return true
+			})
+			return nil
+		},
+	}
+	if err := fn(&Provider{client: mock}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	return captured
+}
+
 func findContainer(t *testing.T, els []gnmiext.DataElement) *bgpContainer {
 	t.Helper()
 	for _, el := range els {
@@ -225,6 +252,98 @@ func TestEnsureBGPRejectsNonDefaultVRF(t *testing.T) {
 	se, ok := apistatus.FromError(err)
 	if !ok || se.Code != apistatus.CodeUnsupportedField {
 		t.Fatalf("expected UnsupportedField error for non-default VRF, got %v", err)
+	}
+}
+
+func TestEnsureBGPRemovesStaleAfiSafi(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+		},
+	})
+	els := captureBGPWithCurrent(t, func(c *bgpContainer) {
+		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable})
+		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv6Unicast, AdminState: AdminStEnable})
+	}, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
+
+	var deletedV4, deletedV6 *afiSafi
+	for _, el := range els {
+		if a, ok := el.(*afiSafi); ok {
+			switch a.AfiSafiName {
+			case afiSafiIPv4Unicast:
+				deletedV4 = a
+			case afiSafiIPv6Unicast:
+				deletedV6 = a
+			}
+		}
+	}
+	if deletedV6 == nil {
+		t.Fatal("expected stale ipv6-unicast afi-safi to be deleted")
+	}
+	if deletedV6.NetworkInstance != defaultNetworkInstance {
+		t.Fatalf("expected delete target network-instance %q, got %q", defaultNetworkInstance, deletedV6.NetworkInstance)
+	}
+	if deletedV4 != nil {
+		t.Fatal("ipv4-unicast is still desired and must not be deleted")
+	}
+}
+
+func TestEnsureBGPRemovesStaleMultipath(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+		},
+	})
+	els := captureBGPWithCurrent(t, func(c *bgpContainer) {
+		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable, Multipath: &multipath{}})
+	}, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
+
+	var mp *afiSafiMultipath
+	for _, el := range els {
+		if m, ok := el.(*afiSafiMultipath); ok {
+			mp = m
+		}
+		if a, ok := el.(*afiSafi); ok && a.AfiSafiName == afiSafiIPv4Unicast {
+			t.Fatal("ipv4-unicast afi-safi must not be deleted, only its multipath")
+		}
+	}
+	if mp == nil {
+		t.Fatal("expected stale multipath to be deleted")
+	}
+	if mp.AfiSafiName != afiSafiIPv4Unicast || mp.NetworkInstance != defaultNetworkInstance {
+		t.Fatalf("unexpected multipath delete target: %+v", mp)
+	}
+}
+
+func TestEnsureBGPRemovesStaleRibManagement(t *testing.T) {
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+		},
+	})
+	els := captureBGPWithCurrent(t, func(c *bgpContainer) {
+		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable})
+		c.RibManagement = &bgpRibManagement{}
+		c.RibManagement.Table.Set(&bgpRibTable{AddressFamily: afiSafiIPv4Unicast, RouteTableImport: "old-policy"})
+	}, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
+
+	var tbl *bgpRibTable
+	for _, el := range els {
+		if t2, ok := el.(*bgpRibTable); ok {
+			tbl = t2
+		}
+	}
+	if tbl == nil {
+		t.Fatal("expected stale rib-management table entry to be deleted")
+	}
+	if tbl.AddressFamily != afiSafiIPv4Unicast || tbl.NetworkInstance != defaultNetworkInstance {
+		t.Fatalf("unexpected rib-management delete target: %+v", tbl)
 	}
 }
 
