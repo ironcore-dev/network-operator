@@ -880,6 +880,16 @@ func main() { //nolint:gocyclo
 		os.Exit(1)
 	}
 
+	if err := (&evpncontroller.RoutingDomainReconciler{
+		Client:           mgr.GetClient(),
+		Scheme:           mgr.GetScheme(),
+		Recorder:         mgr.GetEventRecorder("evpn-routingdomain-controller"),
+		WatchFilterValue: watchFilterValue,
+	}).SetupWithManager(ctx, mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "EVPNRoutingDomain")
+		os.Exit(1)
+	}
+
 	if err := (&corecontroller.ProbeReconciler{
 		Client:           mgr.GetClient(),
 		Scheme:           mgr.GetScheme(),
@@ -920,6 +930,7 @@ func main() { //nolint:gocyclo
 		setupLog.Error(err, "Failed to create controller", "controller", "NetworkAttachment")
 		os.Exit(1)
 	}
+
 	// +kubebuilder:scaffold:builder
 
 	if metricsCertWatcher != nil {
