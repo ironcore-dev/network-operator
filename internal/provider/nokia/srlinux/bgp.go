@@ -23,10 +23,10 @@ var _ provider.BGPProvider = (*Provider)(nil)
 // defaultNetworkInstance is the SR Linux network-instance name for the default VRF.
 const defaultNetworkInstance = "default"
 
-// afi-safi-name identity values, module-qualified exactly as SR Linux returns
-// them in GetConfig responses. The device accepts the bare form on write but
-// echoes the qualified form on read, so the qualified constant must be stored to
-// keep the Get-and-Check diff stable (a bare value would false-diff every reconcile).
+// afi-safi-name / address-family identity values, module-qualified exactly as SR Linux
+// returns them in GetConfig responses. The device accepts the bare form on write but
+// echoes the qualified form on read, so the qualified constant must be used in List
+// keys to keep the Get-and-Check diff stable.
 const (
 	afiSafiIPv4Unicast = "srl_nokia-common:ipv4-unicast"
 	afiSafiIPv6Unicast = "srl_nokia-common:ipv6-unicast"
@@ -62,8 +62,22 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 		}
 	}
 
-	// Read the current state to find address families (or multipath blocks) the
-	// user no longer wants. A merge cannot remove them, so they are deleted
+	// Build rib-management from static redistribution policies. SR Linux exposes
+	// per-AF redistribution via rib-management/table[address-family]/route-table-import
+	// (a single routing-policy name per address family).
+	if len(req.RedistributeStaticRoutePolicies) > 0 {
+		desired.RibManagement = &bgpRibManagement{}
+		for afType, policy := range req.RedistributeStaticRoutePolicies {
+			afName, err := toAFName(afType)
+			if err != nil {
+				return err
+			}
+			desired.RibManagement.Table.Set(&bgpRibTable{AddressFamily: afName, RouteTableImport: policy.Spec.Name})
+		}
+	}
+
+	// Read the current state to find address families (or multipath / rib-management
+	// entries) the user no longer wants. A merge cannot remove them, so they are deleted
 	// explicitly; gNMI applies deletes before the merge within one SetRequest.
 	current := &bgpContainer{NetworkInstance: ni}
 	if err := p.client.GetConfig(ctx, current); err != nil && !errors.Is(err, gnmiext.ErrNil) {
@@ -77,6 +91,15 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 			sb.Delete(&afiSafi{NetworkInstance: ni, AfiSafiName: key})
 		case cur.Multipath != nil && des.Multipath == nil:
 			sb.Delete(&afiSafiMultipath{NetworkInstance: ni, AfiSafiName: key})
+		}
+	}
+	if current.RibManagement != nil {
+		for key := range current.RibManagement.Table {
+			if desired.RibManagement == nil {
+				sb.Delete(&bgpRibTable{NetworkInstance: ni, AddressFamily: key})
+			} else if _, ok := desired.RibManagement.Table.Get(key); !ok {
+				sb.Delete(&bgpRibTable{NetworkInstance: ni, AddressFamily: key})
+			}
 		}
 	}
 
@@ -132,13 +155,7 @@ func validateBGPUnsupported(req *provider.EnsureBGPRequest) error {
 			if u.af.RedistributeDirectRoutes != nil {
 				violations = append(violations, apistatus.FieldViolation{
 					Field:       fmt.Sprintf("spec.addressFamilies.%s.redistributeDirectRoutes", u.name),
-					Description: "srlinux provider does not yet support route redistribution (requires RoutingPolicy support)",
-				})
-			}
-			if u.af.RedistributeStaticRoutes != nil {
-				violations = append(violations, apistatus.FieldViolation{
-					Field:       fmt.Sprintf("spec.addressFamilies.%s.redistributeStaticRoutes", u.name),
-					Description: "srlinux provider does not yet support route redistribution (requires RoutingPolicy support)",
+					Description: "srlinux provider does not yet support direct-route redistribution (requires RoutingPolicy support and conflicts with route-table-import)",
 				})
 			}
 			if len(u.af.AggregateAddresses) > 0 {
@@ -226,6 +243,7 @@ var (
 	_ gnmiext.DataElement = (*bgpContainer)(nil)
 	_ gnmiext.DataElement = (*afiSafi)(nil)
 	_ gnmiext.DataElement = (*afiSafiMultipath)(nil)
+	_ gnmiext.DataElement = (*bgpRibTable)(nil)
 )
 
 // bgpContainer maps the native SR Linux bgp container, including its global leaves
@@ -240,6 +258,7 @@ type bgpContainer struct {
 	AutonomousSystem uint32                         `json:"autonomous-system"`
 	RouterID         string                         `json:"router-id"`
 	AfiSafi          gnmiext.List[string, *afiSafi] `json:"afi-safi,omitempty"`
+	RibManagement    *bgpRibManagement              `json:"rib-management,omitempty"`
 }
 
 func (b *bgpContainer) XPath() string {
@@ -286,4 +305,42 @@ type multipath struct {
 // multipathPaths holds the maximum-paths leaf of a multipath ebgp/ibgp container.
 type multipathPaths struct {
 	MaximumPaths uint32 `json:"maximum-paths"`
+}
+
+// bgpRibManagement maps the rib-management container within bgpContainer.
+// It holds per-AF redistribution policy references.
+type bgpRibManagement struct {
+	Table gnmiext.List[string, *bgpRibTable] `json:"table,omitempty"`
+}
+
+// bgpRibTable is a single rib-management/table list entry, keyed by address-family.
+// route-table-import is a single routing-policy name that controls which routes from
+// the IP routing table are redistributed into BGP for this address family.
+// Also used as a standalone delete target for stale entries.
+type bgpRibTable struct {
+	NetworkInstance  string `json:"-"`
+	AddressFamily    string `json:"address-family"`
+	RouteTableImport string `json:"route-table-import,omitempty"`
+}
+
+func (t *bgpRibTable) Key() string { return t.AddressFamily }
+
+func (t *bgpRibTable) XPath() string {
+	return fmt.Sprintf("network-instance[name=%s]/protocols/bgp/rib-management/table[address-family=%s]", t.NetworkInstance, t.AddressFamily)
+}
+
+// toAFName converts a BGPAddressFamilyType to the module-qualified SR Linux
+// address-family identity used as the rib-management/table list key.
+func toAFName(af v1alpha1.BGPAddressFamilyType) (string, error) {
+	switch af {
+	case v1alpha1.BGPAddressFamilyIpv4Unicast:
+		return afiSafiIPv4Unicast, nil
+	case v1alpha1.BGPAddressFamilyIpv6Unicast:
+		return afiSafiIPv6Unicast, nil
+	default:
+		return "", apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
+			Field:       "spec.addressFamilies",
+			Description: fmt.Sprintf("unsupported address family %q for static-route redistribution", af),
+		})
+	}
 }

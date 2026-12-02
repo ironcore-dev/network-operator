@@ -1,0 +1,75 @@
+# BGP with redistribute static routes via rib-management route-table-import
+-- routingpolicies/redist-policy --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: redist-policy
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: REDIST
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+-- bgps/bgp --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: BGP
+metadata:
+  name: bgp
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  asNumber: 65000
+  routerId: 10.0.0.1
+  addressFamilies:
+    ipv4Unicast:
+      enabled: true
+      redistributeStaticRoutes:
+        routingPolicyRef:
+          name: redist-policy
+
+-- state/preload --
+{}
+
+-- state/expect --
+{
+  "network-instance": [
+    {
+      "name": "default",
+      "protocols": {
+        "bgp": {
+          "admin-state": "enable",
+          "autonomous-system": 65000,
+          "router-id": "10.0.0.1",
+          "afi-safi": [
+            {
+              "afi-safi-name": "srl_nokia-common:ipv4-unicast",
+              "admin-state": "enable"
+            }
+          ],
+          "rib-management": {
+            "table": [
+              {
+                "address-family": "srl_nokia-common:ipv4-unicast",
+                "route-table-import": "REDIST"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
+
+-- state/delete --
+{
+  "network-instance": [
+    {
+      "name": "default",
+      "protocols": {}
+    }
+  ]
+}

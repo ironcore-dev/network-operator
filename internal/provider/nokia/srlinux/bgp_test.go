@@ -189,6 +189,35 @@ func TestEnsureBGPRejectsUnsupportedFields(t *testing.T) {
 	}
 }
 
+func TestEnsureBGPRedistributeStatic(t *testing.T) {
+	policy := &v1alpha1.RoutingPolicy{}
+	policy.Spec.Name = "redistribute-static-ipv4"
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+		},
+	})
+	req.RedistributeStaticRoutePolicies = map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy{
+		v1alpha1.BGPAddressFamilyIpv4Unicast: policy,
+	}
+
+	els := captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
+
+	c := findContainer(t, els)
+	if c.RibManagement == nil {
+		t.Fatal("expected RibManagement to be set")
+	}
+	entry, ok := c.RibManagement.Table.Get(afiSafiIPv4Unicast)
+	if !ok {
+		t.Fatalf("expected rib-management/table entry for %s, got %+v", afiSafiIPv4Unicast, c.RibManagement)
+	}
+	if entry.RouteTableImport != "redistribute-static-ipv4" {
+		t.Fatalf("expected route-table-import %q, got %q", "redistribute-static-ipv4", entry.RouteTableImport)
+	}
+}
+
 func TestEnsureBGPRejectsNonDefaultVRF(t *testing.T) {
 	req := bgpReq(v1alpha1.BGPSpec{ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1"})
 	req.VRF = &v1alpha1.VRF{Spec: v1alpha1.VRFSpec{Name: "blue"}}
