@@ -1,4 +1,9 @@
 # DNS Configuration
+#
+# The preloaded mgmt0 address is nested as ipv4/address/address on purpose: a Get on
+# the list path .../ipv4/address returns the parent object {"address":[...]} on a real
+# SR Linux device, while the fake server returns the raw value at the path. The list
+# keys are strings because the fake server matches keys as strings.
 -- dnses/dns --
 apiVersion: networking.metal.ironcore.dev/v1alpha1
 kind: DNS
@@ -18,23 +23,20 @@ spec:
 
 -- state/preload --
 {
-  "srl_nokia-system:system": {
-    "srl_nokia-system-info:information": {
-      "version": "v24.3.1"
-    }
-  },
-  "srl_nokia-interfaces:interface": [
+  "interface": [
     {
       "name": "mgmt0",
       "subinterface": [
         {
-          "index": 0,
-          "srl_nokia-if-ip:ipv4": {
-            "address": [
-              {
-                "ip-prefix": "192.0.2.10/24"
-              }
-            ]
+          "index": "0",
+          "ipv4": {
+            "address": {
+              "address": [
+                {
+                  "ip-prefix": "192.0.2.10/24"
+                }
+              ]
+            }
           }
         }
       ]
@@ -43,13 +45,9 @@ spec:
 }
 
 -- state/expect --
-
 {
-  "srl_nokia-system:system": {
-    "srl_nokia-system-info:information": {
-      "version": "v24.3.1"
-    },
-    "srl_nokia-dns:dns-instance": [
+  "system": {
+    "dns-instance": [
       {
         "name": "mgmt",
         "network-instance": "mgmt",
@@ -64,18 +62,20 @@ spec:
       }
     ]
   },
-  "srl_nokia-interfaces:interface": [
+  "interface": [
     {
       "name": "mgmt0",
       "subinterface": [
         {
-          "index": 0,
-          "srl_nokia-if-ip:ipv4": {
-            "address": [
-              {
-                "ip-prefix": "192.0.2.10/24"
-              }
-            ]
+          "index": "0",
+          "ipv4": {
+            "address": {
+              "address": [
+                {
+                  "ip-prefix": "192.0.2.10/24"
+                }
+              ]
+            }
           }
         }
       ]
@@ -84,25 +84,22 @@ spec:
 }
 
 -- state/delete --
-
 {
-  "srl_nokia-system:system": {
-    "srl_nokia-system-info:information": {
-      "version": "v24.3.1"
-    }
-  },
-  "srl_nokia-interfaces:interface": [
+  "system": {},
+  "interface": [
     {
       "name": "mgmt0",
       "subinterface": [
         {
-          "index": 0,
-          "srl_nokia-if-ip:ipv4": {
-            "address": [
-              {
-                "ip-prefix": "192.0.2.10/24"
-              }
-            ]
+          "index": "0",
+          "ipv4": {
+            "address": {
+              "address": [
+                {
+                  "ip-prefix": "192.0.2.10/24"
+                }
+              ]
+            }
           }
         }
       ]
