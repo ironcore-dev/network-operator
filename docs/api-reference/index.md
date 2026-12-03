@@ -5226,6 +5226,7 @@ Package v1alpha1 contains API Schema definitions for the nx.cisco.networking.met
 - [BGPConfig](#bgpconfig)
 - [BGPPeerConfig](#bgppeerconfig)
 - [BorderGateway](#bordergateway)
+- [DHCPRelayConfig](#dhcprelayconfig)
 - [EVPNInstanceConfig](#evpninstanceconfig)
 - [EthernetSegmentConfig](#ethernetsegmentconfig)
 - [InterfaceConfig](#interfaceconfig)
@@ -5587,6 +5588,46 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />It prevents the DHCP relay agent from overriding the Server-ID (Option 54) in<br />relayed requests, which otherwise causes DHCP servers to drop the request.<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
+| `relayInformationOption` _boolean_ | RelayInformationOption enables the global command<br />"ip dhcp relay information option", which inserts DHCP option 82<br />(relay agent information) into relayed requests.<br />Disabled by default. | false | Optional: \{\} <br /> |
+| `relayInformationOptionVpn` _boolean_ | RelayInformationOptionVpn enables the global command<br />"ip dhcp relay information option vpn", which includes the VRF name in<br />DHCP option 82. Requires RelayInformationOption.<br />Disabled by default. | false | Optional: \{\} <br /> |
+| `relayIPv4Enabled` _boolean_ | RelayIPv4Enabled enables the global IPv4 DHCP relay ("ip dhcp relay").<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
+| `relayIPv6Enabled` _boolean_ | RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").<br />IPv6 relay is active on the device by default; when this is false the<br />operator issues "no ipv6 dhcp relay". Disabled by default. | false | Optional: \{\} <br /> |
+
+
+#### DHCPRelayConfig
+
+
+
+DHCPRelayConfig is the Schema for the DHCPRelayConfig API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.networking.metal.ironcore.dev/v1alpha1` | | |
+| `kind` _string_ | `DHCPRelayConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[DHCPRelayConfigSpec](#dhcprelayconfigspec)_ | spec defines the desired state of the DHCP relay provider configuration |  | Required: \{\} <br /> |
+
+
+#### DHCPRelayConfigSpec
+
+
+
+DHCPRelayConfigSpec defines the Cisco NX-OS specific DHCP relay configuration
+for the interface referenced by the owning DHCPRelay.
+
+
+
+_Appears in:_
+- [DHCPRelayConfig](#dhcprelayconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `informationTrusted` _boolean_ | InformationTrusted enables "ip dhcp relay information trusted" on the relay interface,<br />instructing the relay to accept incoming DHCP packets that already contain relay-agent<br />information (Option 82).<br />Disabled by default. | false | Optional: \{\} <br /> |
+| `sourceInterfaceName` _string_ | SourceInterfaceName is the interface used as the DHCP relay source<br />("ip dhcp relay source-interface"), typically a loopback (e.g. "Loopback10").<br />The provider normalizes it to the device short name. |  | MaxLength: 100 <br />Optional: \{\} <br /> |
 
 
 #### EVPNInstanceConfig
@@ -6201,7 +6242,7 @@ _Appears in:_
 | `reservedVlan` _integer_ | ReservedVlan specifies the VLAN ID to be reserved for system use.<br />Valid values are from 1 to 4032. | 3968 | ExclusiveMaximum: false <br />Maximum: 4032 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `vlanLongName` _boolean_ | VlanLongName enables or disables 128-character VLAN names<br />Disabled by default. | false | Optional: \{\} <br /> |
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />Deprecated: use dhcp.relayServerIdOverrideDisable instead. This field is kept<br />only for migration and will be removed in a future release. While both are set,<br />the setting is enabled if either is true. | false | Optional: \{\} <br /> |
-| `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
+| `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayIPv4Enabled:false relayIPv6Enabled:false relayInformationOption:false relayInformationOptionVpn:false relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
 | `l2rib` _[L2RIB](#l2rib)_ | L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.<br />Configures duplicate host IP address detection<br />(CLI: "l2rib dup-host-ip-addr-detection").<br />This path only exists when the EVPN feature is enabled on the device;<br />setting it on a device without EVPN is rejected. |  | Optional: \{\} <br /> |
 | `syslog` _[Syslog](#syslog)_ | Syslog groups syslog-related system settings. |  | Optional: \{\} <br /> |
 
