@@ -171,17 +171,17 @@ spec:
                 type: integer
               syslog:
                 default:
-                  timestampFormat: seconds
+                  timestampFormat: Seconds
                 description: Syslog groups syslog-related system settings.
                 properties:
                   timestampFormat:
-                    default: seconds
+                    default: Seconds
                     description: TimestampFormat sets the granularity of timestamps
                       in syslog messages.
                     enum:
-                    - microseconds
-                    - milliseconds
-                    - seconds
+                    - Microseconds
+                    - Milliseconds
+                    - Seconds
                     type: string
                 type: object
               vlanLongName:
