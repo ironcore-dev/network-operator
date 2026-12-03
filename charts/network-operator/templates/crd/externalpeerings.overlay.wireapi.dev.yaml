@@ -320,7 +320,7 @@ spec:
                                                 matchCommunitySet:
                                                   description: MatchCommunitySet matches
                                                     routes against a CommunitySet
-                                                    resource.
+                                                    resource of type Standard.
                                                   properties:
                                                     communitySet:
                                                       description: CommunitySet defines
@@ -378,24 +378,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -477,24 +461,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -833,7 +801,7 @@ spec:
                                                 matchCommunitySet:
                                                   description: MatchCommunitySet matches
                                                     routes against a CommunitySet
-                                                    resource.
+                                                    resource of type Standard.
                                                   properties:
                                                     communitySet:
                                                       description: CommunitySet defines
@@ -891,24 +859,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -990,24 +942,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -1351,7 +1287,7 @@ spec:
                                                 matchCommunitySet:
                                                   description: MatchCommunitySet matches
                                                     routes against a CommunitySet
-                                                    resource.
+                                                    resource of type Standard.
                                                   properties:
                                                     communitySet:
                                                       description: CommunitySet defines
@@ -1409,24 +1345,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -1508,24 +1428,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -1864,7 +1768,7 @@ spec:
                                                 matchCommunitySet:
                                                   description: MatchCommunitySet matches
                                                     routes against a CommunitySet
-                                                    resource.
+                                                    resource of type Standard.
                                                   properties:
                                                     communitySet:
                                                       description: CommunitySet defines
@@ -1922,24 +1826,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -2021,24 +1909,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -2382,7 +2254,7 @@ spec:
                                                 matchCommunitySet:
                                                   description: MatchCommunitySet matches
                                                     routes against a CommunitySet
-                                                    resource.
+                                                    resource of type Standard.
                                                   properties:
                                                     communitySet:
                                                       description: CommunitySet defines
@@ -2440,24 +2312,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -2539,24 +2395,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -2895,7 +2735,7 @@ spec:
                                                 matchCommunitySet:
                                                   description: MatchCommunitySet matches
                                                     routes against a CommunitySet
-                                                    resource.
+                                                    resource of type Standard.
                                                   properties:
                                                     communitySet:
                                                       description: CommunitySet defines
@@ -2953,24 +2793,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
@@ -3052,24 +2876,8 @@ spec:
                                                                   x-kubernetes-list-map-keys:
                                                                   - sequence
                                                                   x-kubernetes-list-type: map
-                                                                type:
-                                                                  default: Standard
-                                                                  description: |-
-                                                                    Type is the type of the CommunitySet. It can be either "Standard" (a
-                                                                    standard BGP community-list) or "Extended" (an extended community-list).
-                                                                    Immutable.
-                                                                  enum:
-                                                                  - Standard
-                                                                  - Extended
-                                                                  type: string
-                                                                  x-kubernetes-validations:
-                                                                  - message: Type
-                                                                      is immutable
-                                                                    rule: self ==
-                                                                      oldSelf
                                                               required:
                                                               - members
-                                                              - type
                                                               type: object
                                                           required:
                                                           - spec
