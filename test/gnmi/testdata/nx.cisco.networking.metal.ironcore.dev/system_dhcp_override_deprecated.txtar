@@ -94,10 +94,6 @@ spec:
     "dhcp-items": {
       "inst-items": {}
     },
-    "syslog-items": {
-      "timestamp-items": {
-        "format": "seconds"
-      }
-    }
+    "syslog-items": {}
   }
 }

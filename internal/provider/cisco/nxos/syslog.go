@@ -16,7 +16,6 @@ var (
 	_ gnmiext.DataElement = (*SyslogRemoteItems)(nil)
 	_ gnmiext.DataElement = (*SyslogFacilityItems)(nil)
 	_ gnmiext.DataElement = (*SyslogTimestamp)(nil)
-	_ gnmiext.Defaultable = (*SyslogTimestamp)(nil)
 )
 
 type SyslogOrigin struct {
@@ -78,6 +77,14 @@ type SyslogFacility struct {
 	SeverityLevel SeverityLevel `json:"severityLevel"`
 }
 
+type TimestampFormat string
+
+const (
+	TimestampFormatMicroseconds TimestampFormat = "microseconds"
+	TimestampFormatMilliseconds TimestampFormat = "milliseconds"
+	TimestampFormatSeconds      TimestampFormat = "seconds"
+)
+
 func (s *SyslogFacility) Key() string { return s.FacilityName }
 
 func (*SyslogFacility) IsListItem() {}
@@ -87,15 +94,11 @@ func (s *SyslogFacility) XPath() string {
 }
 
 type SyslogTimestamp struct {
-	Format string `json:"format"`
+	Format TimestampFormat `json:"format"`
 }
 
 func (*SyslogTimestamp) XPath() string {
 	return "System/syslog-items/timestamp-items"
-}
-
-func (s *SyslogTimestamp) Default() {
-	s.Format = string(nxv1alpha1.SyslogTimestampFormatSeconds)
 }
 
 type Transport string
@@ -138,5 +141,18 @@ func SeverityLevelFrom(v corev1alpha1.Severity) SeverityLevel {
 		return Debug
 	default:
 		return Informational
+	}
+}
+
+func timestampFormatFrom(v nxv1alpha1.SyslogTimestampFormat) TimestampFormat {
+	switch v {
+	case nxv1alpha1.SyslogTimestampFormatMicroseconds:
+		return TimestampFormatMicroseconds
+	case nxv1alpha1.SyslogTimestampFormatMilliseconds:
+		return TimestampFormatMilliseconds
+	case nxv1alpha1.SyslogTimestampFormatSeconds:
+		return TimestampFormatSeconds
+	default:
+		return TimestampFormatSeconds
 	}
 }

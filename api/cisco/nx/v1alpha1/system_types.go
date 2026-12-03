@@ -11,13 +11,13 @@ import (
 )
 
 // SyslogTimestampFormat controls the timestamp granularity in syslog messages.
-// +kubebuilder:validation:Enum=microseconds;milliseconds;seconds
+// +kubebuilder:validation:Enum=Microseconds;Milliseconds;Seconds
 type SyslogTimestampFormat string
 
 const (
-	SyslogTimestampFormatMicroseconds SyslogTimestampFormat = "microseconds"
-	SyslogTimestampFormatMilliseconds SyslogTimestampFormat = "milliseconds"
-	SyslogTimestampFormatSeconds      SyslogTimestampFormat = "seconds"
+	SyslogTimestampFormatMicroseconds SyslogTimestampFormat = "Microseconds"
+	SyslogTimestampFormatMilliseconds SyslogTimestampFormat = "Milliseconds"
+	SyslogTimestampFormatSeconds      SyslogTimestampFormat = "Seconds"
 )
 
 // SystemSpec defines the desired state of System
@@ -75,10 +75,10 @@ type SystemSpec struct {
 	// +optional
 	L2RIB *L2RIB `json:"l2rib,omitempty"`
 
-	// SyslogTimestampFormat sets the granularity of timestamps in syslog messages.
+	// Syslog groups syslog-related system settings.
 	// +optional
-	// +kubebuilder:default=seconds
-	SyslogTimestampFormat SyslogTimestampFormat `json:"syslogTimestampFormat"`
+	// +kubebuilder:default={timestampFormat:Seconds}
+	Syslog Syslog `json:"syslog,omitzero"`
 }
 
 // DHCP groups DHCP-related system settings. These require the dhcp feature,
@@ -128,6 +128,14 @@ type L2RIB struct {
 	// +kubebuilder:validation:Maximum=3000
 	// +kubebuilder:default=5
 	RecoveryCount int32 `json:"recoveryCount"`
+}
+
+// Syslog groups syslog-related system settings.
+type Syslog struct {
+	// TimestampFormat sets the granularity of timestamps in syslog messages.
+	// +optional
+	// +kubebuilder:default=Seconds
+	TimestampFormat SyslogTimestampFormat `json:"timestampFormat"`
 }
 
 // SystemStatus defines the observed state of System.

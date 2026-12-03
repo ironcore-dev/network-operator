@@ -3595,7 +3595,7 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 
 	sys := new(SystemJumboMTU)
 	*sys = SystemJumboMTU(s.Spec.JumboMTU)
-	ts := &SyslogTimestamp{Format: string(s.Spec.SyslogTimestampFormat)}
+	ts := &SyslogTimestamp{Format: timestampFormatFrom(s.Spec.Syslog.TimestampFormat)}
 	sb.Patch(long, res, sys, ts)
 
 	// The evpn-items path only exists while the EVPN feature is enabled. Writing it on a

@@ -10,7 +10,8 @@ spec:
   jumboMtu: 9214
   reservedVlan: 3968
   vlanLongName: false
-  syslogTimestampFormat: milliseconds
+  syslog:
+    timestampFormat: Milliseconds
 
 -- state/preload --
 {
@@ -71,10 +72,6 @@ spec:
         "systemJumboMtu": 9216
       }
     },
-    "syslog-items": {
-      "timestamp-items": {
-        "format": "seconds"
-      }
-    }
+    "syslog-items": {}
   }
 }
