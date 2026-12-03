@@ -52,6 +52,11 @@ const DeviceRefIndexKey = ".spec.deviceRef.name"
 // registered by controllers that need to list resources by their controlling owner.
 const ControllerOwnerUIDKey = ".metadata.controller.uid"
 
+// OwnerUIDKey is the field index key for every owner reference UID (not only the
+// controller owner), registered by controllers that need to list resources by any
+// of their owners — e.g. shared CRs co-owned via non-controller owner references.
+const OwnerUIDKey = ".metadata.ownerReferences.uid"
+
 // DeviceSerialLabel is a label applied to any Network API object to indicate the serial number
 // of the device it is associated with. This label is used by the http provisioning server
 // to find the device when a provisioning request is received.
