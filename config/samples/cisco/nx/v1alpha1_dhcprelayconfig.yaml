@@ -1,0 +1,10 @@
+apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+kind: DHCPRelayConfig
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: leaf1-dhcprelayconfig
+spec:
+  informationTrusted: true
+  sourceInterfaceName: Loopback10
