@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "nve-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - networkvirtualizationedges
   verbs:
   - '*'
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - networkvirtualizationedges/status
   verbs:

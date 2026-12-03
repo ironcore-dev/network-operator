@@ -1,4 +1,4 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   name: leaf3-spine1
@@ -17,7 +17,7 @@ spec:
       enabled: true
       sendCommunity: Both
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   name: leaf3-spine2

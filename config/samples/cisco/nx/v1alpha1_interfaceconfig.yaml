@@ -1,4 +1,4 @@
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: InterfaceConfig
 metadata:
   labels:
@@ -9,7 +9,7 @@ spec:
   spanningTree:
     portType: Network
 ---
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: InterfaceConfig
 metadata:
   labels:
@@ -21,7 +21,7 @@ spec:
     vpcConvergence: true
     suspendIndividual: false
 ---
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: InterfaceConfig
 metadata:
   labels:
@@ -32,7 +32,7 @@ spec:
   evpnMultihoming:
     coreTracking: true
 ---
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: InterfaceConfig
 metadata:
   labels:

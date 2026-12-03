@@ -1,4 +1,4 @@
-apiVersion: evpn.networking.metal.ironcore.dev/v1alpha1
+apiVersion: evpn.wireapi.dev/v1alpha1
 kind: Fabric
 metadata:
   labels:
@@ -20,7 +20,7 @@ spec:
     protocol: OSPF # or ISIS
     interfaceSelector:
       matchLabels:
-        networking.metal.ironcore.dev/role: fabric
+        wireapi.dev/role: fabric
     addressing:
       ipPrefixPoolRef:
         name: underlay-p2p-pool
@@ -34,10 +34,10 @@ spec:
         - name: spine-rrs
           deviceSelector:
             matchLabels:
-              networking.metal.ironcore.dev/role: evpn-spine
+              wireapi.dev/role: evpn-spine
           clientDeviceSelector:
             matchLabels:
-              networking.metal.ironcore.dev/role: evpn-leaf
+              wireapi.dev/role: evpn-leaf
   # PIM sparse mode for BUM traffic with anycast rendezvous points on spines.
   bum:
     type: Multicast
@@ -47,28 +47,28 @@ spec:
         multicastGroups: [ 224.0.0.0/4 ]
         deviceSelector:
           matchLabels:
-            networking.metal.ironcore.dev/role: evpn-spine
+            wireapi.dev/role: evpn-spine
         clientDeviceSelector:
           matchLabels:
-            networking.metal.ironcore.dev/role: evpn-leaf
+            wireapi.dev/role: evpn-leaf
   # Leaf devices act as VTEPs with a shared anycast gateway MAC and anycast VTEP address.
   # When anycastVTEP is true, each VTEP device must carry the
-  # evpn.networking.metal.ironcore.dev/vtep-group label. Devices with the same label value
+  # evpn.wireapi.dev/vtep-group label. Devices with the same label value
   # share one lo2 anycast IP. Typical convention: label value = MLAG/vPC pair name.
   vtep:
     deviceSelector:
       matchLabels:
-        networking.metal.ironcore.dev/role: evpn-leaf
+        wireapi.dev/role: evpn-leaf
     anycastVTEP: true
     anycastGateway:
       virtualMAC: f0:0c:c1:5c:00:00
   # vniPool references an IndexPool from which VNIs are allocated for Networks
   vniPool:
-    apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+    apiVersion: pool.wireapi.dev/v1alpha1
     kind: IndexPool
     name: indexpool-sample
 ---
-apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+apiVersion: pool.wireapi.dev/v1alpha1
 kind: IPAddressPool
 metadata:
   labels:
@@ -79,7 +79,7 @@ spec:
   prefixes:
     - 10.0.0.0/16
 ---
-apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+apiVersion: pool.wireapi.dev/v1alpha1
 kind: IPPrefixPool
 metadata:
   labels:

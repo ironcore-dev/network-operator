@@ -1,4 +1,4 @@
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: BGPConfig
 metadata:
   labels:
@@ -10,7 +10,7 @@ spec:
     l2vpnEvpn:
       advertisePIP: true
 ---
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: BGPConfig
 metadata:
   labels:
@@ -22,7 +22,7 @@ spec:
     ipv4Unicast:
       exportGatewayIP: true
 ---
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: BGPConfig
 metadata:
   labels:

@@ -11,7 +11,7 @@ import (
 
 var (
 	// GroupVersion is group version used to register these objects.
-	GroupVersion = schema.GroupVersion{Group: "networking.metal.ironcore.dev", Version: "v1alpha1"}
+	GroupVersion = schema.GroupVersion{Group: "wireapi.dev", Version: "v1alpha1"}
 
 	// SchemeBuilder is used to add go types to the GroupVersionKind scheme.
 	SchemeBuilder = runtime.NewSchemeBuilder(func(s *runtime.Scheme) error {
@@ -27,22 +27,22 @@ var (
 //
 // Controllers which allow for selective reconciliation may check this label and proceed
 // with reconciliation of the object only if this label and a configured value is present.
-const WatchLabel = "networking.metal.ironcore.dev/watch-filter"
+const WatchLabel = "wireapi.dev/watch-filter"
 
 // PausedAnnotation is an annotation that can be applied to any Network API object
 // to prevent a controller from processing it. Controllers working with Network API objects
 // must check the existence of this annotation on the reconciled object.
-const PausedAnnotation = "networking.metal.ironcore.dev/paused"
+const PausedAnnotation = "wireapi.dev/paused"
 
 // FinalizerName is the identifier used by the controllers to perform cleanup before a resource is deleted.
 // It is added when the resource is created and ensures that the controller can handle teardown logic
 // (e.g., deleting external dependencies) before Kubernetes finalizes the deletion.
-const FinalizerName = "networking.metal.ironcore.dev/finalizer"
+const FinalizerName = "wireapi.dev/finalizer"
 
 // DeviceLabel is a label applied to any Network API object to indicate the device
 // it is associated with. This label is used by controllers to filter and manage resources
 // based on the device they are intended for.
-const DeviceLabel = "networking.metal.ironcore.dev/device-name"
+const DeviceLabel = "wireapi.dev/device-name"
 
 // DeviceRefIndexKey is the field index key for Spec.DeviceRef.Name, registered by
 // each resource controller so it can list its resources by device name.
@@ -51,45 +51,45 @@ const DeviceRefIndexKey = ".spec.deviceRef.name"
 // DeviceSerialLabel is a label applied to any Network API object to indicate the serial number
 // of the device it is associated with. This label is used by the http provisioning server
 // to find the device when a provisioning request is received.
-const DeviceSerialLabel = "networking.metal.ironcore.dev/device-serial"
+const DeviceSerialLabel = "wireapi.dev/device-serial"
 
 // DeviceKind represents the Kind of Device.
 const DeviceKind = "Device"
 
 // AggregateLabel is a label applied to member interfaces to indicate
 // the name of the aggregate interface they belong to.
-const AggregateLabel = "networking.metal.ironcore.dev/aggregate-name"
+const AggregateLabel = "wireapi.dev/aggregate-name"
 
 // MacSecLabel is a label applied to the interface to indicate
 // the name of the MacSec policy associated with the interface.
-const MacSecLabel = "networking.metal.ironcore.dev/macsec-name"
+const MacSecLabel = "wireapi.dev/macsec-name"
 
 // RoutedVLANLabel is a label applied to VLANs to indicate
 // the name of the RoutedVLAN interface that provides Layer 3 routing for the VLAN.
-const RoutedVLANLabel = "networking.metal.ironcore.dev/routed-vlan-name"
+const RoutedVLANLabel = "wireapi.dev/routed-vlan-name"
 
 // L2VNILabel is a label applied to VLANs to indicate
 // the name of the EVPNInstance that maps the VLAN to a L2VNI in the VXLAN fabric.
-const L2VNILabel = "networking.metal.ironcore.dev/evi-name"
+const L2VNILabel = "wireapi.dev/evi-name"
 
 // VRFLabel is a label applied to interfaces to indicate
 // the name of the VRF they belong to.
-const VRFLabel = "networking.metal.ironcore.dev/vrf-name"
+const VRFLabel = "wireapi.dev/vrf-name"
 
 // DeviceMaintenanceAnnotation is an annotation that can be applied to Device objects
 // to trigger certain disruptive operations, such as reboots or firmware upgrades.
-const DeviceMaintenanceAnnotation = "networking.metal.ironcore.dev/maintenance"
+const DeviceMaintenanceAnnotation = "wireapi.dev/maintenance"
 
 // DeviceMaintenanceFirmwareTargetAnnotation specifies the target firmware image for a firmware upgrade.
 // It also includes the MD5 checksum of the firmware image if available.
 // The value format is {"url": "<url>", "md5": "<md5>"}
-const DeviceMaintenanceFirmwareTargetAnnotation = "networking.metal.ironcore.dev/maintenance-target-firmware"
+const DeviceMaintenanceFirmwareTargetAnnotation = "wireapi.dev/maintenance-target-firmware"
 
 // PhysicalInterfaceNeighborLabel identifies the peer Interface resource on the other end of a physical link.
 // The value must be the name of another Interface resource in the same namespace.
 // This label is only valid for interfaces of type Physical.
 // For peers that are not managed as Interface resources, use PhysicalInterfaceNeighborRawAnnotation instead.
-const PhysicalInterfaceNeighborLabel = "networking.metal.ironcore.dev/interface-neighbor"
+const PhysicalInterfaceNeighborLabel = "wireapi.dev/interface-neighbor"
 
 // PhysicalInterfaceNeighborRawAnnotation stores raw neighbor identification for interfaces
 // connected to unmanaged devices (devices without an Interface resource).
@@ -100,7 +100,7 @@ const PhysicalInterfaceNeighborLabel = "networking.metal.ironcore.dev/interface-
 //
 // Example: "00:1a:2b:3c:4d:5e::Ethernet1/1" or "spine-switch-01::Ethernet48"
 // This annotation is only valid for interfaces of type Physical.
-const PhysicalInterfaceNeighborRawAnnotation = "networking.metal.ironcore.dev/interface-neighbor-raw"
+const PhysicalInterfaceNeighborRawAnnotation = "wireapi.dev/interface-neighbor-raw"
 
 // Device maintenance actions that can be requested via the DeviceMaintenanceAnnotation.
 const (
@@ -137,7 +137,7 @@ const (
 
 	// PausedCondition indicates whether reconciliation is paused for an object.
 	// This condition is set to True when the parent Device has spec.paused=true
-	// or the object has the networking.metal.ironcore.dev/paused annotation.
+	// or the object has the wireapi.dev/paused annotation.
 	PausedCondition = "Paused"
 
 	// ConfiguredCondition indicates whether the resource has been successfully configured.

@@ -98,7 +98,7 @@ cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
 	@$(KIND) delete cluster --name $(KIND_CLUSTER)
 
 # Provider used in test-gnmi
-PROVIDER ?= openconfig.networking.metal.ironcore.dev
+PROVIDER ?= openconfig.wireapi.dev
 
 # Provider test file used in test-gnmi
 # Filename of any test data files in the provider's testdata directory.
@@ -164,11 +164,13 @@ docs: crd-ref-docs ## Generate API reference documentation.
 	$(CRD_REF_DOCS) --source-path=./api --config=./hack/api-reference/config.yaml --renderer=markdown --output-path=./docs/api-reference/index.md
 	@sed -i.bak \
 		-e '/^SPDX-/d' \
-	  -e 's/#networkingmetalironcoredevv1alpha1/#networking-metal-ironcore-dev-v1alpha1/g' \
-	  -e 's/#poolnetworkingmetalironcoredevv1alpha1/#pool-networking-metal-ironcore-dev-v1alpha1/g' \
-	  -e 's/#nxcisconetworkingmetalironcoredevv1alpha1/#nx-cisco-networking-metal-ironcore-dev-v1alpha1/g' \
-	  -e 's/#xecisconetworkingmetalironcoredevv1alpha1/#xe-cisco-networking-metal-ironcore-dev-v1alpha1/g' \
-	  -e 's/#xrcisconetworkingmetalironcoredevv1alpha1/#xr-cisco-networking-metal-ironcore-dev-v1alpha1/g' \
+	  -e 's/#wireapidevv1alpha1/#wireapi-dev-v1alpha1/g' \
+	  -e 's/#poolwireapidevv1alpha1/#pool-wireapi-dev-v1alpha1/g' \
+	  -e 's/#evpnwireapidevv1alpha1/#evpn-wireapi-dev-v1alpha1/g' \
+	  -e 's/#overlaywireapidevv1alpha1/#overlay-wireapi-dev-v1alpha1/g' \
+	  -e 's/#nxciscowireapidevv1alpha1/#nx-cisco-wireapi-dev-v1alpha1/g' \
+	  -e 's/#xeciscowireapidevv1alpha1/#xe-cisco-wireapi-dev-v1alpha1/g' \
+	  -e 's/#xrciscowireapidevv1alpha1/#xr-cisco-wireapi-dev-v1alpha1/g' \
 	  docs/api-reference/index.md
 	@find . -type f -name "*.bak" -delete
 

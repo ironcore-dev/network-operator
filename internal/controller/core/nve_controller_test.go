@@ -846,7 +846,7 @@ var _ = Describe("NVE Controller", func() {
 					ProviderConfigRef: &v1alpha1.TypedLocalObjectReference{
 						Name:       name + "-lo2",
 						Kind:       "Interface",
-						APIVersion: "networking.metal.ironcore.dev/v1alpha1",
+						APIVersion: "wireapi.dev/v1alpha1",
 					},
 				},
 			})).To(Succeed())

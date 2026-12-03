@@ -17,7 +17,7 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "overlay-routingdomain-editor-role" "context" $) }}
 rules:
 - apiGroups:
-  - overlay.networking.metal.ironcore.dev
+  - overlay.wireapi.dev
   resources:
   - routingdomains
   verbs:
@@ -29,7 +29,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - overlay.networking.metal.ironcore.dev
+  - overlay.wireapi.dev
   resources:
   - routingdomains/status
   verbs:

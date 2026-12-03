@@ -56,5 +56,5 @@ func (p *Provider) Disconnect(_ context.Context, _ *deviceutil.Connection) error
 }
 
 func init() {
-	provider.Register("srlinux.nokia.networking.metal.ironcore.dev", NewProvider)
+	provider.Register("srlinux.nokia.wireapi.dev", NewProvider)
 }
