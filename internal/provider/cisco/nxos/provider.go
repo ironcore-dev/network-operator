@@ -3595,8 +3595,11 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 
 	sys := new(SystemJumboMTU)
 	*sys = SystemJumboMTU(s.Spec.JumboMTU)
-	ts := &SyslogTimestamp{Format: timestampFormatFrom(s.Spec.Syslog.TimestampFormat)}
-	sb.Patch(long, res, sys, ts)
+	sb.Patch(long, res, sys)
+	if s.Spec.Syslog != nil {
+		ts := &SyslogTimestamp{Format: timestampFormatFrom(s.Spec.Syslog.TimestampFormat)}
+		sb.Patch(ts)
+	}
 
 	// The evpn-items path only exists while the EVPN feature is enabled. Writing it on a
 	// device without EVPN is rejected, so require the feature when the user configures l2rib.

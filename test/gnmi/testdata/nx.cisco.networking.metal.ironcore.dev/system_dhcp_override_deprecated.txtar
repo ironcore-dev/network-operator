@@ -56,11 +56,6 @@ spec:
       "inst-items": {
         "relayInformationOptionServerIdOverrideDisableEnabled": 1
       }
-    },
-    "syslog-items": {
-      "timestamp-items": {
-        "format": "seconds"
-      }
     }
   }
 }
@@ -93,7 +88,6 @@ spec:
     },
     "dhcp-items": {
       "inst-items": {}
-    },
-    "syslog-items": {}
+    }
   }
 }

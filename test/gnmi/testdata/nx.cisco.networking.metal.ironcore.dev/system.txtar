@@ -41,11 +41,6 @@ spec:
       "inst-items": {
         "systemJumboMtu": 9214
       }
-    },
-    "syslog-items": {
-      "timestamp-items": {
-        "format": "seconds"
-      }
     }
   }
 }
@@ -71,7 +66,6 @@ spec:
       "inst-items": {
         "systemJumboMtu": 9216
       }
-    },
-    "syslog-items": {}
+    }
   }
 }

@@ -77,8 +77,7 @@ type SystemSpec struct {
 
 	// Syslog groups syslog-related system settings.
 	// +optional
-	// +kubebuilder:default={timestampFormat:Seconds}
-	Syslog Syslog `json:"syslog,omitzero"`
+	Syslog *Syslog `json:"syslog,omitempty"`
 }
 
 // DHCP groups DHCP-related system settings. These require the dhcp feature,
@@ -133,7 +132,7 @@ type L2RIB struct {
 // Syslog groups syslog-related system settings.
 type Syslog struct {
 	// TimestampFormat sets the granularity of timestamps in syslog messages.
-	// +optional
+	// +required
 	// +kubebuilder:default=Seconds
 	TimestampFormat SyslogTimestampFormat `json:"timestampFormat"`
 }

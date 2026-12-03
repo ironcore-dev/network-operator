@@ -170,8 +170,6 @@ spec:
                 minimum: 1
                 type: integer
               syslog:
-                default:
-                  timestampFormat: Seconds
                 description: Syslog groups syslog-related system settings.
                 properties:
                   timestampFormat:
@@ -183,6 +181,8 @@ spec:
                     - Milliseconds
                     - Seconds
                     type: string
+                required:
+                - timestampFormat
                 type: object
               vlanLongName:
                 default: false

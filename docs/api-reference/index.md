@@ -6146,7 +6146,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `timestampFormat` _[SyslogTimestampFormat](#syslogtimestampformat)_ | TimestampFormat sets the granularity of timestamps in syslog messages. | Seconds | Enum: [Microseconds Milliseconds Seconds] <br />Optional: \{\} <br /> |
+| `timestampFormat` _[SyslogTimestampFormat](#syslogtimestampformat)_ | TimestampFormat sets the granularity of timestamps in syslog messages. | Seconds | Enum: [Microseconds Milliseconds Seconds] <br />Required: \{\} <br /> |
 
 
 #### SyslogTimestampFormat
@@ -6207,7 +6207,7 @@ _Appears in:_
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />Deprecated: use dhcp.relayServerIdOverrideDisable instead. This field is kept<br />only for migration and will be removed in a future release. While both are set,<br />the setting is enabled if either is true. | false | Optional: \{\} <br /> |
 | `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
 | `l2rib` _[L2RIB](#l2rib)_ | L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.<br />Configures duplicate host IP address detection<br />(CLI: "l2rib dup-host-ip-addr-detection").<br />This path only exists when the EVPN feature is enabled on the device;<br />setting it on a device without EVPN is rejected. |  | Optional: \{\} <br /> |
-| `syslog` _[Syslog](#syslog)_ | Syslog groups syslog-related system settings. | \{ timestampFormat:Seconds \} | Optional: \{\} <br /> |
+| `syslog` _[Syslog](#syslog)_ | Syslog groups syslog-related system settings. |  | Optional: \{\} <br /> |
 
 
 #### SystemStatus
