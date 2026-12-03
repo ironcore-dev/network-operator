@@ -23,13 +23,15 @@ var _ provider.BGPProvider = (*Provider)(nil)
 // defaultNetworkInstance is the SR Linux network-instance name for the default VRF.
 const defaultNetworkInstance = "default"
 
-// afi-safi-name / address-family identity values, module-qualified exactly as SR Linux
-// returns them in GetConfig responses. The device accepts the bare form on write but
-// echoes the qualified form on read, so the qualified constant must be used in List
-// keys to keep the Get-and-Check diff stable.
+// AfiSafiName is the module-qualified YANG identity for an SR Linux address family.
+// The device accepts the bare form on write but echoes the qualified form on read,
+// so the qualified constants must be used as List keys to keep the Get-and-Check
+// diff stable.
+type afiSafiName string
+
 const (
-	afiSafiIPv4Unicast = "srl_nokia-common:ipv4-unicast"
-	afiSafiIPv6Unicast = "srl_nokia-common:ipv6-unicast"
+	afiSafiIPv4Unicast afiSafiName = "srl_nokia-common:ipv4-unicast"
+	afiSafiIPv6Unicast afiSafiName = "srl_nokia-common:ipv6-unicast"
 )
 
 func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest) error {
@@ -62,9 +64,17 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 		}
 	}
 
-	// Build rib-management from static redistribution policies. SR Linux exposes
-	// per-AF redistribution via rib-management/table[address-family]/route-table-import
-	// (a single routing-policy name per address family).
+	// SR Linux supports only static-route redistribution via
+	// rib-management/table[address-family]/route-table-import. Direct redistribution
+	// requires a separate route-table-import slot which does not exist; aggregate
+	// addresses require RoutingPolicy support. Both are rejected by
+	// validateBGPUnsupported above, so the maps are always empty here.
+	if len(req.RedistributeDirectRoutePolicies) > 0 || len(req.AggregateAttributeMaps) > 0 {
+		return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
+			Field:       "spec.addressFamilies",
+			Description: "srlinux provider does not support direct-route redistribution or aggregate addresses",
+		})
+	}
 	if len(req.RedistributeStaticRoutePolicies) > 0 {
 		desired.RibManagement = &bgpRibManagement{}
 		for afType, policy := range req.RedistributeStaticRoutePolicies {
@@ -175,7 +185,7 @@ func validateBGPUnsupported(req *provider.EnsureBGPRequest) error {
 
 // newAfiSafi builds a global afi-safi list entry. The admin-state leaf defaults to
 // "disable" on the device, so it is always written explicitly to keep the diff stable.
-func newAfiSafi(name string, u *v1alpha1.BGPUnicastAddressFamily) *afiSafi {
+func newAfiSafi(name afiSafiName, u *v1alpha1.BGPUnicastAddressFamily) *afiSafi {
 	a := &afiSafi{AfiSafiName: name, AdminState: AdminStDisable}
 	if u.Enabled {
 		a.AdminState = AdminStEnable
@@ -253,12 +263,12 @@ var (
 // stable. The afi-safi list is written together with the global leaves because SR
 // Linux rejects a bgp instance that has no address family enabled.
 type bgpContainer struct {
-	NetworkInstance  string                         `json:"-"`
-	AdminState       AdminSt                        `json:"admin-state"`
-	AutonomousSystem uint32                         `json:"autonomous-system"`
-	RouterID         string                         `json:"router-id"`
-	AfiSafi          gnmiext.List[string, *afiSafi] `json:"afi-safi,omitempty"`
-	RibManagement    *bgpRibManagement              `json:"rib-management,omitempty"`
+	NetworkInstance  string                              `json:"-"`
+	AdminState       AdminSt                             `json:"admin-state"`
+	AutonomousSystem uint32                              `json:"autonomous-system"`
+	RouterID         string                              `json:"router-id"`
+	AfiSafi          gnmiext.List[afiSafiName, *afiSafi] `json:"afi-safi,omitempty"`
+	RibManagement    *bgpRibManagement                   `json:"rib-management,omitempty"`
 }
 
 func (b *bgpContainer) XPath() string {
@@ -270,13 +280,13 @@ func (b *bgpContainer) XPath() string {
 // a normal json tag (no key-injection needed) and populates the List key directly.
 // NetworkInstance is only used to build the XPath for standalone deletion.
 type afiSafi struct {
-	NetworkInstance string     `json:"-"`
-	AfiSafiName     string     `json:"afi-safi-name"`
-	AdminState      AdminSt    `json:"admin-state"`
-	Multipath       *multipath `json:"multipath,omitempty"`
+	NetworkInstance string      `json:"-"`
+	AfiSafiName     afiSafiName `json:"afi-safi-name"`
+	AdminState      AdminSt     `json:"admin-state"`
+	Multipath       *multipath  `json:"multipath,omitempty"`
 }
 
-func (a *afiSafi) Key() string { return a.AfiSafiName }
+func (a *afiSafi) Key() afiSafiName { return a.AfiSafiName }
 
 func (a *afiSafi) XPath() string {
 	return fmt.Sprintf("network-instance[name=%s]/protocols/bgp/afi-safi[afi-safi-name=%s]", a.NetworkInstance, a.AfiSafiName)
@@ -285,8 +295,8 @@ func (a *afiSafi) XPath() string {
 // afiSafiMultipath addresses the multipath container of an afi-safi entry, used to
 // delete a multipath block the user has removed (a merge cannot remove it).
 type afiSafiMultipath struct {
-	NetworkInstance string `json:"-"`
-	AfiSafiName     string `json:"-"`
+	NetworkInstance string      `json:"-"`
+	AfiSafiName     afiSafiName `json:"-"`
 }
 
 func (m *afiSafiMultipath) XPath() string {
@@ -310,7 +320,7 @@ type multipathPaths struct {
 // bgpRibManagement maps the rib-management container within bgpContainer.
 // It holds per-AF redistribution policy references.
 type bgpRibManagement struct {
-	Table gnmiext.List[string, *bgpRibTable] `json:"table,omitempty"`
+	Table gnmiext.List[afiSafiName, *bgpRibTable] `json:"table,omitempty"`
 }
 
 // bgpRibTable is a single rib-management/table list entry, keyed by address-family.
@@ -318,12 +328,12 @@ type bgpRibManagement struct {
 // the IP routing table are redistributed into BGP for this address family.
 // Also used as a standalone delete target for stale entries.
 type bgpRibTable struct {
-	NetworkInstance  string `json:"-"`
-	AddressFamily    string `json:"address-family"`
-	RouteTableImport string `json:"route-table-import,omitempty"`
+	NetworkInstance  string      `json:"-"`
+	AddressFamily    afiSafiName `json:"address-family"`
+	RouteTableImport string      `json:"route-table-import,omitempty"`
 }
 
-func (t *bgpRibTable) Key() string { return t.AddressFamily }
+func (t *bgpRibTable) Key() afiSafiName { return t.AddressFamily }
 
 func (t *bgpRibTable) XPath() string {
 	return fmt.Sprintf("network-instance[name=%s]/protocols/bgp/rib-management/table[address-family=%s]", t.NetworkInstance, t.AddressFamily)
@@ -331,7 +341,7 @@ func (t *bgpRibTable) XPath() string {
 
 // toAFName converts a BGPAddressFamilyType to the module-qualified SR Linux
 // address-family identity used as the rib-management/table list key.
-func toAFName(af v1alpha1.BGPAddressFamilyType) (string, error) {
+func toAFName(af v1alpha1.BGPAddressFamilyType) (afiSafiName, error) {
 	switch af {
 	case v1alpha1.BGPAddressFamilyIpv4Unicast:
 		return afiSafiIPv4Unicast, nil
