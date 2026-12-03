@@ -64,7 +64,7 @@ type SystemSpec struct {
 
 	// DHCP groups DHCP-related system settings.
 	// +optional
-	// +kubebuilder:default={relayServerIdOverrideDisable:false}
+	// +kubebuilder:default={relayServerIdOverrideDisable:false,relayInformationOption:false,relayInformationOptionVpn:false,relayIPv4Enabled:false,relayIPv6Enabled:false}
 	DHCP DHCP `json:"dhcp,omitzero"`
 
 	// L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.
@@ -91,6 +91,35 @@ type DHCP struct {
 	// +optional
 	// +kubebuilder:default=false
 	RelayServerIDOverrideDisable bool `json:"relayServerIdOverrideDisable"`
+
+	// RelayInformationOption enables the global command
+	// "ip dhcp relay information option", which inserts DHCP option 82
+	// (relay agent information) into relayed requests.
+	// Disabled by default.
+	// +optional
+	// +kubebuilder:default=false
+	RelayInformationOption bool `json:"relayInformationOption"`
+
+	// RelayInformationOptionVpn enables the global command
+	// "ip dhcp relay information option vpn", which includes the VRF name in
+	// DHCP option 82. Requires RelayInformationOption.
+	// Disabled by default.
+	// +optional
+	// +kubebuilder:default=false
+	RelayInformationOptionVpn bool `json:"relayInformationOptionVpn"`
+
+	// RelayIPv4Enabled enables the global IPv4 DHCP relay ("ip dhcp relay").
+	// Disabled by default. Enabling it activates the dhcp feature automatically.
+	// +optional
+	// +kubebuilder:default=false
+	RelayIPv4Enabled bool `json:"relayIPv4Enabled"`
+
+	// RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").
+	// IPv6 relay is active on the device by default; when this is false the
+	// operator issues "no ipv6 dhcp relay". Disabled by default.
+	// +optional
+	// +kubebuilder:default=false
+	RelayIPv6Enabled bool `json:"relayIPv6Enabled"`
 }
 
 // L2RIB groups L2RIB duplicate host IP address detection settings,

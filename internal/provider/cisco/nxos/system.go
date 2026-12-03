@@ -28,6 +28,10 @@ var (
 	_ gnmiext.DataElement = (*SerialNumber)(nil)
 	_ gnmiext.DataElement = (*FirmwareVersion)(nil)
 	_ gnmiext.DataElement = (*DHCPRelayServerIDOverrideDisable)(nil)
+	_ gnmiext.DataElement = (*DHCPRelayInformationOption)(nil)
+	_ gnmiext.DataElement = (*DHCPRelayInformationOptionVpn)(nil)
+	_ gnmiext.DataElement = (*DHCPv4Relay)(nil)
+	_ gnmiext.DataElement = (*DHCPv6Relay)(nil)
 )
 
 // SystemJumboMTU represents the jumbo MTU size configured on the system.
@@ -56,6 +60,34 @@ type DHCPRelayServerIDOverrideDisable uint32
 
 func (*DHCPRelayServerIDOverrideDisable) XPath() string {
 	return "System/dhcp-items/inst-items/relayInformationOptionServerIdOverrideDisableEnabled"
+}
+
+// DHCPRelayInformationOption toggles the global "ip dhcp relay information option" command.
+type DHCPRelayInformationOption bool
+
+func (*DHCPRelayInformationOption) XPath() string {
+	return "System/dhcp-items/inst-items/RelayInformationOptionEnabled"
+}
+
+// DHCPRelayInformationOptionVpn toggles the global "ip dhcp relay information option vpn" command.
+type DHCPRelayInformationOptionVpn bool
+
+func (*DHCPRelayInformationOptionVpn) XPath() string {
+	return "System/dhcp-items/inst-items/RelayInformationOptionVpnEnabled"
+}
+
+// DHCPv4Relay toggles the global IPv4 DHCP relay ("ip dhcp relay").
+type DHCPv4Relay bool
+
+func (*DHCPv4Relay) XPath() string {
+	return "System/dhcp-items/inst-items/v4RelayEnabled"
+}
+
+// DHCPv6Relay toggles the global IPv6 DHCP relay ("ipv6 dhcp relay"), which is on by default.
+type DHCPv6Relay bool
+
+func (*DHCPv6Relay) XPath() string {
+	return "System/dhcp-items/inst-items/v6RelayEnabled"
 }
 
 // Hostname is the configured hostname of the device.

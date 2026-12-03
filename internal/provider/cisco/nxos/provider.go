@@ -3621,8 +3621,28 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 		sb.Patch(hmm)
 	}
 
-	// The override leaf lives under the dhcp feature tree, which only exists while the
-	// feature is enabled. Read the current feature state to decide how to realize it.
+	// The evpn-items path only exists while the EVPN feature is enabled. Writing it on a
+	// device without EVPN is rejected, so require the feature when the user configures l2rib.
+	if s.Spec.L2RIB != nil {
+		evpn := &Feature{Name: FeatureEVPN}
+		if err := p.client.GetConfig(ctx, evpn); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+			return err
+		}
+		if evpn.AdminSt != AdminStEnabled {
+			return apistatus.NewFailedPreconditionError("evpn feature must be enabled to configure l2rib dup-host-ip-addr-detection")
+		}
+
+		hmm := new(HMMFwdEvpn)
+		hmm.AdminSt = AdminStEnabled
+		hmm.DdHmmoves = cmp.Or(uint16(s.Spec.L2RIB.Moves), hmmFwdEvpnDefaultMoves)                             //nolint:gosec // validated: max 1000 fits uint16
+		hmm.DdHnsecs = cmp.Or(uint16(s.Spec.L2RIB.DurationSeconds), hmmFwdEvpnDefaultDuration)                 //nolint:gosec // validated: max 36000 fits uint16
+		hmm.Dhrtimeout = cmp.Or(uint16(s.Spec.L2RIB.RecoveryTimeoutSeconds), hmmFwdEvpnDefaultRecoveryTimeout) //nolint:gosec // validated: max 36000 fits uint16
+		hmm.Dhrcount = cmp.Or(uint16(s.Spec.L2RIB.RecoveryCount), hmmFwdEvpnDefaultRecoveryCount)              //nolint:gosec // validated: max 3000 fits uint16
+		sb.Patch(hmm)
+	}
+
+	// The relay leaves live under the dhcp feature tree, which only exists while the
+	// feature is enabled. Read the current feature state to decide how to realize them.
 	dhcp := &Feature{Name: FeatureDHCP}
 	if err := p.client.GetConfig(ctx, dhcp); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 		return err
@@ -3631,18 +3651,51 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 	sidod := new(DHCPRelayServerIDOverrideDisable)
 	// Honor the deprecated top-level field during the expand phase of its migration
 	// into DHCP.RelayServerIDOverrideDisable: enabled if either is set.
-	if s.Spec.RelayServerIDOverrideDisable || s.Spec.DHCP.RelayServerIDOverrideDisable { //nolint:staticcheck // SA1019: deprecated field read intentionally during migration
+	overrideRequested := s.Spec.RelayServerIDOverrideDisable || s.Spec.DHCP.RelayServerIDOverrideDisable //nolint:staticcheck // SA1019: deprecated field read intentionally during migration
+	if overrideRequested {
 		*sidod = 1
+	}
+
+	// The global relay flags (option / option vpn / IPv4 / IPv6) form one group gated on the
+	// master IPv4 relay switch: unless RelayIPv4Enabled is set, none of them are written and the
+	// device keeps its defaults. This keeps a bare or override-only System CR from toggling them.
+	relayConfigRequested := s.Spec.DHCP.RelayIPv4Enabled
+
+	// Collect the group's leaves whose desired value differs from the device's native default.
+	// These boolean leaves have no YANG default, so writing the default (absent) value would
+	// re-Set on every reconcile; only write the non-default values. Native defaults:
+	// v4/option/vpn off, v6 on.
+	var relayLeaves []gnmiext.DataElement
+	if relayConfigRequested {
+		v4 := DHCPv4Relay(true)
+		relayLeaves = append(relayLeaves, &v4)
+		if s.Spec.DHCP.RelayInformationOption {
+			v := DHCPRelayInformationOption(true)
+			relayLeaves = append(relayLeaves, &v)
+		}
+		if s.Spec.DHCP.RelayInformationOptionVpn {
+			v := DHCPRelayInformationOptionVpn(true)
+			relayLeaves = append(relayLeaves, &v)
+		}
+		if !s.Spec.DHCP.RelayIPv6Enabled {
+			v6 := DHCPv6Relay(false)
+			relayLeaves = append(relayLeaves, &v6)
+		}
+	}
+
+	// Enable the dhcp feature when relay is actually intended: the master IPv4 switch or the
+	// server-id override. A bare System CR with all DHCP defaults must not enable the feature.
+	if relayConfigRequested || overrideRequested {
 		if dhcp.AdminSt != AdminStEnabled {
 			dhcp.AdminSt = AdminStEnabled
 			sb.Patch(dhcp)
 		}
 	}
-	// Only write the leaf when the feature is (or is being) enabled. When the feature is
-	// off and the override is not requested, the path is absent and writing it would be
-	// rejected by the device.
+	// Only write the leaves when the feature is (or is being) enabled. When the feature is off
+	// the paths are absent and writing them would be rejected by the device.
 	if dhcp.AdminSt == AdminStEnabled {
 		sb.Patch(sidod)
+		sb.Patch(relayLeaves...)
 	}
 
 	return p.Do(ctx, sb)
@@ -3655,6 +3708,10 @@ func (p *Provider) ResetSystemSettings(ctx context.Context) error {
 		new(SystemJumboMTU),
 		new(DHCPRelayServerIDOverrideDisable),
 		new(SyslogTimestamp),
+		new(DHCPRelayInformationOption),
+		new(DHCPRelayInformationOptionVpn),
+		new(DHCPv4Relay),
+		new(DHCPv6Relay),
 	}
 	// evpn-items only exists while the EVPN feature is enabled; only reset it when present.
 	evpn := &Feature{Name: FeatureEVPN}
@@ -4281,6 +4338,22 @@ func (p *Provider) EnsureDHCPRelay(ctx context.Context, req *provider.DHCPRelayR
 	f.AdminSt = AdminStEnabled
 	sb.Update(f)
 
+	// Decode the optional NX-OS provider config carrying per-interface relay settings.
+	var cfg nxv1alpha1.DHCPRelayConfig
+	if req.ProviderConfig != nil {
+		if err := req.ProviderConfig.Into(&cfg); err != nil {
+			return fmt.Errorf("dhcp relay: failed to decode provider config: %w", err)
+		}
+	}
+	var sourceInterface string
+	if cfg.Spec.SourceInterfaceName != "" {
+		s, err := ShortName(cfg.Spec.SourceInterfaceName)
+		if err != nil {
+			return fmt.Errorf("dhcp relay: failed to get short name for source interface %q: %w", cfg.Spec.SourceInterfaceName, err)
+		}
+		sourceInterface = s
+	}
+
 	// relayFor generates per-interface relay config
 	relayFor := func(intfName string) (*DHCPRelay, error) {
 		name, err := ShortName(intfName)
@@ -4299,6 +4372,8 @@ func (p *Provider) EnsureDHCPRelay(ctx context.Context, req *provider.DHCPRelayR
 			}
 			relay.AddrItems.AddrList.Set(srv)
 		}
+		relay.InformationTrustedEnabled = cfg.Spec.InformationTrusted
+		relay.SrcIfItems.SourceInterface = sourceInterface
 		return relay, nil
 	}
 

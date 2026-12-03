@@ -9,4 +9,16 @@ func init() {
 
 	sidod := DHCPRelayServerIDOverrideDisable(1)
 	Register("dhcprelayserveridoverride", &sidod)
+
+	infoOpt := DHCPRelayInformationOption(true)
+	Register("dhcprelayinformationoption", &infoOpt)
+
+	infoOptVpn := DHCPRelayInformationOptionVpn(true)
+	Register("dhcprelayinformationoptionvpn", &infoOptVpn)
+
+	v4 := DHCPv4Relay(true)
+	Register("dhcpv4relay", &v4)
+
+	v6 := DHCPv6Relay(false)
+	Register("dhcpv6relay", &v6)
 }

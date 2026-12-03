@@ -71,6 +71,16 @@ spec:
       - 192.168.101.1/24
 
 
+-- dhcprelayconfigs/trusted-src --
+apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+kind: DHCPRelayConfig
+metadata:
+  name: trusted-src
+  namespace: default
+spec:
+  informationTrusted: true
+  sourceInterfaceName: Loopback10
+
 -- dhcprelays/relay100 --
 apiVersion: networking.metal.ironcore.dev/v1alpha1
 kind: DHCPRelay
@@ -82,6 +92,10 @@ spec:
     name: device
   interfaceRef:
     name: svi100
+  providerConfigRef:
+    apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+    kind: DHCPRelayConfig
+    name: trusted-src
   servers:
     - "10.0.0.10"
 
@@ -158,7 +172,11 @@ spec:
                   }
                 ]
               },
-              "id": "vlan100"
+              "id": "vlan100",
+              "InformationTrustedEnabled": true,
+              "srcif-items": {
+                "sourceInterface": "lo10"
+              }
             },
             {
               "addr-items": {
