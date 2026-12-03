@@ -309,7 +309,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 				if rd.Labels == nil {
 					rd.Labels = map[string]string{}
 				}
-				rd.Labels[overlayv1alpha1.DangerouslySetVNILabel] = "12345"
+				rd.Labels[evpnv1alpha1.DangerouslySetVNILabel] = "12345"
 				g.Expect(k8sClient.Update(ctx, rd)).To(Succeed())
 			}).Should(Succeed())
 			addAttachment(deviceKey, 100)

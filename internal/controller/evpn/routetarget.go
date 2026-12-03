@@ -51,7 +51,7 @@ func computeVNIRouteTargetFromLabel(owner conditions.Setter, fabric *evpnv1alpha
 // FixedGlobalAdministrator pins it so the same VNI derives identical route
 // targets across fabrics. Both strategies use a 2-octet Global Administrator
 // to leave room for the 24-bit VNI in the Local Administrator.
-func computeVNIRouteTarget[T conditions.Setter](owner T, fabric *evpnv1alpha1.Fabric, vni uint64) (rt string, err error) {
+func computeVNIRouteTarget(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, vni uint64) (rt string, err error) {
 	var globalAdministrator uint64
 	allocation := fabric.Spec.Overlay.RouteTargetAllocation
 	switch allocation.Strategy {

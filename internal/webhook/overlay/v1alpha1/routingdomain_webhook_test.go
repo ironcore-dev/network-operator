@@ -19,19 +19,12 @@ import (
 	poolv1alpha1 "github.com/ironcore-dev/network-operator/api/pool/v1alpha1"
 )
 
-const testNamespace = "default"
-
-// controllerSetOwner marks evi as controller-owned by owner using the suite scheme.
-func controllerSetOwner(owner, evi client.Object) error {
-	return controllerutil.SetControllerReference(owner, evi, scheme.Scheme)
-}
-
 func newRoutingDomain(name, vniLabel string) *overlayv1alpha1.RoutingDomain {
 	rd := &overlayv1alpha1.RoutingDomain{Spec: overlayv1alpha1.RoutingDomainSpec{Name: name}}
 	rd.Name = name
-	rd.Namespace = testNamespace
+	rd.Namespace = metav1.NamespaceDefault
 	if vniLabel != "" {
-		rd.Labels = map[string]string{overlayv1alpha1.DangerouslySetVNILabel: vniLabel}
+		rd.Labels = map[string]string{evpnv1alpha1.DangerouslySetVNILabel: vniLabel}
 	}
 	return rd
 }
@@ -48,7 +41,7 @@ func newEVPNInstance(name string, vni int32) *corev1alpha1.EVPNInstance {
 		},
 	}
 	evi.Name = name
-	evi.Namespace = testNamespace
+	evi.Namespace = metav1.NamespaceDefault
 	return evi
 }
 
@@ -56,7 +49,7 @@ func newEVPNInstance(name string, vni int32) *corev1alpha1.EVPNInstance {
 func newIndexPool(name string, ranges ...string) *poolv1alpha1.IndexPool {
 	pool := &poolv1alpha1.IndexPool{Spec: poolv1alpha1.IndexPoolSpec{}}
 	pool.Name = name
-	pool.Namespace = testNamespace
+	pool.Namespace = metav1.NamespaceDefault
 	for _, r := range ranges {
 		pool.Spec.Ranges = append(pool.Spec.Ranges, corev1alpha1.MustParseIndexRange(r))
 	}
@@ -107,7 +100,7 @@ func newFabric(name, poolName string) *evpnv1alpha1.Fabric {
 		},
 	}
 	fabric.Name = name
-	fabric.Namespace = testNamespace
+	fabric.Namespace = metav1.NamespaceDefault
 	return fabric
 }
 
@@ -227,7 +220,7 @@ var _ = Describe("RoutingDomain Webhook", func() {
 			track(owner)
 
 			evi := newEVPNInstance("evi-foreign", 7000)
-			Expect(controllerSetOwner(owner, evi)).To(Succeed())
+			Expect(controllerutil.SetControllerReference(owner, evi, scheme.Scheme)).To(Succeed())
 			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
 			track(evi)
 
@@ -242,7 +235,7 @@ var _ = Describe("RoutingDomain Webhook", func() {
 			track(rd)
 
 			evi := newEVPNInstance("evi-self", 8000)
-			Expect(controllerSetOwner(rd, evi)).To(Succeed())
+			Expect(controllerutil.SetControllerReference(rd, evi, scheme.Scheme)).To(Succeed())
 			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
 			track(evi)
 

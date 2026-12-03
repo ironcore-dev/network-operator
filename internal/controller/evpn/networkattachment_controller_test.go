@@ -447,7 +447,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				if na.Labels == nil {
 					na.Labels = map[string]string{}
 				}
-				na.Labels[overlayv1alpha1.DangerouslySetVNILabel] = "12345"
+				na.Labels[evpnv1alpha1.DangerouslySetVNILabel] = "12345"
 				g.Expect(k8sClient.Update(ctx, na)).To(Succeed())
 			}).Should(Succeed())
 

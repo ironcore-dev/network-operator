@@ -130,6 +130,26 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
+      path: /validate-overlay-networking-metal-ironcore-dev-v1alpha1-networkattachment
+  failurePolicy: Fail
+  name: networkattachment-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - overlay.networking.metal.ironcore.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - networkattachments
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
       path: /validate-nx-cisco-networking-metal-ironcore-dev-v1alpha1-networkvirtualizationedgeconfig
   failurePolicy: Fail
   name: networkvirtualizationedgeconfig-cisco-nx-v1alpha1.kb.io
@@ -163,6 +183,26 @@ webhooks:
     - UPDATE
     resources:
     - prefixsets
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-overlay-networking-metal-ironcore-dev-v1alpha1-routingdomain
+  failurePolicy: Fail
+  name: routingdomain-v1alpha1.kb.io
+  rules:
+  - apiGroups:
+    - overlay.networking.metal.ironcore.dev
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - routingdomains
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -250,26 +290,6 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-overlay-networking-metal-ironcore-dev-v1alpha1-networkattachment
-  failurePolicy: Fail
-  name: vnetworkattachment-v1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - overlay.networking.metal.ironcore.dev
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - networkattachments
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
       path: /validate-networking-metal-ironcore-dev-v1alpha1-vrf
   failurePolicy: Fail
   name: vrf-v1alpha1.kb.io
@@ -283,24 +303,4 @@ webhooks:
     - UPDATE
     resources:
     - vrfs
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-overlay-networking-metal-ironcore-dev-v1alpha1-routingdomain
-  failurePolicy: Fail
-  name: vroutingdomain-v1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - overlay.networking.metal.ironcore.dev
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - routingdomains
   sideEffects: None

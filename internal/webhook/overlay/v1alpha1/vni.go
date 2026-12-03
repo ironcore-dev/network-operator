@@ -40,7 +40,7 @@ func validatePinnedVNI(ctx context.Context, c client.Client, owner client.Object
 func parsePinnedVNI(value string) (uint64, error) {
 	vni, err := strconv.ParseUint(value, 10, 24)
 	if err != nil || vni == 0 || vni > maxVNI {
-		return 0, fmt.Errorf("label %q has invalid VNI %q, want an integer in 1..%d", overlayv1alpha1.DangerouslySetVNILabel, value, maxVNI)
+		return 0, fmt.Errorf("label %q has invalid VNI %q, want an integer in 1..%d", evpnv1alpha1.DangerouslySetVNILabel, value, maxVNI)
 	}
 	return vni, nil
 }
@@ -143,7 +143,7 @@ func validatePinnedVNINotInPoolRange(ctx context.Context, c client.Client, ns st
 
 // labelVNIEquals reports whether labels pin the given VNI via the DangerouslySetVNILabel.
 func labelVNIEquals(labels map[string]string, vni uint64) bool {
-	value, ok := labels[overlayv1alpha1.DangerouslySetVNILabel]
+	value, ok := labels[evpnv1alpha1.DangerouslySetVNILabel]
 	if !ok {
 		return false
 	}

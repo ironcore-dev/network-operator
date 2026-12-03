@@ -43,7 +43,6 @@ resources:
 - v1alpha1_networkattachment.yaml
 - v1alpha1_macsec.yaml
 - v1alpha1_routingdomain.yaml
-- v1alpha1_routingdomain_static_vni.yaml
 - cisco/nx/v1alpha1_bordergateway.yaml
 - cisco/nx/v1alpha1_managementaccessconfig.yaml
 - cisco/nx/v1alpha1_nveconfig.yaml

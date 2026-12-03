@@ -39,6 +39,21 @@ const (
 
 	// RoutingDomainLabel identifies the RoutingDomain associated with an EVPN resource.
 	RoutingDomainLabel = "evpn.networking.metal.ironcore.dev/routing-domain"
+
+	// DangerouslySetVNILabel pins a resource's VNI to the label value verbatim instead of
+	// allocating one from the fabric's VNI pool. It applies to RoutingDomains and
+	// NetworkAttachments, which share a single VNI namespace.
+	//
+	// Dangerous because it bypasses pool allocation: the operator cannot guarantee the chosen
+	// VNI is free, so a bad value risks a collision. The validating webhook enforces guardrails:
+	// the value must be an integer in 1..16777214, must be unique across RoutingDomains,
+	// NetworkAttachments, and EVPNInstances in the namespace, and must fall outside every fabric
+	// VNI pool range (those are reserved for auto-allocation).
+	//
+	// The pinned VNI is immutable: once set it cannot be changed or removed, and the label cannot
+	// be added to an existing resource — recreate the resource to pin or unpin a VNI. When the
+	// label is absent, the VNI is allocated from the pool as usual.
+	DangerouslySetVNILabel = "networking.metal.ironcore.dev/dangerously-set-vni"
 )
 
 // Fabric condition types.

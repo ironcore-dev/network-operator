@@ -8,9 +8,12 @@ import (
 	. "github.com/onsi/gomega"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	corev1alpha1 "github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	evpnv1alpha1 "github.com/ironcore-dev/network-operator/api/evpn/v1alpha1"
 	overlayv1alpha1 "github.com/ironcore-dev/network-operator/api/overlay/v1alpha1"
 )
 
@@ -23,9 +26,9 @@ func newNetworkAttachment(name, vniLabel string) *overlayv1alpha1.NetworkAttachm
 		},
 	}
 	na.Name = name
-	na.Namespace = testNamespace
+	na.Namespace = metav1.NamespaceDefault
 	if vniLabel != "" {
-		na.Labels = map[string]string{overlayv1alpha1.DangerouslySetVNILabel: vniLabel}
+		na.Labels = map[string]string{evpnv1alpha1.DangerouslySetVNILabel: vniLabel}
 	}
 	return na
 }
@@ -144,7 +147,7 @@ var _ = Describe("NetworkAttachment Webhook", func() {
 			track(owner)
 
 			evi := newEVPNInstance("evi-na-foreign", 7000)
-			Expect(controllerSetOwner(owner, evi)).To(Succeed())
+			Expect(controllerutil.SetControllerReference(owner, evi, scheme.Scheme)).To(Succeed())
 			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
 			track(evi)
 
@@ -159,7 +162,7 @@ var _ = Describe("NetworkAttachment Webhook", func() {
 			track(na)
 
 			evi := newEVPNInstance("evi-na-self", 8000)
-			Expect(controllerSetOwner(na, evi)).To(Succeed())
+			Expect(controllerutil.SetControllerReference(na, evi, scheme.Scheme)).To(Succeed())
 			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
 			track(evi)
 

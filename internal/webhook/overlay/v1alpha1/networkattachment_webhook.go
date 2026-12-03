@@ -12,6 +12,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	evpnv1alpha1 "github.com/ironcore-dev/network-operator/api/evpn/v1alpha1"
 	overlayv1alpha1 "github.com/ironcore-dev/network-operator/api/overlay/v1alpha1"
 )
 
@@ -25,8 +26,12 @@ func SetupNetworkAttachmentWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-overlay-networking-metal-ironcore-dev-v1alpha1-networkattachment,mutating=false,failurePolicy=fail,sideEffects=None,groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=create;update,versions=v1alpha1,name=vnetworkattachment-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-overlay-networking-metal-ironcore-dev-v1alpha1-networkattachment,mutating=false,failurePolicy=fail,sideEffects=None,groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=create;update,versions=v1alpha1,name=networkattachment-v1alpha1.kb.io,admissionReviewVersions=v1
 // +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=get;list;watch
+// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=routingdomains,verbs=get;list;watch
+// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=evpninstances,verbs=get;list;watch
+// +kubebuilder:rbac:groups=evpn.networking.metal.ironcore.dev,resources=fabrics,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=indexpools,verbs=get;list;watch
 
 // NetworkAttachmentCustomValidator validates the NetworkAttachment resource, enforcing that a VNI
 // pinned via the DangerouslySetVNILabel is well-formed, unique, and immutable.
@@ -39,7 +44,7 @@ var _ admission.Validator[*overlayv1alpha1.NetworkAttachment] = &NetworkAttachme
 // ValidateCreate implements admission.Validator so a webhook will be registered for the type NetworkAttachment.
 func (v *NetworkAttachmentCustomValidator) ValidateCreate(ctx context.Context, na *overlayv1alpha1.NetworkAttachment) (admission.Warnings, error) {
 	networkattachmentlog.Info("Validation for NetworkAttachment upon creation", "name", na.GetName())
-	value, ok := na.Labels[overlayv1alpha1.DangerouslySetVNILabel]
+	value, ok := na.Labels[evpnv1alpha1.DangerouslySetVNILabel]
 	if !ok {
 		return nil, nil
 	}
@@ -55,16 +60,16 @@ func (v *NetworkAttachmentCustomValidator) ValidateUpdate(ctx context.Context, o
 	if !newNA.DeletionTimestamp.IsZero() {
 		return nil, nil
 	}
-	oldValue, hadLabel := oldNA.Labels[overlayv1alpha1.DangerouslySetVNILabel]
-	newValue, hasLabel := newNA.Labels[overlayv1alpha1.DangerouslySetVNILabel]
+	oldValue, hadLabel := oldNA.Labels[evpnv1alpha1.DangerouslySetVNILabel]
+	newValue, hasLabel := newNA.Labels[evpnv1alpha1.DangerouslySetVNILabel]
 
 	switch {
 	case hadLabel && !hasLabel:
-		return nil, fmt.Errorf("label %q is immutable and must not be removed", overlayv1alpha1.DangerouslySetVNILabel)
+		return nil, fmt.Errorf("label %q is immutable and must not be removed", evpnv1alpha1.DangerouslySetVNILabel)
 	case hadLabel && hasLabel && oldValue != newValue:
-		return nil, fmt.Errorf("label %q is immutable and must not be changed", overlayv1alpha1.DangerouslySetVNILabel)
+		return nil, fmt.Errorf("label %q is immutable and must not be changed", evpnv1alpha1.DangerouslySetVNILabel)
 	case !hadLabel && hasLabel:
-		return nil, fmt.Errorf("label %q must not be added to an existing NetworkAttachment; recreate the NetworkAttachment to pin a VNI", overlayv1alpha1.DangerouslySetVNILabel)
+		return nil, fmt.Errorf("label %q must not be added to an existing NetworkAttachment; recreate the NetworkAttachment to pin a VNI", evpnv1alpha1.DangerouslySetVNILabel)
 	case !hasLabel:
 		return nil, nil
 	}
