@@ -13,6 +13,10 @@ spec:
   vlanLongName: true
   dhcp:
     relayServerIdOverrideDisable: true
+    relayInformationOption: true
+    relayInformationOptionVpn: true
+    relayIPv4Enabled: true
+    relayIPv6Enabled: false
   l2rib:
     moves: 5
     durationSeconds: 180

@@ -71,6 +71,7 @@ rules:
   - aaaconfigs
   - bgpconfigs
   - bgppeerconfigs
+  - dhcprelayconfigs
   - ethernetsegmentconfigs
   - evpninstanceconfigs
   - interfaceconfigs
