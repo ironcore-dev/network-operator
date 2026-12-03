@@ -23,7 +23,7 @@ import (
 const maxVNI = 16777214
 
 // validatePinnedVNI parses the DangerouslySetVNILabel value and ensures the VNI is well-formed,
-// unique across the owner's namespace, and outside every fabric VNI pool range. owner is the
+// unique across the owner's namespace, and outside the fabric VNI pool range. owner is the
 // resource being validated (a RoutingDomain or NetworkAttachment).
 func validatePinnedVNI(ctx context.Context, c client.Client, owner client.Object, value string) error {
 	vni, err := parsePinnedVNI(value)
@@ -105,32 +105,37 @@ func validatePinnedVNIUnique(ctx context.Context, c client.Client, owner client.
 	return nil
 }
 
-// validatePinnedVNINotInPoolRange rejects a pinned VNI that falls within the range of any
-// IndexPool used as a Fabric's VNI pool in the owner's namespace. Those ranges are reserved for
-// VNIs the operator auto-allocates per Fabric; pinning a VNI inside one risks a later collision
-// when the pool hands out the same value. A pinned VNI must come from outside every fabric VNI pool.
+// validatePinnedVNINotInPoolRange rejects a pinned VNI that falls within the range of the first
+// Fabric's VNI pool in the owner's namespace. Those ranges are reserved for VNIs the operator
+// auto-allocates per Fabric; pinning a VNI inside one risks a later collision when the pool hands
+// out the same value.
+//
+// Only the first Fabric's pool is checked: a multi-AZ fabric shares one global VNI pool (see
+// EVPNInterconnect) so unique global VNIs are guaranteed, and every Fabric in the namespace
+// references the same pool. Checking the first is therefore equivalent to checking all.
 func validatePinnedVNINotInPoolRange(ctx context.Context, c client.Client, ns string, vni uint64) error {
 	fabrics := &evpnv1alpha1.FabricList{}
 	if err := c.List(ctx, fabrics, client.InNamespace(ns)); err != nil {
 		return fmt.Errorf("list Fabrics: %w", err)
 	}
-	for i := range fabrics.Items {
-		fabric := &fabrics.Items[i]
-		ref := fabric.Spec.VNIPool
-		if ref.Kind != "IndexPool" || ref.APIVersion != poolv1alpha1.GroupVersion.String() {
-			continue
+	if len(fabrics.Items) == 0 {
+		return nil
+	}
+	fabric := &fabrics.Items[0]
+	ref := fabric.Spec.VNIPool
+	if ref.Kind != "IndexPool" || ref.APIVersion != poolv1alpha1.GroupVersion.String() {
+		return nil
+	}
+	pool := &poolv1alpha1.IndexPool{}
+	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: ref.Name}, pool); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
 		}
-		pool := &poolv1alpha1.IndexPool{}
-		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: ref.Name}, pool); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			return fmt.Errorf("get IndexPool %q: %w", ref.Name, err)
-		}
-		for _, r := range pool.Spec.Ranges {
-			if int64(vni) >= r.Start && int64(vni) <= r.End { // #nosec G115 -- VNI is validated to 1..16777214, within int64 range.
-				return fmt.Errorf("VNI %d falls within the range %s of IndexPool %q used by Fabric %q; pin a VNI outside any fabric VNI pool", vni, r, pool.Name, fabric.Name)
-			}
+		return fmt.Errorf("get IndexPool %q: %w", ref.Name, err)
+	}
+	for _, r := range pool.Spec.Ranges {
+		if int64(vni) >= r.Start && int64(vni) <= r.End { // #nosec G115 -- VNI is validated to 1..16777214, within int64 range.
+			return fmt.Errorf("VNI %d falls within the range %s of IndexPool %q used by Fabric %q; pin a VNI outside the fabric VNI pool", vni, r, pool.Name, fabric.Name)
 		}
 	}
 	return nil

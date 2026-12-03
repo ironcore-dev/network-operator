@@ -52,6 +52,12 @@ func (v *RoutingDomainCustomValidator) ValidateCreate(ctx context.Context, rd *o
 // ValidateUpdate implements admission.Validator so a webhook will be registered for the type RoutingDomain.
 func (v *RoutingDomainCustomValidator) ValidateUpdate(ctx context.Context, oldRD, newRD *overlayv1alpha1.RoutingDomain) (admission.Warnings, error) {
 	routingdomainlog.Info("Validation for RoutingDomain upon update", "name", newRD.GetName())
+	// Skip validation once deletion has started: finalizer add/remove is an update, and a VNI that
+	// later became invalid (e.g. added to a Fabric VNI pool) would otherwise block finalizer removal
+	// and deadlock deletion.
+	if !newRD.DeletionTimestamp.IsZero() {
+		return nil, nil
+	}
 	oldValue, hadLabel := oldRD.Labels[overlayv1alpha1.DangerouslySetVNILabel]
 	newValue, hasLabel := newRD.Labels[overlayv1alpha1.DangerouslySetVNILabel]
 
@@ -62,9 +68,7 @@ func (v *RoutingDomainCustomValidator) ValidateUpdate(ctx context.Context, oldRD
 		return nil, fmt.Errorf("label %q is immutable and must not be changed", overlayv1alpha1.DangerouslySetVNILabel)
 	case !hadLabel && hasLabel:
 		return nil, fmt.Errorf("label %q must not be added to an existing RoutingDomain; recreate the RoutingDomain to pin a VNI", overlayv1alpha1.DangerouslySetVNILabel)
-	}
-
-	if !hasLabel {
+	case !hasLabel:
 		return nil, nil
 	}
 	return nil, validatePinnedVNI(ctx, v.Client, newRD, newValue)

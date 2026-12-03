@@ -399,10 +399,10 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 	var vni uint64
 	var routeTarget string
 
-	_, hasVNILabel := na.Labels[overlayv1alpha1.DangerouslySetVNILabel]
+	vniLabel, hasVNILabel := na.Labels[overlayv1alpha1.DangerouslySetVNILabel]
 	switch {
 	case hasVNILabel:
-		vni, routeTarget, err = computeVNIRouteTargetFromLabel(na, fabric, na.Labels[overlayv1alpha1.DangerouslySetVNILabel])
+		vni, routeTarget, err = computeVNIRouteTargetFromLabel(na, fabric, vniLabel)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}

@@ -158,10 +158,10 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 	var vni uint64
 	var routeTarget string
 
-	_, hasVNILabel := rd.Labels[overlayv1alpha1.DangerouslySetVNILabel]
+	vniLabel, hasVNILabel := rd.Labels[overlayv1alpha1.DangerouslySetVNILabel]
 	switch {
 	case hasVNILabel:
-		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, fabric, rd.Labels[overlayv1alpha1.DangerouslySetVNILabel])
+		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, fabric, vniLabel)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}

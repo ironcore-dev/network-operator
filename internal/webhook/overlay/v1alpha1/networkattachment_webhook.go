@@ -49,6 +49,12 @@ func (v *NetworkAttachmentCustomValidator) ValidateCreate(ctx context.Context, n
 // ValidateUpdate implements admission.Validator so a webhook will be registered for the type NetworkAttachment.
 func (v *NetworkAttachmentCustomValidator) ValidateUpdate(ctx context.Context, oldNA, newNA *overlayv1alpha1.NetworkAttachment) (admission.Warnings, error) {
 	networkattachmentlog.Info("Validation for NetworkAttachment upon update", "name", newNA.GetName())
+	// Skip validation once deletion has started: finalizer add/remove is an update, and a VNI that
+	// later became invalid (e.g. added to a Fabric VNI pool) would otherwise block finalizer removal
+	// and deadlock deletion.
+	if !newNA.DeletionTimestamp.IsZero() {
+		return nil, nil
+	}
 	oldValue, hadLabel := oldNA.Labels[overlayv1alpha1.DangerouslySetVNILabel]
 	newValue, hasLabel := newNA.Labels[overlayv1alpha1.DangerouslySetVNILabel]
 
@@ -59,11 +65,10 @@ func (v *NetworkAttachmentCustomValidator) ValidateUpdate(ctx context.Context, o
 		return nil, fmt.Errorf("label %q is immutable and must not be changed", overlayv1alpha1.DangerouslySetVNILabel)
 	case !hadLabel && hasLabel:
 		return nil, fmt.Errorf("label %q must not be added to an existing NetworkAttachment; recreate the NetworkAttachment to pin a VNI", overlayv1alpha1.DangerouslySetVNILabel)
-	}
-
-	if !hasLabel {
+	case !hasLabel:
 		return nil, nil
 	}
+
 	return nil, validatePinnedVNI(ctx, v.Client, newNA, newValue)
 }
 

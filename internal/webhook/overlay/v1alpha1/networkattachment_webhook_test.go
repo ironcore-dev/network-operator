@@ -88,33 +88,6 @@ var _ = Describe("NetworkAttachment Webhook", func() {
 			Expect(validator.ValidateCreate(ctx, na)).Error().To(HaveOccurred())
 		})
 
-		It("rejects a VNI used by an EVPNInstance owned by a different NetworkAttachment", func() {
-			owner := newNetworkAttachment("na-owner", "")
-			Expect(k8sClient.Create(ctx, owner)).To(Succeed())
-			track(owner)
-
-			evi := newEVPNInstance("evi-na-foreign", 7000)
-			Expect(controllerSetOwner(owner, evi)).To(Succeed())
-			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
-			track(evi)
-
-			na := newNetworkAttachment("na-collide", "7000")
-			Expect(validator.ValidateCreate(ctx, na)).Error().To(HaveOccurred())
-		})
-
-		It("admits a VNI used by an EVPNInstance owned by this NetworkAttachment", func() {
-			na := newNetworkAttachment("na-self", "8000")
-			Expect(k8sClient.Create(ctx, na)).To(Succeed())
-			track(na)
-
-			evi := newEVPNInstance("evi-na-self", 8000)
-			Expect(controllerSetOwner(na, evi)).To(Succeed())
-			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
-			track(evi)
-
-			Expect(validator.ValidateCreate(ctx, na)).Error().NotTo(HaveOccurred())
-		})
-
 		It("rejects a VNI inside a fabric's VNI pool range", func() {
 			pool := newIndexPool("na-idxpool-in", "30000..40000")
 			Expect(k8sClient.Create(ctx, pool)).To(Succeed())
@@ -163,6 +136,34 @@ var _ = Describe("NetworkAttachment Webhook", func() {
 			oldNA := newNetworkAttachment("na-same", "5000")
 			newNA := newNetworkAttachment("na-same", "5000")
 			Expect(validator.ValidateUpdate(ctx, oldNA, newNA)).Error().NotTo(HaveOccurred())
+		})
+
+		It("rejects a VNI used by an EVPNInstance owned by a different NetworkAttachment", func() {
+			owner := newNetworkAttachment("na-owner", "")
+			Expect(k8sClient.Create(ctx, owner)).To(Succeed())
+			track(owner)
+
+			evi := newEVPNInstance("evi-na-foreign", 7000)
+			Expect(controllerSetOwner(owner, evi)).To(Succeed())
+			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
+			track(evi)
+
+			oldNA := newNetworkAttachment("na-collide", "7000")
+			newNA := newNetworkAttachment("na-collide", "7000")
+			Expect(validator.ValidateUpdate(ctx, oldNA, newNA)).Error().To(HaveOccurred())
+		})
+
+		It("admits a VNI used by an EVPNInstance owned by this NetworkAttachment", func() {
+			na := newNetworkAttachment("na-self", "8000")
+			Expect(k8sClient.Create(ctx, na)).To(Succeed())
+			track(na)
+
+			evi := newEVPNInstance("evi-na-self", 8000)
+			Expect(controllerSetOwner(na, evi)).To(Succeed())
+			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
+			track(evi)
+
+			Expect(validator.ValidateUpdate(ctx, na, na)).Error().NotTo(HaveOccurred())
 		})
 	})
 

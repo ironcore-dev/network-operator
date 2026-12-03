@@ -159,33 +159,6 @@ var _ = Describe("RoutingDomain Webhook", func() {
 			rd := newRoutingDomain("rd-dup", "6000")
 			Expect(validator.ValidateCreate(ctx, rd)).Error().To(HaveOccurred())
 		})
-
-		It("rejects a VNI used by an EVPNInstance owned by a different RoutingDomain", func() {
-			owner := newRoutingDomain("rd-owner", "")
-			Expect(k8sClient.Create(ctx, owner)).To(Succeed())
-			track(owner)
-
-			evi := newEVPNInstance("evi-foreign", 7000)
-			Expect(controllerSetOwner(owner, evi)).To(Succeed())
-			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
-			track(evi)
-
-			rd := newRoutingDomain("rd-collide", "7000")
-			Expect(validator.ValidateCreate(ctx, rd)).Error().To(HaveOccurred())
-		})
-
-		It("admits a VNI used by an EVPNInstance owned by this RoutingDomain", func() {
-			rd := newRoutingDomain("rd-self", "8000")
-			Expect(k8sClient.Create(ctx, rd)).To(Succeed())
-			track(rd)
-
-			evi := newEVPNInstance("evi-self", 8000)
-			Expect(controllerSetOwner(rd, evi)).To(Succeed())
-			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
-			track(evi)
-
-			Expect(validator.ValidateCreate(ctx, rd)).Error().NotTo(HaveOccurred())
-		})
 	})
 
 	Context("ValidateCreate against fabric VNI pools", func() {
@@ -246,6 +219,34 @@ var _ = Describe("RoutingDomain Webhook", func() {
 			oldRD := newRoutingDomain("rd-same", "5000")
 			newRD := newRoutingDomain("rd-same", "5000")
 			Expect(validator.ValidateUpdate(ctx, oldRD, newRD)).Error().NotTo(HaveOccurred())
+		})
+
+		It("rejects a VNI used by an EVPNInstance owned by a different RoutingDomain", func() {
+			owner := newRoutingDomain("rd-owner", "")
+			Expect(k8sClient.Create(ctx, owner)).To(Succeed())
+			track(owner)
+
+			evi := newEVPNInstance("evi-foreign", 7000)
+			Expect(controllerSetOwner(owner, evi)).To(Succeed())
+			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
+			track(evi)
+
+			oldRD := newRoutingDomain("rd-collide", "7000")
+			newRD := newRoutingDomain("rd-collide", "7000")
+			Expect(validator.ValidateUpdate(ctx, oldRD, newRD)).Error().To(HaveOccurred())
+		})
+
+		It("admits a VNI used by an EVPNInstance owned by this RoutingDomain", func() {
+			rd := newRoutingDomain("rd-self", "8000")
+			Expect(k8sClient.Create(ctx, rd)).To(Succeed())
+			track(rd)
+
+			evi := newEVPNInstance("evi-self", 8000)
+			Expect(controllerSetOwner(rd, evi)).To(Succeed())
+			Expect(k8sClient.Create(ctx, evi)).To(Succeed())
+			track(evi)
+
+			Expect(validator.ValidateUpdate(ctx, rd, rd)).Error().NotTo(HaveOccurred())
 		})
 	})
 

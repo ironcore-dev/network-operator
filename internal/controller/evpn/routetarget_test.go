@@ -144,4 +144,76 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("derives route targets from a pinned VNI label", func(t *testing.T) {
+		tests := []struct {
+			name       string
+			asn        intstr.IntOrString
+			allocation evpnv1alpha1.FabricRouteTargetAllocationSpec
+			vni        string
+			wantVNI    uint64
+			wantRT     string
+		}{
+			{name: "integer ASN and lowest VNI", asn: intstr.FromInt(1), vni: "1", wantVNI: 1, wantRT: "1:268435457"},
+			{name: "string ASN and highest VNI", asn: intstr.FromString("65535"), vni: "16777214", wantVNI: 16777214, wantRT: "65535:285212670"},
+			{
+				name: "fixed allocation with four-byte ASN", asn: intstr.FromInt(65536), vni: "10000", wantVNI: 10000, wantRT: "500:268445456",
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator,
+					FixedGlobalAdministrator: new(int32(500)),
+				},
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
+				vni, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if vni != tt.wantVNI {
+					t.Fatalf("vni = %d, want %d", vni, tt.wantVNI)
+				}
+				if rt != tt.wantRT {
+					t.Fatalf("rt = %q, want %q", rt, tt.wantRT)
+				}
+			})
+		}
+	})
+
+	t.Run("classifies invalid pinned VNI labels", func(t *testing.T) {
+		tests := []struct {
+			name       string
+			asn        intstr.IntOrString
+			allocation evpnv1alpha1.FabricRouteTargetAllocationSpec
+			vni        string
+			reason     string
+		}{
+			{name: "zero ASN", asn: intstr.FromInt(0), vni: "1", reason: evpnv1alpha1.UnsupportedASNumberReason},
+			{name: "four-byte ASN", asn: intstr.FromInt(65536), vni: "1", reason: evpnv1alpha1.UnsupportedASNumberReason},
+			{name: "dotted ASN", asn: intstr.FromString("1.1"), vni: "1", reason: evpnv1alpha1.UnsupportedASNumberReason},
+			{name: "zero VNI", asn: intstr.FromInt(65000), vni: "0", reason: evpnv1alpha1.InvalidVNIReason},
+			{name: "reserved VNI", asn: intstr.FromInt(65000), vni: "16777215", reason: evpnv1alpha1.InvalidVNIReason},
+			{name: "VNI overflow", asn: intstr.FromInt(65000), vni: "16777216", reason: evpnv1alpha1.InvalidVNIReason},
+			{name: "malformed VNI", asn: intstr.FromInt(65000), vni: "invalid", reason: evpnv1alpha1.InvalidVNIReason},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
+				_, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				if err == nil {
+					t.Fatalf("expected error, got nil")
+				}
+				if rt != "" {
+					t.Fatalf("rt = %q, want empty", rt)
+				}
+				condition := conditions.Get(claim, v1alpha1.ReadyCondition)
+				if condition == nil || condition.Reason != tt.reason {
+					t.Fatalf("Ready condition = %+v, want reason %q", condition, tt.reason)
+				}
+			})
+		}
+	})
 }

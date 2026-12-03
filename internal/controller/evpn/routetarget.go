@@ -16,7 +16,7 @@ import (
 	"github.com/ironcore-dev/network-operator/internal/conditions"
 )
 
-func computeVNIRouteTargetFromClaim[T conditions.Setter](owner T, fabric *evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim) (vni uint64, rt string, err error) {
+func computeVNIRouteTargetFromClaim(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim) (vni uint64, rt string, err error) {
 	vni, err = strconv.ParseUint(claim.Status.Value, 10, 24)
 	if err != nil || vni == 0 || vni > 16777214 {
 		conditions.Set(owner, metav1.Condition{
@@ -31,9 +31,15 @@ func computeVNIRouteTargetFromClaim[T conditions.Setter](owner T, fabric *evpnv1
 	return vni, rt, err
 }
 
-func computeVNIRouteTargetFromLabel[T conditions.Setter](owner T, fabric *evpnv1alpha1.Fabric, vni string) (uint64, string, error) {
+func computeVNIRouteTargetFromLabel(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, vni string) (uint64, string, error) {
 	v, err := strconv.ParseUint(vni, 10, 24)
 	if err != nil || v == 0 || v > 16777214 {
+		conditions.Set(owner, metav1.Condition{
+			Type:    v1alpha1.ReadyCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.InvalidVNIReason,
+			Message: fmt.Sprintf("Pinned VNI %q is invalid", vni),
+		})
 		return 0, "", reconcile.TerminalError(fmt.Errorf("parse pinned VNI %q: %w", vni, err))
 	}
 	rt, err := computeVNIRouteTarget(owner, fabric, v)
