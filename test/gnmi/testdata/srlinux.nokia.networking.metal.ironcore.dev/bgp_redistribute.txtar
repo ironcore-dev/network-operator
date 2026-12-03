@@ -1,4 +1,4 @@
-# BGP with redistribute static routes via rib-management route-table-import
+# BGP redistribute static and direct routes via table-connections
 -- routingpolicies/redist-policy --
 apiVersion: networking.metal.ironcore.dev/v1alpha1
 kind: RoutingPolicy
@@ -30,6 +30,9 @@ spec:
       redistributeStaticRoutes:
         routingPolicyRef:
           name: redist-policy
+      redistributeDirectRoutes:
+        routingPolicyRef:
+          name: redist-policy
 
 -- state/preload --
 {}
@@ -49,16 +52,24 @@ spec:
               "afi-safi-name": "srl_nokia-common:ipv4-unicast",
               "admin-state": "enable"
             }
-          ],
-          "rib-management": {
-            "table": [
-              {
-                "address-family": "srl_nokia-common:ipv4-unicast",
-                "route-table-import": "REDIST"
-              }
-            ]
-          }
+          ]
         }
+      },
+      "table-connections": {
+        "table-connection": [
+          {
+            "source-protocol": "static",
+            "destination-protocol": "bgp",
+            "address-family": "ipv4",
+            "import-policy": ["REDIST"]
+          },
+          {
+            "source-protocol": "local",
+            "destination-protocol": "bgp",
+            "address-family": "ipv4",
+            "import-policy": ["REDIST"]
+          }
+        ]
       }
     }
   ]
@@ -69,7 +80,10 @@ spec:
   "network-instance": [
     {
       "name": "default",
-      "protocols": {}
+      "protocols": {},
+      "table-connections": {
+        "table-connection": []
+      }
     }
   ]
 }

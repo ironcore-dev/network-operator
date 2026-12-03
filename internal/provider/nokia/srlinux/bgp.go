@@ -64,31 +64,41 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 		}
 	}
 
-	// SR Linux supports only static-route redistribution via
-	// rib-management/table[address-family]/route-table-import. Direct redistribution
-	// requires a separate route-table-import slot which does not exist; aggregate
-	// addresses require RoutingPolicy support. Both are rejected by
-	// validateBGPUnsupported above, so the maps are always empty here.
-	if len(req.RedistributeDirectRoutePolicies) > 0 || len(req.AggregateAttributeMaps) > 0 {
+	// Aggregate addresses require RoutingPolicy support that this provider does not
+	// yet have; AggregateAddresses is also rejected by validateBGPUnsupported above.
+	if len(req.AggregateAttributeMaps) > 0 {
 		return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
 			Field:       "spec.addressFamilies",
-			Description: "srlinux provider does not support direct-route redistribution or aggregate addresses",
+			Description: "srlinux provider does not support BGP aggregate addresses",
 		})
 	}
-	if len(req.RedistributeStaticRoutePolicies) > 0 {
-		desired.RibManagement = &bgpRibManagement{}
-		for afType, policy := range req.RedistributeStaticRoutePolicies {
-			afName, err := toAFName(afType)
+
+	// Redistribution into BGP is realized through table-connections, keyed per source
+	// protocol and address family. Static routes use source-protocol "static", directly
+	// connected routes use "local".
+	var desiredConnections []*tableConnection
+	for src, policies := range map[string]map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy{
+		sourceProtocolStatic: req.RedistributeStaticRoutePolicies,
+		sourceProtocolLocal:  req.RedistributeDirectRoutePolicies,
+	} {
+		for afType, policy := range policies {
+			af, err := toTableConnectionAF(afType)
 			if err != nil {
 				return err
 			}
-			desired.RibManagement.Table.Set(&bgpRibTable{AddressFamily: afName, RouteTableImport: policy.Spec.Name})
+			desiredConnections = append(desiredConnections, &tableConnection{
+				NetworkInstance:     ni,
+				SourceProtocol:      src,
+				DestinationProtocol: destinationProtocolBGP,
+				AddressFamily:       af,
+				ImportPolicy:        []string{policy.Spec.Name},
+			})
 		}
 	}
 
-	// Read the current state to find address families (or multipath / rib-management
-	// entries) the user no longer wants. A merge cannot remove them, so they are deleted
-	// explicitly; gNMI applies deletes before the merge within one SetRequest.
+	// Read the current state to find address families or multipath blocks the user no
+	// longer wants. A merge cannot remove them, so they are deleted explicitly; gNMI
+	// applies deletes before the merge within one SetRequest.
 	current := &bgpContainer{NetworkInstance: ni}
 	if err := p.client.GetConfig(ctx, current); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 		return err
@@ -103,13 +113,32 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 			sb.Delete(&afiSafiMultipath{NetworkInstance: ni, AfiSafiName: key})
 		}
 	}
-	if current.RibManagement != nil {
-		for key := range current.RibManagement.Table {
-			if desired.RibManagement == nil {
-				sb.Delete(&bgpRibTable{NetworkInstance: ni, AddressFamily: key})
-			} else if _, ok := desired.RibManagement.Table.Get(key); !ok {
-				sb.Delete(&bgpRibTable{NetworkInstance: ni, AddressFamily: key})
-			}
+
+	// Delete redistribution table-connections this provider manages (destination BGP,
+	// source static or local) that are no longer desired. Entries for other destination
+	// protocols are left untouched. The device echoes identity keys module-qualified, so
+	// the comparison uses the bare local name.
+	currentConnections := &tableConnections{NetworkInstance: ni}
+	if err := p.client.GetConfig(ctx, currentConnections); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+		return err
+	}
+	desiredKeys := make(map[string]bool, len(desiredConnections))
+	for _, c := range desiredConnections {
+		desiredKeys[c.SourceProtocol+"|"+c.AddressFamily] = true
+	}
+	for i := range currentConnections.TableConnection {
+		e := &currentConnections.TableConnection[i]
+		src, dst, af := localName(e.SourceProtocol), localName(e.DestinationProtocol), localName(e.AddressFamily)
+		if dst != destinationProtocolBGP || (src != sourceProtocolStatic && src != sourceProtocolLocal) {
+			continue
+		}
+		if !desiredKeys[src+"|"+af] {
+			sb.Delete(&tableConnection{
+				NetworkInstance:     ni,
+				SourceProtocol:      src,
+				DestinationProtocol: destinationProtocolBGP,
+				AddressFamily:       af,
+			})
 		}
 	}
 
@@ -119,6 +148,9 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 	// instance — not in a later Set. A merge leaves peer groups/neighbors under the
 	// same container (owned by BGPPeer resources) untouched.
 	sb.Patch(desired)
+	for _, c := range desiredConnections {
+		sb.Patch(c)
+	}
 	return p.client.Do(ctx, sb)
 }
 
@@ -128,7 +160,22 @@ func (p *Provider) DeleteBGP(ctx context.Context, req *provider.DeleteBGPRequest
 	if req.VRF != nil {
 		return nil
 	}
-	return p.client.Delete(ctx, &bgpContainer{NetworkInstance: defaultNetworkInstance})
+	ni := defaultNetworkInstance
+	// The redistribution table-connections live at the network-instance level, not
+	// under the bgp container, so they must be removed separately. Deleting a
+	// non-existent entry is a no-op, so all managed combinations are cleared.
+	elements := []gnmiext.DataElement{&bgpContainer{NetworkInstance: ni}}
+	for _, src := range []string{sourceProtocolStatic, sourceProtocolLocal} {
+		for _, af := range []string{addressFamilyIPv4, addressFamilyIPv6} {
+			elements = append(elements, &tableConnection{
+				NetworkInstance:     ni,
+				SourceProtocol:      src,
+				DestinationProtocol: destinationProtocolBGP,
+				AddressFamily:       af,
+			})
+		}
+	}
+	return p.client.Delete(ctx, elements...)
 }
 
 // validateBGPUnsupported rejects spec fields the native SR Linux provider cannot
@@ -161,12 +208,6 @@ func validateBGPUnsupported(req *provider.EnsureBGPRequest) error {
 		} {
 			if u.af == nil {
 				continue
-			}
-			if u.af.RedistributeDirectRoutes != nil {
-				violations = append(violations, apistatus.FieldViolation{
-					Field:       fmt.Sprintf("spec.addressFamilies.%s.redistributeDirectRoutes", u.name),
-					Description: "srlinux provider does not yet support direct-route redistribution (requires RoutingPolicy support and conflicts with route-table-import)",
-				})
 			}
 			if len(u.af.AggregateAddresses) > 0 {
 				violations = append(violations, apistatus.FieldViolation{
@@ -253,7 +294,8 @@ var (
 	_ gnmiext.DataElement = (*bgpContainer)(nil)
 	_ gnmiext.DataElement = (*afiSafi)(nil)
 	_ gnmiext.DataElement = (*afiSafiMultipath)(nil)
-	_ gnmiext.DataElement = (*bgpRibTable)(nil)
+	_ gnmiext.DataElement = (*tableConnection)(nil)
+	_ gnmiext.DataElement = (*tableConnections)(nil)
 )
 
 // bgpContainer maps the native SR Linux bgp container, including its global leaves
@@ -268,7 +310,6 @@ type bgpContainer struct {
 	AutonomousSystem uint32                              `json:"autonomous-system"`
 	RouterID         string                              `json:"router-id"`
 	AfiSafi          gnmiext.List[afiSafiName, *afiSafi] `json:"afi-safi,omitempty"`
-	RibManagement    *bgpRibManagement                   `json:"rib-management,omitempty"`
 }
 
 func (b *bgpContainer) XPath() string {
@@ -317,40 +358,76 @@ type multipathPaths struct {
 	MaximumPaths uint32 `json:"maximum-paths"`
 }
 
-// bgpRibManagement maps the rib-management container within bgpContainer.
-// It holds per-AF redistribution policy references.
-type bgpRibManagement struct {
-	Table gnmiext.List[afiSafiName, *bgpRibTable] `json:"table,omitempty"`
+// Table-connection key values. source-protocol and destination-protocol are
+// identityref leaves, address-family is a plain enumeration ("ipv4"/"ipv6").
+const (
+	sourceProtocolStatic   = "static"
+	sourceProtocolLocal    = "local"
+	destinationProtocolBGP = "bgp"
+	addressFamilyIPv4      = "ipv4"
+	addressFamilyIPv6      = "ipv6"
+)
+
+// tableConnection maps a network-instance table-connections/table-connection entry,
+// the general route-redistribution mechanism. The key leaves (source-protocol,
+// destination-protocol, address-family) live only in the XPath and are kept out of the
+// body: the device echoes identity keys module-qualified, so omitting them from the
+// payload keeps the Get-and-Check diff stable. import-policy is a leaf-list of
+// routing-policy names.
+type tableConnection struct {
+	NetworkInstance     string   `json:"-"`
+	SourceProtocol      string   `json:"-"`
+	DestinationProtocol string   `json:"-"`
+	AddressFamily       string   `json:"-"`
+	ImportPolicy        []string `json:"import-policy,omitempty"`
 }
 
-// bgpRibTable is a single rib-management/table list entry, keyed by address-family.
-// route-table-import is a single routing-policy name that controls which routes from
-// the IP routing table are redistributed into BGP for this address family.
-// Also used as a standalone delete target for stale entries.
-type bgpRibTable struct {
-	NetworkInstance  string      `json:"-"`
-	AddressFamily    afiSafiName `json:"address-family"`
-	RouteTableImport string      `json:"route-table-import,omitempty"`
+func (t *tableConnection) XPath() string {
+	return fmt.Sprintf(
+		"network-instance[name=%s]/table-connections/table-connection[source-protocol=%s][destination-protocol=%s][address-family=%s]",
+		t.NetworkInstance, t.SourceProtocol, t.DestinationProtocol, t.AddressFamily)
 }
 
-func (t *bgpRibTable) Key() afiSafiName { return t.AddressFamily }
-
-func (t *bgpRibTable) XPath() string {
-	return fmt.Sprintf("network-instance[name=%s]/protocols/bgp/rib-management/table[address-family=%s]", t.NetworkInstance, t.AddressFamily)
+// tableConnections reads the table-connections subtree so EnsureBGP can find
+// redistribution entries the user no longer wants. Only the key leaves are decoded;
+// they identify stale entries to delete.
+type tableConnections struct {
+	NetworkInstance string                 `json:"-"`
+	TableConnection []tableConnectionEntry `json:"table-connection,omitempty"`
 }
 
-// toAFName converts a BGPAddressFamilyType to the module-qualified SR Linux
-// address-family identity used as the rib-management/table list key.
-func toAFName(af v1alpha1.BGPAddressFamilyType) (afiSafiName, error) {
+func (t *tableConnections) XPath() string {
+	return fmt.Sprintf("network-instance[name=%s]/table-connections", t.NetworkInstance)
+}
+
+type tableConnectionEntry struct {
+	SourceProtocol      string `json:"source-protocol"`
+	DestinationProtocol string `json:"destination-protocol"`
+	AddressFamily       string `json:"address-family"`
+}
+
+// localName strips a module prefix (e.g. "srl_nokia-common:static") from an
+// identityref value so stale-entry comparison works against the bare key form.
+func localName(s string) string {
+	if _, after, found := strings.Cut(s, ":"); found {
+		return after
+	}
+	return s
+}
+
+// toTableConnectionAF converts a BGPAddressFamilyType to the SR Linux table-connection
+// address-family enum ("ipv4"/"ipv6"). Unlike the bgp afi-safi list, this leaf is a
+// plain enumeration, not the module-qualified identity.
+func toTableConnectionAF(af v1alpha1.BGPAddressFamilyType) (string, error) {
 	switch af {
 	case v1alpha1.BGPAddressFamilyIpv4Unicast:
-		return afiSafiIPv4Unicast, nil
+		return addressFamilyIPv4, nil
 	case v1alpha1.BGPAddressFamilyIpv6Unicast:
-		return afiSafiIPv6Unicast, nil
+		return addressFamilyIPv6, nil
 	default:
 		return "", apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
 			Field:       "spec.addressFamilies",
-			Description: fmt.Sprintf("unsupported address family %q for static-route redistribution", af),
+			Description: fmt.Sprintf("unsupported address family %q for route redistribution", af),
 		})
 	}
 }

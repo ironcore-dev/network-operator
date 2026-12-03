@@ -50,16 +50,15 @@ func captureBGP(t *testing.T, fn func(p *Provider) error) []gnmiext.DataElement 
 }
 
 // captureBGPWithCurrent is like captureBGP but lets the test seed the device's
-// current state: populate fills the *bgpContainer passed to GetConfig so the
-// stale-deletion loop in EnsureBGP sees entries the desired spec no longer wants.
-func captureBGPWithCurrent(t *testing.T, populate func(*bgpContainer), fn func(p *Provider) error) []gnmiext.DataElement {
+// current state: populate is called with each element passed to GetConfig (a
+// *bgpContainer and a *tableConnections) so the stale-deletion loops in EnsureBGP see
+// entries the desired spec no longer wants.
+func captureBGPWithCurrent(t *testing.T, populate func(gnmiext.DataElement), fn func(p *Provider) error) []gnmiext.DataElement {
 	t.Helper()
 	var captured []gnmiext.DataElement
 	mock := &gnmiext.ClientMock{
 		GetConfigFunc: func(_ context.Context, els ...gnmiext.DataElement) error {
-			if c, ok := els[0].(*bgpContainer); ok {
-				populate(c)
-			}
+			populate(els[0])
 			return nil
 		},
 		DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
@@ -186,17 +185,10 @@ func TestEnsureBGPMultipath(t *testing.T) {
 }
 
 func TestEnsureBGPRejectsUnsupportedFields(t *testing.T) {
-	policyRef := v1alpha1.LocalObjectReference{Name: "rp"}
 	tests := map[string]v1alpha1.BGPSpec{
 		"l2vpnEvpn": {
 			ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1",
 			AddressFamilies: &v1alpha1.BGPAddressFamilies{L2vpnEvpn: &v1alpha1.BGPL2vpnEvpn{}},
-		},
-		"redistributeDirect": {
-			ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1",
-			AddressFamilies: &v1alpha1.BGPAddressFamilies{Ipv4Unicast: &v1alpha1.BGPUnicastAddressFamily{
-				RedistributeDirectRoutes: &v1alpha1.BGPRedistributeDirectRoutes{RoutingPolicyRef: policyRef},
-			}},
 		},
 		"aggregateAddresses": {
 			ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1",
@@ -216,6 +208,17 @@ func TestEnsureBGPRejectsUnsupportedFields(t *testing.T) {
 	}
 }
 
+// findTableConnection returns the queued table-connection patch for the given source
+// protocol, or nil if none was queued.
+func findTableConnection(els []gnmiext.DataElement, source string) *tableConnection {
+	for _, el := range els {
+		if tc, ok := el.(*tableConnection); ok && tc.SourceProtocol == source && len(tc.ImportPolicy) > 0 {
+			return tc
+		}
+	}
+	return nil
+}
+
 func TestEnsureBGPRedistributeStatic(t *testing.T) {
 	policy := &v1alpha1.RoutingPolicy{}
 	policy.Spec.Name = "redistribute-static-ipv4"
@@ -232,16 +235,43 @@ func TestEnsureBGPRedistributeStatic(t *testing.T) {
 
 	els := captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
 
-	c := findContainer(t, els)
-	if c.RibManagement == nil {
-		t.Fatal("expected RibManagement to be set")
+	tc := findTableConnection(els, sourceProtocolStatic)
+	if tc == nil {
+		t.Fatalf("expected a static table-connection to be queued, got %+v", els)
 	}
-	entry, ok := c.RibManagement.Table.Get(afiSafiIPv4Unicast)
-	if !ok {
-		t.Fatalf("expected rib-management/table entry for %s, got %+v", afiSafiIPv4Unicast, c.RibManagement)
+	if tc.DestinationProtocol != destinationProtocolBGP || tc.AddressFamily != addressFamilyIPv4 || tc.NetworkInstance != defaultNetworkInstance {
+		t.Fatalf("unexpected table-connection key: %+v", tc)
 	}
-	if entry.RouteTableImport != "redistribute-static-ipv4" {
-		t.Fatalf("expected route-table-import %q, got %q", "redistribute-static-ipv4", entry.RouteTableImport)
+	if len(tc.ImportPolicy) != 1 || tc.ImportPolicy[0] != "redistribute-static-ipv4" {
+		t.Fatalf("expected import-policy [redistribute-static-ipv4], got %v", tc.ImportPolicy)
+	}
+}
+
+func TestEnsureBGPRedistributeDirect(t *testing.T) {
+	policy := &v1alpha1.RoutingPolicy{}
+	policy.Spec.Name = "redistribute-direct-ipv4"
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+		},
+	})
+	req.RedistributeDirectRoutePolicies = map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy{
+		v1alpha1.BGPAddressFamilyIpv4Unicast: policy,
+	}
+
+	els := captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
+
+	tc := findTableConnection(els, sourceProtocolLocal)
+	if tc == nil {
+		t.Fatalf("expected a local table-connection to be queued, got %+v", els)
+	}
+	if tc.DestinationProtocol != destinationProtocolBGP || tc.AddressFamily != addressFamilyIPv4 || tc.NetworkInstance != defaultNetworkInstance {
+		t.Fatalf("unexpected table-connection key: %+v", tc)
+	}
+	if len(tc.ImportPolicy) != 1 || tc.ImportPolicy[0] != "redistribute-direct-ipv4" {
+		t.Fatalf("expected import-policy [redistribute-direct-ipv4], got %v", tc.ImportPolicy)
 	}
 }
 
@@ -263,9 +293,11 @@ func TestEnsureBGPRemovesStaleAfiSafi(t *testing.T) {
 			Ipv4Unicast: unicastAF(true, nil),
 		},
 	})
-	els := captureBGPWithCurrent(t, func(c *bgpContainer) {
-		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable})
-		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv6Unicast, AdminState: AdminStEnable})
+	els := captureBGPWithCurrent(t, func(el gnmiext.DataElement) {
+		if c, ok := el.(*bgpContainer); ok {
+			c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable})
+			c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv6Unicast, AdminState: AdminStEnable})
+		}
 	}, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
 
 	var deletedV4, deletedV6 *afiSafi
@@ -298,8 +330,10 @@ func TestEnsureBGPRemovesStaleMultipath(t *testing.T) {
 			Ipv4Unicast: unicastAF(true, nil),
 		},
 	})
-	els := captureBGPWithCurrent(t, func(c *bgpContainer) {
-		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable, Multipath: &multipath{}})
+	els := captureBGPWithCurrent(t, func(el gnmiext.DataElement) {
+		if c, ok := el.(*bgpContainer); ok {
+			c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable, Multipath: &multipath{}})
+		}
 	}, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
 
 	var mp *afiSafiMultipath
@@ -319,7 +353,7 @@ func TestEnsureBGPRemovesStaleMultipath(t *testing.T) {
 	}
 }
 
-func TestEnsureBGPRemovesStaleRibManagement(t *testing.T) {
+func TestEnsureBGPRemovesStaleTableConnection(t *testing.T) {
 	req := bgpReq(v1alpha1.BGPSpec{
 		ASNumber: intstr.FromInt32(65000),
 		RouterID: "10.0.0.1",
@@ -327,23 +361,36 @@ func TestEnsureBGPRemovesStaleRibManagement(t *testing.T) {
 			Ipv4Unicast: unicastAF(true, nil),
 		},
 	})
-	els := captureBGPWithCurrent(t, func(c *bgpContainer) {
-		c.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable})
-		c.RibManagement = &bgpRibManagement{}
-		c.RibManagement.Table.Set(&bgpRibTable{AddressFamily: afiSafiIPv4Unicast, RouteTableImport: "old-policy"})
+	// Seed a static redistribution entry the desired spec no longer wants, plus a
+	// static->isis entry this provider does not manage and must not touch. The device
+	// echoes identity keys module-qualified, so use that form here.
+	els := captureBGPWithCurrent(t, func(el gnmiext.DataElement) {
+		switch e := el.(type) {
+		case *bgpContainer:
+			e.AfiSafi.Set(&afiSafi{AfiSafiName: afiSafiIPv4Unicast, AdminState: AdminStEnable})
+		case *tableConnections:
+			e.TableConnection = []tableConnectionEntry{
+				{SourceProtocol: "srl_nokia-common:static", DestinationProtocol: "srl_nokia-common:bgp", AddressFamily: "ipv4"},
+				{SourceProtocol: "srl_nokia-common:static", DestinationProtocol: "srl_nokia-common:isis", AddressFamily: "ipv4"},
+			}
+		}
 	}, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) })
 
-	var tbl *bgpRibTable
+	var deleted *tableConnection
 	for _, el := range els {
-		if t2, ok := el.(*bgpRibTable); ok {
-			tbl = t2
+		if tc, ok := el.(*tableConnection); ok && len(tc.ImportPolicy) == 0 {
+			if deleted != nil {
+				t.Fatalf("only the managed static->bgp entry must be deleted, got extra %+v", tc)
+			}
+			deleted = tc
 		}
 	}
-	if tbl == nil {
-		t.Fatal("expected stale rib-management table entry to be deleted")
+	if deleted == nil {
+		t.Fatal("expected stale static table-connection to be deleted")
 	}
-	if tbl.AddressFamily != afiSafiIPv4Unicast || tbl.NetworkInstance != defaultNetworkInstance {
-		t.Fatalf("unexpected rib-management delete target: %+v", tbl)
+	if deleted.SourceProtocol != sourceProtocolStatic || deleted.DestinationProtocol != destinationProtocolBGP ||
+		deleted.AddressFamily != addressFamilyIPv4 || deleted.NetworkInstance != defaultNetworkInstance {
+		t.Fatalf("unexpected table-connection delete target: %+v", deleted)
 	}
 }
 
