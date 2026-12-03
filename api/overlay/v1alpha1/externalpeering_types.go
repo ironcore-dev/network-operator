@@ -156,7 +156,7 @@ type PolicyConditions struct {
 	// +optional
 	MatchPrefixSet *PrefixSetMatchCondition `json:"matchPrefixSet,omitempty"`
 
-	// MatchCommunitySet matches routes against a CommunitySet resource.
+	// MatchCommunitySet matches routes against a CommunitySet resource of type Standard.
 	// +optional
 	MatchCommunitySet *CommunitySetMatchCondition `json:"matchCommunitySet,omitempty"`
 
@@ -220,16 +220,9 @@ type CommunitySetTemplate struct {
 	Spec CommunitySetSpec `json:"spec"`
 }
 
-// CommunitySetSpec defines the desired state of CommunitySet.
+// CommunitySetSpec defines the desired state of CommunitySet. Its type is given by the
+// condition using it: Standard for matchCommunitySet, Extended for matchExtendedCommunitySet.
 type CommunitySetSpec struct {
-	// Type is the type of the CommunitySet. It can be either "Standard" (a
-	// standard BGP community-list) or "Extended" (an extended community-list).
-	// Immutable.
-	// +required
-	// +kubebuilder:default=Standard
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Type is immutable"
-	Type corev1alpha1.CommunitySetType `json:"type"`
-
 	// Members is the ordered list of community-list entries.
 	// +required
 	// +listType=map

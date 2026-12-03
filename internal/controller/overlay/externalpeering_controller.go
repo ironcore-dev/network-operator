@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/events"
@@ -62,6 +64,9 @@ type ExternalPeeringReconciler struct {
 // +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=bgppeers,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=vrfs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=prefixsets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=communitysets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
@@ -86,7 +91,7 @@ func (r *ExternalPeeringReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 	if !p.DeletionTimestamp.IsZero() {
 		if controllerutil.ContainsFinalizer(p, overlayv1alpha1.FinalizerName) {
-			done, err := r.release(ctx, p, nil)
+			done, err := r.release(ctx, p, keep{})
 			if err != nil {
 				log.Error(err, "Failed to finalize resource")
 				return ctrl.Result{}, err
@@ -178,7 +183,7 @@ func (r *ExternalPeeringReconciler) SetupWithManager(ctx context.Context, mgr ct
 		return fmt.Errorf("failed to create label selector predicate: %w", err)
 	}
 
-	for _, obj := range []client.Object{&poolv1alpha1.Claim{}, &v1alpha1.Interface{}, &v1alpha1.BGP{}} {
+	for _, obj := range []client.Object{&v1alpha1.BGP{}, &v1alpha1.CommunitySet{}, &poolv1alpha1.Claim{}, &v1alpha1.Interface{}, &v1alpha1.PrefixSet{}, &v1alpha1.RoutingPolicy{}} {
 		if err := mgr.GetFieldIndexer().IndexField(ctx, obj, externalPeeringOwnerUIDKey, externalPeeringOwnerUIDs); err != nil {
 			return err
 		}
@@ -187,6 +192,16 @@ func (r *ExternalPeeringReconciler) SetupWithManager(ctx context.Context, mgr ct
 	if err := mgr.GetFieldIndexer().IndexField(ctx, &v1alpha1.BGPPeer{}, v1alpha1.ControllerOwnerUIDKey, controllerOwnerUIDs); err != nil {
 		return err
 	}
+
+	// changed passes creations, deletions, and updates of the spec or owner references.
+	changed := predicate.Or(
+		predicate.GenerationChangedPredicate{},
+		predicate.Funcs{
+			UpdateFunc: func(e event.UpdateEvent) bool {
+				return !equality.Semantic.DeepEqual(e.ObjectOld.GetOwnerReferences(), e.ObjectNew.GetOwnerReferences())
+			},
+		},
+	)
 
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&overlayv1alpha1.ExternalPeering{}).
@@ -210,32 +225,34 @@ func (r *ExternalPeeringReconciler) SetupWithManager(ctx context.Context, mgr ct
 		Watches(
 			&v1alpha1.Interface{},
 			handler.EnqueueRequestsFromMapFunc(r.interfaceToExternalPeerings),
-			builder.WithPredicates(predicate.Or(
-				predicate.GenerationChangedPredicate{},
-				predicate.Funcs{
-					UpdateFunc: func(e event.UpdateEvent) bool {
-						return !equality.Semantic.DeepEqual(e.ObjectOld.GetOwnerReferences(), e.ObjectNew.GetOwnerReferences())
-					},
-					GenericFunc: func(event.GenericEvent) bool { return false },
-				},
-			)),
+			builder.WithPredicates(changed),
 		).
 		// Watches enqueues ExternalPeerings when their BGP instance, or the default BGP instance
 		// of a selected Device, is created, deleted, or its spec or owner references change.
 		Watches(
 			&v1alpha1.BGP{},
 			handler.EnqueueRequestsFromMapFunc(r.bgpToExternalPeerings),
-			builder.WithPredicates(predicate.Or(
-				predicate.GenerationChangedPredicate{},
-				predicate.Funcs{
-					UpdateFunc: func(e event.UpdateEvent) bool {
-						return !equality.Semantic.DeepEqual(e.ObjectOld.GetOwnerReferences(), e.ObjectNew.GetOwnerReferences())
-					},
-					GenericFunc: func(event.GenericEvent) bool { return false },
-				},
-			)),
+			builder.WithPredicates(changed),
 		).
 		Owns(&v1alpha1.BGPPeer{}).
+		// RoutingPolicy/PrefixSet/CommunitySet carry non-controlling owner references
+		// (they may be shared across ExternalPeerings), so Owns() would not re-enqueue.
+		// Watch them explicitly and enqueue every owning ExternalPeering on change.
+		Watches(
+			&v1alpha1.RoutingPolicy{},
+			handler.EnqueueRequestForOwner(mgr.GetScheme(), mgr.GetRESTMapper(), &overlayv1alpha1.ExternalPeering{}),
+			builder.WithPredicates(changed),
+		).
+		Watches(
+			&v1alpha1.PrefixSet{},
+			handler.EnqueueRequestForOwner(mgr.GetScheme(), mgr.GetRESTMapper(), &overlayv1alpha1.ExternalPeering{}),
+			builder.WithPredicates(changed),
+		).
+		Watches(
+			&v1alpha1.CommunitySet{},
+			handler.EnqueueRequestForOwner(mgr.GetScheme(), mgr.GetRESTMapper(), &overlayv1alpha1.ExternalPeering{}),
+			builder.WithPredicates(changed),
+		).
 		Watches(
 			&v1alpha1.Device{},
 			handler.EnqueueRequestsFromMapFunc(r.devicesToExternalPeerings),
@@ -280,7 +297,7 @@ func (r *ExternalPeeringReconciler) reconcile(ctx context.Context, peering *over
 		})
 		// Deletion and owner reference events of the released resources re-enqueue
 		// this ExternalPeering until the release is complete.
-		_, err := r.release(ctx, peering, nil)
+		_, err := r.release(ctx, peering, keep{})
 		return err
 	}
 
@@ -301,10 +318,16 @@ func (r *ExternalPeeringReconciler) reconcile(ctx context.Context, peering *over
 
 	pending := false
 	var errs []error
-	// Range by index only — list.Items are value types; using the second loop
-	// variable would copy the entire struct on each iteration.
+	// Resources of selected Devices are kept, even if their reconciliation failed, to not tear
+	// down their sessions. Policy resources of a Device are only released once its BGPPeer
+	// is configured with the policies materialised this pass; until then the Device stays pending.
+	k := keep{devices: sets.New[string](), claims: sets.New[string](), policies: sets.New[string](), pending: sets.New[string]()}
 	for i := range devices.Items {
 		device := &devices.Items[i]
+		claimName := "external-peering-" + hash(string(device.UID), peering.Spec.Peering.SourceAddress.Name) + "-lo"
+		k.devices.Insert(device.Name)
+		k.claims.Insert(claimName)
+		k.pending.Insert(device.Name)
 
 		// TODO: Consider caching VRFs per device to avoid repeated API calls.
 		vrfs := &v1alpha1.VRFList{}
@@ -336,7 +359,6 @@ func (r *ExternalPeeringReconciler) reconcile(ctx context.Context, peering *over
 		}
 		vrf := &vrfs.Items[0]
 
-		claimName := "external-peering-" + hash(string(device.UID), peering.Spec.Peering.SourceAddress.Name) + "-lo"
 		claim, err := r.reconcileLoopbackClaim(ctx, peering, claimName)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("device %q: %w", device.Name, err))
@@ -363,15 +385,27 @@ func (r *ExternalPeeringReconciler) reconcile(ctx context.Context, peering *over
 			continue
 		}
 
-		if err := r.reconcileBGPPeer(ctx, peering, device, bgp, intf); err != nil {
+		bgpPeerAddressFamilies, err := r.reconcileBGPPeerAddressFamilies(ctx, peering, device, k.policies)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("device %q: %w", device.Name, err))
+			continue
+		}
+		peer, err := r.reconcileBGPPeer(ctx, peering, device, bgp, bgpPeerAddressFamilies, intf)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("device %q: %w", device.Name, err))
+			continue
+		}
+		// The BGPPeer controller configures the device only once the referenced RoutingPolicies
+		// are ready; until then the device keeps using, and this peering keeps, the previous ones.
+		if conditions.IsConfigured(peer) {
+			k.pending.Delete(device.Name)
 		}
 	}
-	// Release the resources of Devices that are no longer selected. Resources of selected
-	// Devices are kept, even if their reconciliation failed, to not tear down their sessions.
-	// Deletion and owner reference events of the released resources re-enqueue
-	// this ExternalPeering until the release is complete.
-	if _, err := r.release(ctx, peering, devices.Items); err != nil {
+
+	// Release everything not in k, e.g. resources of deselected Devices and policies renamed by
+	// a template change. Deletion and owner reference events of the released resources
+	// re-enqueue this ExternalPeering until the release is complete.
+	if _, err := r.release(ctx, peering, k); err != nil {
 		errs = append(errs, err)
 	}
 	if len(errs) > 0 {
@@ -592,8 +626,265 @@ func (r *ExternalPeeringReconciler) reconcileBGP(ctx context.Context, peering *o
 	return bgp, nil
 }
 
+// contentHash returns a deterministic hex-encoded sha256 over the device UID and
+// the JSON encoding of spec. Two identical template specs on the same device hash
+// to the same value, which is used to deduplicate the device-scoped resources they
+// materialise into. Callers slice the result to fit each resource's name limit.
+func contentHash(uid types.UID, spec any) (string, error) {
+	b, err := json.Marshal(spec)
+	if err != nil {
+		return "", fmt.Errorf("marshalling spec for hashing: %w", err)
+	}
+	sum := sha256.Sum256([]byte(string(uid) + "/" + string(b)))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// keep describes the resources release must retain. The zero value releases everything.
+type keep struct {
+	// devices are the selected Devices whose BGPPeers, BGP instances, and Interfaces are kept.
+	devices sets.Set[string]
+	// claims are the names of the kept loopback address Claims.
+	claims sets.Set[string]
+	// policies are the names of the PrefixSets, CommunitySets, and RoutingPolicies materialised this pass.
+	policies sets.Set[string]
+	// pending are the selected Devices whose BGPPeer was not updated this pass; their
+	// policy resources may still be referenced and are kept.
+	pending sets.Set[string]
+}
+
+// reconcilePrefixSet materialises an inline PrefixSet template into a device-scoped
+// PrefixSet named by a content hash, deduplicating identical templates on the device.
+// It returns the device-level name to reference from a RoutingPolicy. The name is recorded
+// in policies so the CR is not released; a name already recorded is not reconciled again.
+func (r *ExternalPeeringReconciler) reconcilePrefixSet(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, device *v1alpha1.Device, tmpl overlayv1alpha1.PrefixSetSpec, policies sets.Set[string]) (string, error) {
+	h, err := contentHash(device.UID, tmpl)
+	if err != nil {
+		return "", err
+	}
+	name := "externalpeering-prefixset-" + h[:26]
+	if policies.Has(name) {
+		return name, nil
+	}
+	ps := &v1alpha1.PrefixSet{
+		Name:      name,
+		Namespace: peering.Namespace,
+	}
+	res, err := controllerutil.CreateOrUpdate(ctx, r.Client, ps, func() error {
+		if !ps.DeletionTimestamp.IsZero() {
+			return fmt.Errorf("prefix set %q is being deleted", ps.Name)
+		}
+		if ps.Labels == nil {
+			ps.Labels = make(map[string]string)
+		}
+		ps.Labels[overlayv1alpha1.ExternalPeeringLabel] = overlayv1alpha1.ExternalPeeringSharedLabelValue
+		ps.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
+		ps.Spec.Name = "ep-ps-" + h[:26]
+		ps.Spec.Entries = tmpl.Entries
+		return controllerutil.SetOwnerReference(peering, ps, r.Scheme, controllerutil.WithBlockOwnerDeletion(true))
+	})
+	if err != nil {
+		return "", fmt.Errorf("reconciling prefix set %s: %w", name, err)
+	}
+	if res == controllerutil.OperationResultCreated {
+		r.Recorder.Eventf(peering, nil, "Normal", "PrefixSetCreated", "Reconcile", "Created prefix set %s", name)
+	}
+	policies.Insert(name)
+	return name, nil
+}
+
+// reconcileCommunitySet materialises an inline CommunitySet template into a device-scoped
+// CommunitySet of the given type, which follows from the match condition using it. It is named
+// by a content hash, deduplicating identical templates of the same type on the device.
+// It returns the device-level name to reference from a RoutingPolicy. The name is recorded
+// in policies so the CR is not released; a name already recorded is not reconciled again.
+func (r *ExternalPeeringReconciler) reconcileCommunitySet(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, device *v1alpha1.Device, csType v1alpha1.CommunitySetType, tmpl overlayv1alpha1.CommunitySetSpec, policies sets.Set[string]) (string, error) {
+	// The type is part of the hash: a standard and an extended set with the same members are distinct.
+	h, err := contentHash(device.UID, struct {
+		Type v1alpha1.CommunitySetType
+		Spec overlayv1alpha1.CommunitySetSpec
+	}{csType, tmpl})
+	if err != nil {
+		return "", err
+	}
+	name := "externalpeering-communityset-" + h[:26]
+	if policies.Has(name) {
+		return name, nil
+	}
+	cs := &v1alpha1.CommunitySet{
+		Name:      name,
+		Namespace: peering.Namespace,
+	}
+	res, err := controllerutil.CreateOrUpdate(ctx, r.Client, cs, func() error {
+		if !cs.DeletionTimestamp.IsZero() {
+			return fmt.Errorf("community set %q is being deleted", cs.Name)
+		}
+		if cs.Labels == nil {
+			cs.Labels = make(map[string]string)
+		}
+		cs.Labels[overlayv1alpha1.ExternalPeeringLabel] = overlayv1alpha1.ExternalPeeringSharedLabelValue
+		cs.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
+		cs.Spec.Name = "ep-cs-" + h[:26]
+		cs.Spec.Type = csType
+		cs.Spec.Members = tmpl.Members
+		return controllerutil.SetOwnerReference(peering, cs, r.Scheme, controllerutil.WithBlockOwnerDeletion(true))
+	})
+	if err != nil {
+		return "", fmt.Errorf("reconciling community set %s: %w", name, err)
+	}
+	if res == controllerutil.OperationResultCreated {
+		r.Recorder.Eventf(peering, nil, "Normal", "CommunitySetCreated", "Reconcile", "Created community set %s", name)
+	}
+	policies.Insert(name)
+	return name, nil
+}
+
+// reconcileRoutingPolicy materialises an inline RoutingPolicy template into a device-scoped
+// RoutingPolicy named by a content hash. Each statement's nested PrefixSet/CommunitySet
+// templates are materialised first (see reconcilePrefixSet/reconcileCommunitySet) and the
+// inline match conditions are rewritten into references to those device-scoped resources.
+// It returns the device-level name to reference from a BGPPeer address family. The
+// RoutingPolicy name and every nested PrefixSet/CommunitySet name are recorded in policies
+// so those CRs are not released; a name already recorded is not reconciled again.
+func (r *ExternalPeeringReconciler) reconcileRoutingPolicy(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, device *v1alpha1.Device, tmpl overlayv1alpha1.RoutingPolicyTemplate, policies sets.Set[string]) (string, error) {
+	h, err := contentHash(device.UID, tmpl.Spec)
+	if err != nil {
+		return "", err
+	}
+	name := "externalpeering-routingpolicy-" + h[:32]
+	if policies.Has(name) {
+		return name, nil
+	}
+	statements := make([]v1alpha1.PolicyStatement, 0, len(tmpl.Spec.Statements))
+	for i := range tmpl.Spec.Statements {
+		src := &tmpl.Spec.Statements[i]
+		stmt := v1alpha1.PolicyStatement{Sequence: src.Sequence}
+
+		// Actions are structurally identical twin types between the overlay and core
+		// APIs; copy them wholesale via a JSON round-trip so nested optional fields are
+		// carried without hand-maintaining a field-by-field copy as the types evolve.
+		if err := convert(src.Actions, &stmt.Actions); err != nil {
+			return "", fmt.Errorf("converting policy actions: %w", err)
+		}
+
+		if src.Conditions != nil {
+			conds := &v1alpha1.PolicyConditions{}
+			if c := src.Conditions.MatchPrefixSet; c != nil {
+				set, err := r.reconcilePrefixSet(ctx, peering, device, c.PrefixSet.Template.Spec, policies)
+				if err != nil {
+					return "", err
+				}
+				conds.MatchPrefixSet = &v1alpha1.PrefixSetMatchCondition{PrefixSetRef: v1alpha1.LocalObjectReference{Name: set}}
+			}
+			if c := src.Conditions.MatchCommunitySet; c != nil {
+				set, err := r.reconcileCommunitySet(ctx, peering, device, v1alpha1.CommunitySetTypeStandard, c.CommunitySet.Template.Spec, policies)
+				if err != nil {
+					return "", err
+				}
+				conds.MatchCommunitySet = &v1alpha1.CommunitySetMatchCondition{
+					CommunitySetRef: v1alpha1.LocalObjectReference{Name: set},
+					MatchSetOption:  c.MatchSetOption,
+				}
+			}
+			if c := src.Conditions.MatchExtendedCommunitySet; c != nil {
+				set, err := r.reconcileCommunitySet(ctx, peering, device, v1alpha1.CommunitySetTypeExtended, c.CommunitySet.Template.Spec, policies)
+				if err != nil {
+					return "", err
+				}
+				conds.MatchExtendedCommunitySet = &v1alpha1.CommunitySetMatchCondition{
+					CommunitySetRef: v1alpha1.LocalObjectReference{Name: set},
+					MatchSetOption:  c.MatchSetOption,
+				}
+			}
+			stmt.Conditions = conds
+		}
+		statements = append(statements, stmt)
+	}
+
+	rp := &v1alpha1.RoutingPolicy{
+		Name:      name,
+		Namespace: peering.Namespace,
+	}
+	res, err := controllerutil.CreateOrUpdate(ctx, r.Client, rp, func() error {
+		if !rp.DeletionTimestamp.IsZero() {
+			return fmt.Errorf("routing policy %q is being deleted", rp.Name)
+		}
+		if rp.Labels == nil {
+			rp.Labels = make(map[string]string)
+		}
+		rp.Labels[overlayv1alpha1.ExternalPeeringLabel] = overlayv1alpha1.ExternalPeeringSharedLabelValue
+		rp.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
+		rp.Spec.Name = "ep-rp-" + h[:32]
+		rp.Spec.Statements = statements
+		return controllerutil.SetOwnerReference(peering, rp, r.Scheme, controllerutil.WithBlockOwnerDeletion(true))
+	})
+	if err != nil {
+		return "", fmt.Errorf("reconciling routing policy %s: %w", name, err)
+	}
+	if res == controllerutil.OperationResultCreated {
+		r.Recorder.Eventf(peering, nil, "Normal", "RoutingPolicyCreated", "Reconcile", "Created routing policy %s", name)
+	}
+	policies.Insert(name)
+	return name, nil
+}
+
+// convert copies src into dst by JSON round-trip. It is used to translate between the
+// overlay and core APIs' structurally identical twin types (e.g. PolicyActions).
+func convert(src, dst any) error {
+	b, err := json.Marshal(src)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, dst)
+}
+
+// reconcileBGPPeerAddressFamilies creates or updates the BGP peer address families for the external peering on the given device.
+// For each address family configured on the peering it materialises the inbound/outbound RoutingPolicy templates
+// (including their nested PrefixSet/CommunitySet templates, deduplicated per device) and returns a core
+// BGPPeerAddressFamilies referencing them, or nil when the peering specifies no address families.
+func (r *ExternalPeeringReconciler) reconcileBGPPeerAddressFamilies(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, device *v1alpha1.Device, policies sets.Set[string]) (*v1alpha1.BGPPeerAddressFamilies, error) {
+	src := peering.Spec.Peering.AddressFamilies
+	if src == nil {
+		return nil, nil //nolint:nilnil // no address families configured
+	}
+
+	family := func(af *overlayv1alpha1.BGPPeerAddressFamily) (*v1alpha1.BGPPeerAddressFamily, error) {
+		if af == nil {
+			return nil, nil //nolint:nilnil // slot not configured
+		}
+		out := &v1alpha1.BGPPeerAddressFamily{Enabled: true}
+		if af.InboundRoutingPolicy != nil {
+			name, err := r.reconcileRoutingPolicy(ctx, peering, device, af.InboundRoutingPolicy.Template, policies)
+			if err != nil {
+				return nil, err
+			}
+			out.InboundRoutingPolicyRef = &v1alpha1.LocalObjectReference{Name: name}
+		}
+		if af.OutboundRoutingPolicy != nil {
+			name, err := r.reconcileRoutingPolicy(ctx, peering, device, af.OutboundRoutingPolicy.Template, policies)
+			if err != nil {
+				return nil, err
+			}
+			out.OutboundRoutingPolicyRef = &v1alpha1.LocalObjectReference{Name: name}
+		}
+		return out, nil
+	}
+
+	out := &v1alpha1.BGPPeerAddressFamilies{}
+	var err error
+	if out.Ipv4Unicast, err = family(src.Ipv4Unicast); err != nil {
+		return nil, err
+	}
+	if out.Ipv6Unicast, err = family(src.Ipv6Unicast); err != nil {
+		return nil, err
+	}
+	if out.L2vpnEvpn, err = family(src.L2vpnEvpn); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // reconcileBGPPeer creates or updates the BGP peer for the external peering on the given device.
-func (r *ExternalPeeringReconciler) reconcileBGPPeer(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, device *v1alpha1.Device, bgp *v1alpha1.BGP, intf *v1alpha1.Interface) error {
+func (r *ExternalPeeringReconciler) reconcileBGPPeer(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, device *v1alpha1.Device, bgp *v1alpha1.BGP, addressFamilies *v1alpha1.BGPPeerAddressFamilies, intf *v1alpha1.Interface) (*v1alpha1.BGPPeer, error) {
 	peer := &v1alpha1.BGPPeer{
 		Name:      "external-peering-" + hash(string(peering.UID), string(device.UID)) + "-peer",
 		Namespace: peering.Namespace,
@@ -609,6 +900,7 @@ func (r *ExternalPeeringReconciler) reconcileBGPPeer(ctx context.Context, peerin
 		peer.Spec.AdminState = v1alpha1.AdminStateUp
 		// TODO: Support dynamic listen ranges once BGPPeer can express them; the API currently only accepts a /32.
 		peer.Spec.Address = peering.Spec.Peering.ListenRange.Addr().String()
+		peer.Spec.AddressFamilies = addressFamilies
 		peer.Spec.ASNumber = peering.Spec.Peering.RemoteASNumber
 		peer.Spec.Description = "External Peering"
 		peer.Spec.LocalAddress = &v1alpha1.BGPPeerLocalAddress{InterfaceRef: v1alpha1.LocalObjectReference{Name: intf.Name}}
@@ -618,12 +910,12 @@ func (r *ExternalPeeringReconciler) reconcileBGPPeer(ctx context.Context, peerin
 		return controllerutil.SetControllerReference(peering, peer, r.Scheme)
 	})
 	if err != nil {
-		return fmt.Errorf("reconciling BGP peer %s: %w", peer.Name, err)
+		return nil, fmt.Errorf("reconciling BGP peer %s: %w", peer.Name, err)
 	}
 	if res == controllerutil.OperationResultCreated {
 		r.Recorder.Eventf(peering, nil, "Normal", "BGPPeerCreated", "Reconcile", "Created BGP peer %s", peer.Name)
 	}
-	return nil
+	return peer, nil
 }
 
 // hash returns a deterministic 128-bit hash of the given parts, used to derive names that are
@@ -634,16 +926,10 @@ func hash(parts ...string) string {
 }
 
 // release releases the resources of this ExternalPeering in dependency order: BGPPeers,
-// BGP instances, loopback Interfaces, then address Claims. It waits for each stage to finish.
-// Resources on the given Devices are kept; no Devices release all resources, as done on deletion.
-func (r *ExternalPeeringReconciler) release(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, selected []v1alpha1.Device) (bool, error) {
-	// Claims are not bound to a Device, so the kept Claims are derived from the Device UIDs.
-	devices, claims := sets.New[string](), sets.New[string]()
-	for i := range selected {
-		devices.Insert(selected[i].Name)
-		claims.Insert("external-peering-" + hash(string(selected[i].UID), peering.Spec.Peering.SourceAddress.Name) + "-lo")
-	}
-
+// RoutingPolicies, PrefixSets and CommunitySets, BGP instances, loopback Interfaces, then
+// address Claims. It waits for each stage to finish. Resources described by k are kept;
+// the zero keep releases all resources, as done on deletion.
+func (r *ExternalPeeringReconciler) release(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, k keep) (bool, error) {
 	peers := &v1alpha1.BGPPeerList{}
 	if err := r.List(ctx, peers, client.InNamespace(peering.Namespace), client.MatchingFields{v1alpha1.ControllerOwnerUIDKey: string(peering.UID)}); err != nil {
 		return false, fmt.Errorf("list BGPPeers for ExternalPeering %q: %w", peering.Name, err)
@@ -652,7 +938,7 @@ func (r *ExternalPeeringReconciler) release(ctx context.Context, peering *overla
 	done := true
 	for i := range peers.Items {
 		peer := &peers.Items[i]
-		if devices.Has(peer.Spec.DeviceRef.Name) {
+		if k.devices.Has(peer.Spec.DeviceRef.Name) {
 			continue
 		}
 		done = false
@@ -667,13 +953,73 @@ func (r *ExternalPeeringReconciler) release(ctx context.Context, peering *overla
 	if !done {
 		return false, nil
 	}
-	if done, err := r.releaseBGP(ctx, peering, devices); err != nil || !done {
+	if done, err := r.releasePolicies(ctx, peering, k); err != nil || !done {
 		return done, err
 	}
-	if done, err := r.releaseInterfaces(ctx, peering, devices); err != nil || !done {
+	if done, err := r.releaseBGP(ctx, peering, k.devices); err != nil || !done {
 		return done, err
 	}
-	return r.releaseClaims(ctx, peering, claims)
+	if done, err := r.releaseInterfaces(ctx, peering, k.devices); err != nil || !done {
+		return done, err
+	}
+	return r.releaseClaims(ctx, peering, k.claims)
+}
+
+// releasePolicies releases RoutingPolicies, then the PrefixSets and CommunitySets they
+// reference. A policy resource is kept if it was materialised this pass or its Device is pending.
+func (r *ExternalPeeringReconciler) releasePolicies(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, k keep) (bool, error) {
+	release := func(obj client.Object, device string) (bool, error) {
+		if k.policies.Has(obj.GetName()) || k.pending.Has(device) {
+			return true, nil
+		}
+		released, err := r.releaseSharedResource(ctx, peering, obj)
+		if err != nil {
+			return false, fmt.Errorf("release %T %q: %w", obj, obj.GetName(), err)
+		}
+		return released, nil
+	}
+	owned := client.MatchingFields{externalPeeringOwnerUIDKey: string(peering.UID)}
+
+	policies := &v1alpha1.RoutingPolicyList{}
+	if err := r.List(ctx, policies, client.InNamespace(peering.Namespace), owned); err != nil {
+		return false, fmt.Errorf("list RoutingPolicies for ExternalPeering %q: %w", peering.Name, err)
+	}
+	done := true
+	for i := range policies.Items {
+		released, err := release(&policies.Items[i], policies.Items[i].Spec.DeviceRef.Name)
+		if err != nil {
+			return false, err
+		}
+		done = done && released
+	}
+	if !done {
+		return false, nil
+	}
+
+	prefixSets := &v1alpha1.PrefixSetList{}
+	if err := r.List(ctx, prefixSets, client.InNamespace(peering.Namespace), owned); err != nil {
+		return false, fmt.Errorf("list PrefixSets for ExternalPeering %q: %w", peering.Name, err)
+	}
+	for i := range prefixSets.Items {
+		released, err := release(&prefixSets.Items[i], prefixSets.Items[i].Spec.DeviceRef.Name)
+		if err != nil {
+			return false, err
+		}
+		done = done && released
+	}
+
+	communitySets := &v1alpha1.CommunitySetList{}
+	if err := r.List(ctx, communitySets, client.InNamespace(peering.Namespace), owned); err != nil {
+		return false, fmt.Errorf("list CommunitySets for ExternalPeering %q: %w", peering.Name, err)
+	}
+	for i := range communitySets.Items {
+		released, err := release(&communitySets.Items[i], communitySets.Items[i].Spec.DeviceRef.Name)
+		if err != nil {
+			return false, err
+		}
+		done = done && released
+	}
+	return done, nil
 }
 
 // releaseBGP releases BGP instances found through the ExternalPeering owner index,
