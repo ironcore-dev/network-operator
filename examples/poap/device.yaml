@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and IronCore contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# ConfigMap that holds the NX-OS POAP boot script.
+# Reference this from a Device CR's spec.provisioning.bootScript.configMapRef.
+#
+# The TFTP server serves the script content as serial-<SERIAL>.py.
+# Set OPERATOR_URL to the network-operator provisioning HTTP service address
+# (default port 8080).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nxos-poap-script
+  namespace: network-operator-system
+data:
+  # OPERATOR_URL is passed as an env var so the same script works across environments.
+  # Replace 192.168.1.1 with the actual ClusterIP or LoadBalancer IP of the
+  # network-operator provisioning service.
+  nxos.py: |
+    import os
+    os.environ.setdefault("OPERATOR_URL", "http://192.168.1.1:8080")
+    # Uncomment to skip firmware download during testing:
+    # os.environ["SKIP_IMAGE"] = "true"
+
+    # The script body is loaded from the ConfigMap entry below.
+    # In production, replace this with the full nxos.py content.
+    exec(open("/bootflash/nxos_poap_main.py").read())
+---
+# Device CR example — references the ConfigMap above.
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: Device
+metadata:
+  name: leaf1
+  namespace: network-operator-system
+  labels:
+    networking.metal.ironcore.dev/device-serial: "FDO12345678"
+spec:
+  provider: cisco/nxos
+  endpoint:
+    address: "192.168.1.11:50051"
+    secretRef:
+      name: leaf1-credentials
+  provisioning:
+    image:
+      url: "http://images.example.com/nxos64-cs.10.6.3.F.bin"
+      checksum: "abc123def456..."
+      checksumType: MD5
+    bootScript:
+      configMapRef:
+        name: nxos-poap-script
+        key: nxos.py
