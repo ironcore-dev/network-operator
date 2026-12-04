@@ -1576,4 +1576,191 @@ var _ = Describe("Fabric Controller", func() {
 			}
 		})
 	})
+
+	Context("When reconciling an iBGP overlay with an rr-plane label", func() {
+		const planeLabel = "evpn.networking.metal.ironcore.dev/rr-plane"
+
+		var (
+			loopbackPool *poolv1alpha1.IPAddressPool
+			indexPool    *poolv1alpha1.IndexPool
+			addrSeq      int
+		)
+
+		mkDevice := func(labels map[string]string) *corev1alpha1.Device {
+			addrSeq++
+			d := &corev1alpha1.Device{
+				GenerateName: "plane-dev-",
+				Namespace:    metav1.NamespaceDefault,
+				Labels:       labels,
+				Spec: corev1alpha1.DeviceSpec{
+					Provider: "test-provider",
+					Endpoint: corev1alpha1.Endpoint{Address: fmt.Sprintf("192.168.9.%d:9339", addrSeq)},
+				},
+			}
+			Expect(k8sClient.Create(ctx, d)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, d))).To(Succeed())
+			})
+			return d
+		}
+
+		mkFabric := func() *evpnv1alpha1.Fabric {
+			fabric := &evpnv1alpha1.Fabric{
+				GenerateName: "plane-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: evpnv1alpha1.FabricSpec{
+					DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "role": "spine"}},
+					Loopbacks:      evpnv1alpha1.FabricLoopbacksSpec{IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: loopbackPool.Name}},
+					Underlay: evpnv1alpha1.FabricUnderlaySpec{
+						Protocol:          evpnv1alpha1.UnderlayProtocolOSPF,
+						InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "fabric"}},
+						Addressing:        evpnv1alpha1.FabricUnderlayAddressingSpec{Unnumbered: true},
+					},
+					Overlay: evpnv1alpha1.FabricOverlaySpec{
+						Protocol: evpnv1alpha1.OverlayProtocolIBGP,
+						IBGP: &evpnv1alpha1.FabricIBGPSpec{
+							ASNumber:     intstr.FromInt(65000),
+							RRPlaneLabel: planeLabel,
+							RouteReflectors: []evpnv1alpha1.RouteReflectorGroup{
+								{
+									Name:                 "ga",
+									DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "group": "ga", "role": "spine"}},
+									ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "group": "ga", "role": "leaf"}},
+								},
+								{
+									Name:                 "gb",
+									DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "group": "gb", "role": "spine"}},
+									ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "group": "gb", "role": "leaf"}},
+								},
+							},
+						},
+						RouteTargetAllocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+							Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+						},
+					},
+					BUM: evpnv1alpha1.FabricBUMSpec{
+						Type:                  evpnv1alpha1.BUMTypeMulticast,
+						DefaultMulticastGroup: &defaultMulticastGroup,
+						PIM: &evpnv1alpha1.FabricPIMSpec{
+							AnycastRendezvousPoints: []evpnv1alpha1.AnycastRendezvousPoint{{
+								Name:                 "spine-rp",
+								MulticastGroups:      []corev1alpha1.IPPrefix{defaultMulticastGroup},
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "role": "leaf"}},
+							}},
+						},
+					},
+					VTEP:    evpnv1alpha1.FabricVTEPSpec{DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"plane-fabric": "yes", "role": "leaf"}}},
+					VNIPool: corev1alpha1.TypedLocalObjectReference{APIVersion: poolv1alpha1.GroupVersion.String(), Kind: "IndexPool", Name: indexPool.Name},
+				},
+			}
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, fabric))).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+				Eventually(func(g Gomega) {
+					list := &poolv1alpha1.ClaimList{}
+					g.Expect(k8sClient.List(ctx, list, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+					g.Expect(list.Items).To(BeEmpty())
+				}).Should(Succeed())
+			})
+			return fabric
+		}
+
+		BeforeEach(func() {
+			addrSeq = 0
+			loopbackPool = &poolv1alpha1.IPAddressPool{
+				GenerateName: "plane-loopback-pool-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec:         poolv1alpha1.IPAddressPoolSpec{Prefixes: []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix("10.9.0.0/24")}},
+			}
+			Expect(k8sClient.Create(ctx, loopbackPool)).To(Succeed())
+			DeferCleanup(func() { Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, loopbackPool))).To(Succeed()) })
+
+			indexPool = &poolv1alpha1.IndexPool{
+				GenerateName: "plane-index-pool-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec:         poolv1alpha1.IndexPoolSpec{Ranges: []corev1alpha1.IndexRange{{Start: 64512, End: 65534}}},
+			}
+			Expect(k8sClient.Create(ctx, indexPool)).To(Succeed())
+			DeferCleanup(func() { Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, indexPool))).To(Succeed()) })
+		})
+
+		It("Should fully mesh route reflectors that share an rr-plane label", func() {
+			By("Creating two RR groups of two spines each, labelled by plane")
+			spineA1 := mkDevice(map[string]string{"plane-fabric": "yes", "group": "ga", "role": "spine", planeLabel: "a"})
+			spineA2 := mkDevice(map[string]string{"plane-fabric": "yes", "group": "gb", "role": "spine", planeLabel: "a"})
+			spineB1 := mkDevice(map[string]string{"plane-fabric": "yes", "group": "ga", "role": "spine", planeLabel: "b"})
+			spineB2 := mkDevice(map[string]string{"plane-fabric": "yes", "group": "gb", "role": "spine", planeLabel: "b"})
+			_ = mkDevice(map[string]string{"plane-fabric": "yes", "group": "ga", "role": "leaf"})
+			_ = mkDevice(map[string]string{"plane-fabric": "yes", "group": "gb", "role": "leaf"})
+
+			fabric := mkFabric()
+
+			expectPeer := func(local, remote *corev1alpha1.Device) {
+				Eventually(func(g Gomega) {
+					peer := &corev1alpha1.BGPPeer{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + local.Name + "-" + remote.Name, Namespace: metav1.NamespaceDefault}, peer)).To(Succeed())
+					g.Expect(peer.Spec.DeviceRef.Name).To(Equal(local.Name))
+					g.Expect(peer.Spec.AddressFamilies).NotTo(BeNil())
+					g.Expect(peer.Spec.AddressFamilies.L2vpnEvpn).NotTo(BeNil())
+					g.Expect(peer.Spec.AddressFamilies.L2vpnEvpn.RouteReflectorClient).To(BeFalse())
+				}).Should(Succeed())
+			}
+			expectNoPeer := func(local, remote *corev1alpha1.Device) {
+				Consistently(func(g Gomega) {
+					peer := &corev1alpha1.BGPPeer{}
+					err := k8sClient.Get(ctx, client.ObjectKey{Name: fabric.Name + "-" + local.Name + "-" + remote.Name, Namespace: metav1.NamespaceDefault}, peer)
+					g.Expect(apierrors.IsNotFound(err)).To(BeTrue())
+				}, "1s").Should(Succeed())
+			}
+
+			By("Verifying plane-a RRs are meshed in both directions with rrClient=false")
+			expectPeer(spineA1, spineA2)
+			expectPeer(spineA2, spineA1)
+
+			By("Verifying plane-b RRs are meshed in both directions with rrClient=false")
+			expectPeer(spineB1, spineB2)
+			expectPeer(spineB2, spineB1)
+
+			By("Verifying no cross-plane RR peers exist")
+			expectNoPeer(spineA1, spineB1)
+			expectNoPeer(spineA1, spineB2)
+			expectNoPeer(spineA2, spineB1)
+			expectNoPeer(spineB1, spineA1)
+		})
+
+		It("Should set Ready=False with MissingRRPlaneLabel when a route reflector lacks the plane label", func() {
+			By("Creating RR spines where one lacks the plane label")
+			_ = mkDevice(map[string]string{"plane-fabric": "yes", "group": "ga", "role": "spine", planeLabel: "a"})
+			missing := mkDevice(map[string]string{"plane-fabric": "yes", "group": "gb", "role": "spine"})
+			_ = mkDevice(map[string]string{"plane-fabric": "yes", "group": "ga", "role": "leaf"})
+			_ = mkDevice(map[string]string{"plane-fabric": "yes", "group": "gb", "role": "leaf"})
+
+			fabric := mkFabric()
+
+			By("Verifying the Fabric reports Ready=False")
+			// RecomputeReady sets Ready=False when a phase returns a terminal error.
+			// The MissingRRPlaneLabelReason and offending device name are carried in the
+			// recorded Event, not in the Ready condition message.
+			Eventually(func(g Gomega) {
+				f := &evpnv1alpha1.Fabric{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(fabric), f)).To(Succeed())
+				cond := meta.FindStatusCondition(f.Status.Conditions, corev1alpha1.ReadyCondition)
+				g.Expect(cond).NotTo(BeNil())
+				g.Expect(cond.Status).NotTo(Equal(metav1.ConditionTrue))
+			}).Should(Succeed())
+
+			By("Verifying no plane peer is created for the unlabelled route reflector")
+			Consistently(func(g Gomega) {
+				list := &corev1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, list, client.InNamespace(metav1.NamespaceDefault),
+					client.MatchingLabels{evpnv1alpha1.FabricLabel: fabric.Name})).To(Succeed())
+				for _, p := range list.Items {
+					g.Expect(p.Spec.DeviceRef.Name).NotTo(Equal(missing.Name),
+						"no peer should originate from the unlabelled route reflector")
+				}
+			}, "1s").Should(Succeed())
+		})
+	})
 })

@@ -197,6 +197,15 @@ type FabricIBGPSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=64
 	MaximumPaths *int8 `json:"maximumPaths,omitempty"`
+
+	// rrPlaneLabel is the device label key whose value identifies the
+	// redundancy plane of a route reflector. When set, all route reflectors
+	// sharing a plane value are fully meshed as non-client iBGP peers across
+	// route reflector groups. Every route reflector device must carry the
+	// label; a missing label fails reconciliation. When unset, no inter-RR
+	// peering is created.
+	// +optional
+	RRPlaneLabel string `json:"rrPlaneLabel,omitempty"`
 }
 
 // RouteReflectorGroup defines a set of BGP route reflectors and their clients.

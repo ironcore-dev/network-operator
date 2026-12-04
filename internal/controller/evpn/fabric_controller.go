@@ -1064,7 +1064,58 @@ func (r *FabricReconciler) reconcileOverlayBGP(ctx context.Context, fabric *evpn
 			}
 		}
 	}
+
+	if fabric.Spec.Overlay.IBGP.RRPlaneLabel != "" {
+		if err := r.reconcileRRPlaneMesh(ctx, fabric, state); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 	return ctrl.Result{}, nil
+}
+
+// reconcileRRPlaneMesh fully meshes route reflectors that share a plane label as
+// non-client iBGP peers, so routes reflected within one RR group reach the clients
+// of the others. Every route reflector must carry the plane label.
+func (r *FabricReconciler) reconcileRRPlaneMesh(ctx context.Context, fabric *evpnv1alpha1.Fabric, state *ReconcileState) error {
+	planeLabel := fabric.Spec.Overlay.IBGP.RRPlaneLabel
+
+	planes := make(map[string][]*v1alpha1.Device)
+	for _, group := range fabric.Spec.Overlay.IBGP.RouteReflectors {
+		sel, err := metav1.LabelSelectorAsSelector(&group.DeviceSelector)
+		if err != nil {
+			return reconcile.TerminalError(fmt.Errorf("invalid deviceSelector in RR group %q: %w", group.Name, err))
+		}
+		list := &v1alpha1.DeviceList{}
+		if err := r.List(ctx, list, client.InNamespace(fabric.Namespace), client.MatchingLabelsSelector{Selector: sel}); err != nil {
+			return fmt.Errorf("listing RR devices for group %q: %w", group.Name, err)
+		}
+		for i := range list.Items {
+			dev := &list.Items[i]
+			plane, ok := dev.Labels[planeLabel]
+			if !ok {
+				r.Recorder.Eventf(fabric, nil, "Warning", evpnv1alpha1.MissingRRPlaneLabelReason, "Reconcile",
+					"route reflector %q is missing required label %s", dev.Name, planeLabel)
+				return reconcile.TerminalError(fmt.Errorf("route reflector %q is missing required label %s", dev.Name, planeLabel))
+			}
+			planes[plane] = append(planes[plane], dev)
+		}
+	}
+
+	for _, plane := range slices.Sorted(maps.Keys(planes)) {
+		members := planes[plane]
+		slices.SortFunc(members, func(a, b *v1alpha1.Device) int { return cmp.Compare(a.Name, b.Name) })
+		for i := range members {
+			for j := range members {
+				if i == j {
+					continue
+				}
+				if err := r.reconcileBGPPeer(ctx, members[i], members[j], fabric, state, false); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // reconcileBGP creates or updates the overlay BGP instance for a fabric device.

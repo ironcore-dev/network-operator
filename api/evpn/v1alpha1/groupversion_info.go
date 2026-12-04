@@ -108,3 +108,10 @@ const (
 	// vtep-group label while anycastVTEP is enabled.
 	MissingVTEPGroupLabelReason = "MissingVTEPGroupLabel"
 )
+
+// Route reflector plane reason constants.
+const (
+	// MissingRRPlaneLabelReason indicates a route reflector device lacks the
+	// label named by FabricIBGPSpec.RRPlaneLabel.
+	MissingRRPlaneLabelReason = "MissingRRPlaneLabel"
+)
