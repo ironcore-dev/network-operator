@@ -5,6 +5,7 @@ package openconfig
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ironcore-dev/network-operator/internal/apistatus"
@@ -50,12 +51,65 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 		},
 	}
 
-	return p.client.Update(ctx, ni)
+	if err := p.client.Update(ctx, ni); err != nil {
+		return err
+	}
+
+	if req.ImportPolicy != nil || req.ExportPolicy != nil {
+		ap := &NetworkInstanceApplyPolicy{
+			NetworkInstance: spec.Name,
+			Config:          &NetworkInstanceApplyPolicyConfig{},
+		}
+		if req.ImportPolicy != nil {
+			ap.Config.ImportPolicy = []string{req.ImportPolicy.Spec.Name}
+		}
+		if req.ExportPolicy != nil {
+			ap.Config.ExportPolicy = []string{req.ExportPolicy.Spec.Name}
+		}
+		return p.client.Update(ctx, ap)
+	}
+
+	// No import/export policy: clear any apply-policy left from a previous spec.
+	// The network-instance replace above does not touch apply-policy (it is
+	// skipped by the get-and-check when the NI config is unchanged), so a stale
+	// reference would keep the removed policy-definition pinned and block its
+	// deletion. Clear it only when a reference actually exists, to stay
+	// idempotent for VRFs that never had a policy.
+	existing := &NetworkInstanceApplyPolicy{NetworkInstance: spec.Name}
+	if err := p.client.GetConfig(ctx, existing); err != nil {
+		if errors.Is(err, gnmiext.ErrNil) {
+			return nil
+		}
+		return err
+	}
+	if existing.Config == nil || (len(existing.Config.ImportPolicy) == 0 && len(existing.Config.ExportPolicy) == 0) {
+		return nil
+	}
+	return p.client.Delete(ctx, &NetworkInstanceApplyPolicy{NetworkInstance: spec.Name})
 }
 
 func (p *Provider) DeleteVRF(ctx context.Context, req *provider.DeleteVRFRequest) error {
 	ni := &NetworkInstance{Name: req.VRF.Spec.Name}
 	return p.client.Delete(ctx, ni)
+}
+
+// Compile-time assertion.
+var _ gnmiext.DataElement = (*NetworkInstanceApplyPolicy)(nil)
+
+// NetworkInstanceApplyPolicy targets inter-instance-policies/apply-policy for a network-instance.
+type NetworkInstanceApplyPolicy struct {
+	NetworkInstance string                            `json:"-"`
+	Config          *NetworkInstanceApplyPolicyConfig `json:"config,omitempty"`
+}
+
+func (a *NetworkInstanceApplyPolicy) XPath() string {
+	return fmt.Sprintf("openconfig-network-instance:network-instances/network-instance[name=%s]/inter-instance-policies/apply-policy", a.NetworkInstance)
+}
+
+// NetworkInstanceApplyPolicyConfig holds the import/export policy names.
+type NetworkInstanceApplyPolicyConfig struct {
+	ImportPolicy []string `json:"import-policy,omitempty"`
+	ExportPolicy []string `json:"export-policy,omitempty"`
 }
 
 // NetworkInstanceType represents the OpenConfig network-instance type identity.

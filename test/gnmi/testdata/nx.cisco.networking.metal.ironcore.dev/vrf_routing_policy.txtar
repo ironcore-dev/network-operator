@@ -1,0 +1,203 @@
+# VRF with import and export routing policy (NX-OS route-maps on VRF address-family)
+-- routingpolicies/vrf-blue-import --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: vrf-blue-import
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: IMPORT-BLUE
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+-- routingpolicies/vrf-blue-export --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: vrf-blue-export
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: EXPORT-BLUE
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+-- vrfs/vrf-blue --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: VRF
+metadata:
+  name: vrf-blue
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: BLUE
+  importPolicy:
+    name: IMPORT-BLUE
+    statements:
+      - sequence: 10
+        actions:
+          routeDisposition: AcceptRoute
+  exportPolicy:
+    name: EXPORT-BLUE
+    statements:
+      - sequence: 10
+        actions:
+          routeDisposition: AcceptRoute
+
+-- state/preload --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "fm-items": {
+      "bgp-items": {
+        "adminSt": "enabled"
+      }
+    }
+  }
+}
+
+-- state/expect --
+
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "fm-items": {
+      "bgp-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "rpm-items": {
+      "rtmap-items": {
+        "Rule-list": [
+          {
+            "name": "EXPORT-BLUE",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "action": "permit",
+                  "order": 10
+                }
+              ]
+            }
+          },
+          {
+            "name": "IMPORT-BLUE",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "action": "permit",
+                  "order": 10
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "inst-items": {
+      "Inst-list": [
+        {
+          "name": "BLUE",
+          "descr": "DME_UNSET_PROPERTY_MARKER",
+          "dom-items": {
+            "Dom-list": [
+              {
+                "name": "BLUE",
+                "rd": "DME_UNSET_PROPERTY_MARKER",
+                "af-items": {
+                  "DomAf-list": [
+                    {
+                      "type": "ipv4-ucast",
+                      "ctrl-items": {
+                        "AfCtrl-list": [
+                          {
+                            "type": "ipv4-ucast",
+                            "rttp-items": {
+                              "RttP-list": [
+                                {
+                                  "type": "import",
+                                  "rtctrlmap-items": {
+                                    "rtMap": "IMPORT-BLUE"
+                                  }
+                                },
+                                {
+                                  "type": "export",
+                                  "rtctrlmap-items": {
+                                    "rtMap": "EXPORT-BLUE"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "ipv6-ucast",
+                      "ctrl-items": {
+                        "AfCtrl-list": [
+                          {
+                            "type": "ipv6-ucast",
+                            "rttp-items": {
+                              "RttP-list": [
+                                {
+                                  "type": "import",
+                                  "rtctrlmap-items": {
+                                    "rtMap": "IMPORT-BLUE"
+                                  }
+                                },
+                                {
+                                  "type": "export",
+                                  "rtctrlmap-items": {
+                                    "rtMap": "EXPORT-BLUE"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
+
+-- state/delete --
+
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "fm-items": {
+      "bgp-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "rpm-items": {
+      "rtmap-items": {
+        "Rule-list": []
+      }
+    },
+    "inst-items": {
+      "Inst-list": []
+    }
+  }
+}

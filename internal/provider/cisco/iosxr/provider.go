@@ -447,6 +447,18 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 		}
 	}
 
+	// Import/export routing policies apply to both the IPv4 and IPv6 unicast
+	// address families (route-target and importPolicy/exportPolicy are mutually
+	// exclusive per the VRF webhook, so they never share a direction container).
+	if req.ImportPolicy != nil {
+		vrf.AddrFamily.IPv4.Unicast.Import.RoutePolicy = req.ImportPolicy.Spec.Name
+		vrf.AddrFamily.IPv6.Unicast.Import.RoutePolicy = req.ImportPolicy.Spec.Name
+	}
+	if req.ExportPolicy != nil {
+		vrf.AddrFamily.IPv4.Unicast.Export.RoutePolicy = req.ExportPolicy.Spec.Name
+		vrf.AddrFamily.IPv6.Unicast.Export.RoutePolicy = req.ExportPolicy.Spec.Name
+	}
+
 	return p.client.Update(ctx, vrf)
 }
 

@@ -3959,6 +3959,7 @@ _Appears in:_
 
 _Appears in:_
 - [RoutingPolicySpec](#routingpolicyspec)
+- [VRFPolicySpec](#vrfpolicyspec)
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
@@ -5145,6 +5146,23 @@ VRF is the Schema for the vrfs API
 | `status` _[VRFStatus](#vrfstatus)_ | status of the resource. This is set and updated automatically.<br />More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status |  | Optional: \{\} <br /> |
 
 
+#### VRFPolicySpec
+
+
+
+VRFPolicySpec defines inline routing policy parameters managed by the VRF controller.
+
+
+
+_Appears in:_
+- [VRFSpec](#vrfspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name is the identifier of the RoutingPolicy on the device.<br />Immutable: it maps 1:1 to the (immutable) RoutingPolicy the controller<br />creates, so renaming in place would wedge reconciliation. To change it,<br />remove the policy and re-add it with the new name. |  | MaxLength: 63 <br />MinLength: 1 <br />Required: \{\} <br /> |
+| `statements` _[PolicyStatement](#policystatement) array_ | Statements is a list of policy statements to apply. |  | MaxItems: 100 <br />MinItems: 1 <br />Required: \{\} <br /> |
+
+
 #### VRFSource
 
 
@@ -5184,6 +5202,8 @@ _Appears in:_
 | `vni` _integer_ | VNI is the VXLAN Network Identifier for the VRF (always an L3).<br />Deprecated: Use the VNI field on the EVPNInstance resource instead. This field will be removed in a future release. |  | Maximum: 1.6777215e+07 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `routeDistinguisher` _string_ | RouteDistinguisher is the route distinguisher for the VRF.<br />Set to "Auto" for automatic derivation (equivalent to "rd auto").<br />Formats supported:<br /> - "Auto" (automatic derivation)<br /> - Type 0: ASN(0-65535):Number(0-4294967295)<br /> - Type 1: IPv4:Number(0-65535)<br /> - Type 2: ASN(65536-4294967295):Number(0-65535)<br />Validation via admission webhook for the VRF type. |  | Optional: \{\} <br /> |
 | `routeTargets` _[RouteTarget](#routetarget) array_ | RouteTargets is the list of route targets for the VRF. |  | Optional: \{\} <br /> |
+| `importPolicy` _[VRFPolicySpec](#vrfpolicyspec)_ | ImportPolicy defines the routing policy for importing routes into this VRF.<br />The controller creates and manages a RoutingPolicy resource automatically. |  | Optional: \{\} <br /> |
+| `exportPolicy` _[VRFPolicySpec](#vrfpolicyspec)_ | ExportPolicy defines the routing policy for exporting routes from this VRF.<br />The controller creates and manages a RoutingPolicy resource automatically. |  | Optional: \{\} <br /> |
 
 
 #### VRFStatus
