@@ -439,6 +439,70 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			}).Should(Succeed())
 		})
 
+		It("pins the EVPNInstance VNI from the dangerously-set-vni label", func() {
+			By("Pinning a VNI outside the Fabric VNI pool via the label before any Interface matches")
+			Eventually(func(g Gomega) {
+				na := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+				if na.Labels == nil {
+					na.Labels = map[string]string{}
+				}
+				na.Labels[evpnv1alpha1.DangerouslySetVNILabel] = "12345"
+				g.Expect(k8sClient.Update(ctx, na)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Creating a matching trunk Interface so the attachment selects a Device")
+			intf := &v1alpha1.Interface{
+				GenerateName: "attachment-interface-",
+				Namespace:    key.Namespace,
+				Labels:       map[string]string{"pod": "ap101"},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceKey.Name},
+					Name:       "Ethernet1/1",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+					Switchport: &v1alpha1.Switchport{Mode: v1alpha1.SwitchportModeTrunk},
+				},
+			}
+			Expect(k8sClient.Create(ctx, intf)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, intf))).To(Succeed())
+			})
+
+			na := &overlayv1alpha1.NetworkAttachment{}
+			Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+
+			By("Realizing the EVPNInstance with the pinned VNI and expected route target")
+			// RouteTarget = ASN(65000):LocalAdministrator, where
+			// LocalAdministrator = (1<<28) | VNI(12345) = 268447801.
+			Eventually(func(g Gomega) {
+				current := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				g.Expect(current.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionTrue),
+					HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(evis.Items[0].Spec.VNI).To(Equal(int32(12345)))
+				g.Expect(evis.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.EVPNRouteTarget{{Value: "65000:268447801", Action: v1alpha1.RouteTargetActionBoth}}))
+			}).Should(Succeed())
+
+			By("Using the pinned VNI for the EVPNInstance rather than the Network's pool-allocated VNI")
+			// Unlike a RoutingDomain, a NetworkAttachment shares a Network whose own
+			// VNI Claim is allocated by the Network controller independently of the
+			// attachment's pin. The label overrides only the attachment's EVPNInstance
+			// VNI, so the Network Claim still exists and holds the pool value (10000),
+			// which must differ from the pinned VNI realized on the EVPNInstance.
+			claims := &poolv1alpha1.ClaimList{}
+			Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkLabel: key.Name})).To(Succeed())
+			Expect(claims.Items).To(HaveLen(1))
+			Expect(claims.Items[0].Status.Value).To(Equal("10000"))
+		})
+
 		It("shares the Network allocation between attachments", func() {
 			By("Creating an unresolved attachment that must not block allocation")
 			unresolved := &overlayv1alpha1.NetworkAttachment{

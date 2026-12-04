@@ -301,6 +301,43 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}
 		})
 
+		It("pins the VNI from the dangerously-set-vni label without allocating a Claim", func() {
+			By("Pinning a VNI via the label and attaching a Device")
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				if rd.Labels == nil {
+					rd.Labels = map[string]string{}
+				}
+				rd.Labels[evpnv1alpha1.DangerouslySetVNILabel] = "12345"
+				g.Expect(k8sClient.Update(ctx, rd)).To(Succeed())
+			}).Should(Succeed())
+			addAttachment(deviceKey, 100)
+
+			By("Realizing the RoutingDomain with the pinned VNI and no Claim")
+			rd := &overlayv1alpha1.RoutingDomain{}
+			routeTarget := fmt.Sprintf("65000:%d", int64(1<<28)|12345)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(evis.Items[0].Spec.VNI).To(Equal(int32(12345)))
+				vrfs := &v1alpha1.VRFList{}
+				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+				g.Expect(vrfs.Items).To(HaveLen(1))
+				g.Expect(vrfs.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}}))
+			}).Should(Succeed())
+
+			By("Not allocating any Claim for the pinned RoutingDomain")
+			claims := &poolv1alpha1.ClaimList{}
+			Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+			Expect(claims.Items).To(BeEmpty())
+		})
+
 		It("cleans up unused routing resources and releases the VNI on deletion", func() {
 			addAttachment(deviceKey, 100)
 			rd, claim := waitReady()

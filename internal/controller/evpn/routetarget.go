@@ -16,12 +16,42 @@ import (
 	"github.com/ironcore-dev/network-operator/internal/conditions"
 )
 
-// computeVNIRouteTarget computes the VNI and auto-derived route target using the Fabric's allocation strategy.
+func computeVNIRouteTargetFromClaim(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim) (vni uint64, rt string, err error) {
+	vni, err = strconv.ParseUint(claim.Status.Value, 10, 24)
+	if err != nil || vni == 0 || vni > 16777214 {
+		conditions.Set(owner, metav1.Condition{
+			Type:    v1alpha1.ReadyCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.InvalidVNIReason,
+			Message: fmt.Sprintf("Claim %q has invalid VNI %q", claim.Name, claim.Status.Value),
+		})
+		return 0, "", reconcile.TerminalError(fmt.Errorf("claim %q has invalid VNI %q", claim.Name, claim.Status.Value))
+	}
+	rt, err = computeVNIRouteTarget(owner, fabric, vni)
+	return vni, rt, err
+}
+
+func computeVNIRouteTargetFromLabel(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, vni string) (uint64, string, error) {
+	v, err := strconv.ParseUint(vni, 10, 24)
+	if err != nil || v == 0 || v > 16777214 {
+		conditions.Set(owner, metav1.Condition{
+			Type:    v1alpha1.ReadyCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.InvalidVNIReason,
+			Message: fmt.Sprintf("Pinned VNI %q is invalid", vni),
+		})
+		return 0, "", reconcile.TerminalError(fmt.Errorf("parse pinned VNI %q: %w", vni, err))
+	}
+	rt, err := computeVNIRouteTarget(owner, fabric, v)
+	return v, rt, err
+}
+
+// computeVNIRouteTarget computes the auto-derived route target for a VNI using the Fabric's allocation strategy.
 // ASNDerived uses the fabric ASN as the Global Administrator (RFC 8365).
 // FixedGlobalAdministrator pins it so the same VNI derives identical route
 // targets across fabrics. Both strategies use a 2-octet Global Administrator
 // to leave room for the 24-bit VNI in the Local Administrator.
-func computeVNIRouteTarget(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim) (vni uint64, rt string, err error) {
+func computeVNIRouteTarget(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, vni uint64) (rt string, err error) {
 	var globalAdministrator uint64
 	allocation := fabric.Spec.Overlay.RouteTargetAllocation
 	switch allocation.Strategy {
@@ -39,7 +69,7 @@ func computeVNIRouteTarget(owner conditions.Setter, fabric *evpnv1alpha1.Fabric,
 				Reason:  evpnv1alpha1.UnsupportedASNumberReason,
 				Message: fmt.Sprintf("Fabric %q has unsupported AS number %q, want 1..65535", fabric.Name, asNumber),
 			})
-			return 0, "", reconcile.TerminalError(fmt.Errorf("fabric %q has unsupported AS number %q, want 1..65535", fabric.Name, asNumber))
+			return "", reconcile.TerminalError(fmt.Errorf("fabric %q has unsupported AS number %q, want 1..65535", fabric.Name, asNumber))
 		}
 		globalAdministrator = asn
 	default:
@@ -49,18 +79,7 @@ func computeVNIRouteTarget(owner conditions.Setter, fabric *evpnv1alpha1.Fabric,
 			Reason:  evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason,
 			Message: fmt.Sprintf("Fabric %q has unsupported route target allocation strategy %q", fabric.Name, allocation.Strategy),
 		})
-		return 0, "", reconcile.TerminalError(fmt.Errorf("fabric %q has unsupported route target allocation strategy %q", fabric.Name, allocation.Strategy))
-	}
-
-	vni, err = strconv.ParseUint(claim.Status.Value, 10, 24)
-	if err != nil || vni == 0 || vni > 16777214 {
-		conditions.Set(owner, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  evpnv1alpha1.InvalidVNIReason,
-			Message: fmt.Sprintf("Claim %q has invalid VNI %q", claim.Name, claim.Status.Value),
-		})
-		return 0, "", reconcile.TerminalError(fmt.Errorf("claim %q has invalid VNI %q", claim.Name, claim.Status.Value))
+		return "", reconcile.TerminalError(fmt.Errorf("fabric %q has unsupported route target allocation strategy %q", fabric.Name, allocation.Strategy))
 	}
 
 	// RFC 8365 divides the 32-bit local administrator as follows:
@@ -72,10 +91,10 @@ func computeVNIRouteTarget(owner conditions.Setter, fabric *evpnv1alpha1.Fabric,
 	//	+------------+------------+------------+----------------+
 	//
 	// A=0 means auto-derived, Type=1 means VXLAN, Domain ID=0, and Service ID is the VNI.
-	localAdministrator := uint32(1<<28) | uint32(vni)
+	localAdministrator := uint32(1<<28) | uint32(vni) // #nosec G115 -- VNI is validated to 1..16777214 by the RoutingDomain webhook and Claim parsing, within uint32.
 
 	// Represent the route target in global-administrator:local-administrator notation.
 	rt = fmt.Sprintf("%d:%d", globalAdministrator, localAdministrator)
 
-	return vni, rt, nil
+	return rt, nil
 }
