@@ -34,4 +34,8 @@ const (
 	// ExternalPeeringLabel is applied to all sub-resources created by an ExternalPeering controller,
 	// linking them back to the owning ExternalPeering resource.
 	ExternalPeeringLabel = "overlay.networking.metal.ironcore.dev/external-peering"
+
+	// ExternalPeeringSharedLabelValue is the value used for all sub-resources created by an ExternalPeering controller,
+	// indicating that they are (potentially) shared between multiple ExternalPeering resources.
+	ExternalPeeringSharedLabelValue = "shared"
 )
