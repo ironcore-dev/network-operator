@@ -8,3 +8,8 @@ metadata:
 spec: 
   routingDomainRef:
     name: routingdomain-sample
+  ipv4:
+    address: 192.0.2.1/24
+    dhcpRelay:
+      servers:
+        - 198.51.100.10
