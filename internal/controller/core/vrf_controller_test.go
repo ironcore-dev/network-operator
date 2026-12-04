@@ -136,5 +136,55 @@ var _ = Describe("VRF Controller", func() {
 				}
 			}).Should(Succeed())
 		})
+
+		It("Should delete the auto-created RoutingPolicy when the inline policy is cleared", func() {
+			polName := name + "-pol"
+			polKey := client.ObjectKey{Name: polName, Namespace: metav1.NamespaceDefault}
+
+			By("Creating a VRF with inline import/export policies")
+			acceptStmt := []v1alpha1.PolicyStatement{
+				{Sequence: 10, Actions: v1alpha1.PolicyActions{RouteDisposition: v1alpha1.AcceptRoute}},
+			}
+			polVRF := &v1alpha1.VRF{
+				Name:      polName,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.VRFSpec{
+					DeviceRef:    v1alpha1.LocalObjectReference{Name: name},
+					Name:         "CC-POL-TEST",
+					ImportPolicy: &v1alpha1.VRFPolicySpec{Name: "IMPORT-POL", Statements: acceptStmt},
+					ExportPolicy: &v1alpha1.VRFPolicySpec{Name: "EXPORT-POL", Statements: acceptStmt},
+				},
+			}
+			Expect(k8sClient.Create(ctx, polVRF)).To(Succeed())
+
+			impKey := client.ObjectKey{Name: polName + "-import", Namespace: metav1.NamespaceDefault}
+			expKey := client.ObjectKey{Name: polName + "-export", Namespace: metav1.NamespaceDefault}
+
+			By("Verifying the import/export RoutingPolicies are auto-created")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, impKey, &v1alpha1.RoutingPolicy{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, expKey, &v1alpha1.RoutingPolicy{})).To(Succeed())
+			}).Should(Succeed())
+
+			By("Clearing the inline policies from the VRF spec")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, polKey, polVRF)).To(Succeed())
+				polVRF.Spec.ImportPolicy = nil
+				polVRF.Spec.ExportPolicy = nil
+				g.Expect(k8sClient.Update(ctx, polVRF)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Verifying the auto-created RoutingPolicies are deleted")
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, impKey, &v1alpha1.RoutingPolicy{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, expKey, &v1alpha1.RoutingPolicy{}))).To(BeTrue())
+			}).Should(Succeed())
+
+			By("Cleaning up the policy VRF while the device still exists")
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, polVRF))).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, polKey, &v1alpha1.VRF{}))).To(BeTrue())
+			}).Should(Succeed())
+		})
 	})
 })

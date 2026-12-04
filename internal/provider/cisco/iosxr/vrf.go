@@ -22,7 +22,7 @@ var _ gnmiext.DataElement = (*VRF)(nil)
 
 type VRF struct {
 	Name        string        `json:"vrf-name"`
-	Description string        `json:"description"`
+	Description string        `json:"description,omitempty"`
 	AddrFamily  AddressFamily `json:"address-family"`
 }
 
@@ -40,8 +40,12 @@ type Unicast struct {
 	Import RouteTarget `json:"Cisco-IOS-XR-um-router-bgp-cfg:import,omitzero"`
 }
 
+// RouteTarget maps the VRF address-family import/export container
+// (Cisco-IOS-XR-um-router-bgp-cfg VRF-COMMON). It carries both the
+// route-target list and the route-policy name for the direction.
 type RouteTarget struct {
-	FourByteAS FourByteASRouteTargetList `json:"route-target"`
+	RoutePolicy string                    `json:"route-policy,omitempty"`
+	FourByteAS  FourByteASRouteTargetList `json:"route-target,omitzero"`
 }
 
 type FourByteASRouteTargetList struct {

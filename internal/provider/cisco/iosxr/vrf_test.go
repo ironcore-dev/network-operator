@@ -81,4 +81,24 @@ func init() {
 			},
 		},
 	})
+
+	// VRF with import/export route-policy (no route targets) on both AFs.
+	Register("vrf_policy", &VRF{
+		Name:        "BLUE",
+		Description: "policy vrf",
+		AddrFamily: AddressFamily{
+			IPv4: UnicastFamily{
+				Unicast: Unicast{
+					Import: RouteTarget{RoutePolicy: "IMPORT-BLUE"},
+					Export: RouteTarget{RoutePolicy: "EXPORT-BLUE"},
+				},
+			},
+			IPv6: UnicastFamily{
+				Unicast: Unicast{
+					Import: RouteTarget{RoutePolicy: "IMPORT-BLUE"},
+					Export: RouteTarget{RoutePolicy: "EXPORT-BLUE"},
+				},
+			},
+		},
+	})
 }
