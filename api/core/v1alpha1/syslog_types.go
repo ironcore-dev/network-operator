@@ -57,6 +57,8 @@ type LogServer struct {
 	// The destination port number for syslog UDP messages to
 	// the server. The default is 514.
 	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
 	// +kubebuilder:default=514
 	Port int32 `json:"port"`
 }
