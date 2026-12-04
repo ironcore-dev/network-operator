@@ -45,7 +45,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				"leaf2": {Name: "leaf2", Namespace: network.Namespace, UID: "leaf2"},
 			}
 			builder := fake.NewClientBuilder().WithScheme(k8sClient.Scheme())
-			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}} {
+			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.DHCPRelay{}} {
 				builder.WithIndex(obj, controllerOwnerUIDKey, func(obj client.Object) []string {
 					owner := metav1.GetControllerOf(obj)
 					if owner == nil {
@@ -65,7 +65,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			By("Preserving both gateways without writes on repeated reconciliation and cleanup")
 			for range 2 {
 				Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
-				Expect(r.deleteStaleResources(ctx, na, rd, devices)).To(Succeed())
+				Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 				for i := range gateways.Items {
 					original := &gateways.Items[i]
 					current := &v1alpha1.Interface{}
@@ -80,7 +80,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			rd = rd.DeepCopy()
 			rd.UID = "recreated-routing-domain"
 			Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
-			Expect(r.deleteStaleResources(ctx, na, rd, devices)).To(Succeed())
+			Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 			for i := range gateways.Items {
 				original := &gateways.Items[i]
 				Expect(apierrors.IsNotFound(r.Get(ctx, client.ObjectKeyFromObject(original), &v1alpha1.Interface{}))).To(BeTrue())
@@ -93,16 +93,153 @@ var _ = Describe("NetworkAttachment Controller", func() {
 
 			By("Removing only the gateway on a Device that is no longer selected")
 			delete(devices, "leaf2")
-			Expect(r.deleteStaleResources(ctx, na, rd, devices)).To(Succeed())
+			Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
 			Expect(gateways.Items).To(HaveLen(1))
 			Expect(gateways.Items[0].Spec.DeviceRef.Name).To(Equal("leaf1"))
 			Expect(gateways.Items[0].DeletionTimestamp.IsZero()).To(BeTrue())
 
 			By("Removing the remaining gateway when the RoutingDomain is absent")
-			Expect(r.deleteStaleResources(ctx, na, nil, devices)).To(Succeed())
+			Expect(r.deleteStaleResources(ctx, na, network, nil, devices)).To(Succeed())
 			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
 			Expect(gateways.Items).To(BeEmpty())
+		})
+	})
+
+	Context("When reconciling DHCP relays", func() {
+		It("relays DHCP on each SVI gateway and removes obsolete relays", func() {
+			network := &overlayv1alpha1.Network{
+				Name: "network", Namespace: metav1.NamespaceDefault,
+				Spec: overlayv1alpha1.NetworkSpec{
+					RoutingDomainRef: &v1alpha1.LocalObjectReference{Name: "routing-domain"},
+					IPv4: &overlayv1alpha1.IPv4{
+						Address:   v1alpha1.MustParsePrefix("192.0.2.1/24"),
+						DHCPRelay: &overlayv1alpha1.DHCPRelay{Servers: []string{"198.51.100.10"}},
+					},
+				},
+			}
+			na := &overlayv1alpha1.NetworkAttachment{
+				Name: "attachment", Namespace: network.Namespace, UID: "attachment",
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:    v1alpha1.LocalObjectReference{Name: network.Name},
+					Encapsulation: overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 100},
+				},
+			}
+			rd := &overlayv1alpha1.RoutingDomain{Name: "routing-domain", Namespace: network.Namespace, UID: "original-routing-domain"}
+			fabric := &evpnv1alpha1.Fabric{Name: "fabric", Namespace: network.Namespace}
+			devices := map[string]*v1alpha1.Device{
+				"leaf1": {Name: "leaf1", Namespace: network.Namespace, UID: "leaf1"},
+				"leaf2": {Name: "leaf2", Namespace: network.Namespace, UID: "leaf2"},
+			}
+			builder := fake.NewClientBuilder().WithScheme(k8sClient.Scheme())
+			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.DHCPRelay{}} {
+				builder.WithIndex(obj, controllerOwnerUIDKey, func(obj client.Object) []string {
+					owner := metav1.GetControllerOf(obj)
+					if owner == nil {
+						return nil
+					}
+					return []string{string(owner.UID)}
+				})
+			}
+			r := &NetworkAttachmentReconciler{Client: builder.Build(), Scheme: k8sClient.Scheme()}
+			reconcileRelays := func() {
+				GinkgoHelper()
+				Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+				Expect(r.reconcileDHCPRelay(ctx, network, na, fabric, rd, devices)).To(Succeed())
+				Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
+			}
+
+			By("Creating one DHCP relay per SVI gateway")
+			reconcileRelays()
+			relays := &v1alpha1.DHCPRelayList{}
+			Expect(r.List(ctx, relays, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(relays.Items).To(HaveLen(2))
+			for i := range relays.Items {
+				relay := &relays.Items[i]
+				device := devices[relay.Spec.DeviceRef.Name]
+				Expect(device).NotTo(BeNil())
+				Expect(relay.Name).To(Equal(dhcpRelayName(rd, na, device)))
+				Expect(relay.Spec.InterfaceRef).To(Equal(&v1alpha1.LocalObjectReference{Name: sviGatewayName(rd, na, device)}))
+				Expect(relay.Spec.VrfRef).To(Equal(&v1alpha1.LocalObjectReference{Name: routingVRFName(rd, device)}))
+				Expect(relay.Spec.Servers).To(Equal([]string{"198.51.100.10"}))
+				Expect(relay.Labels).To(HaveKeyWithValue(evpnv1alpha1.NetworkLabel, network.Name))
+				Expect(relay.Labels).To(HaveKeyWithValue(evpnv1alpha1.NetworkAttachmentLabel, na.Name))
+				Expect(relay.Labels).To(HaveKeyWithValue(evpnv1alpha1.RoutingDomainLabel, rd.Name))
+				Expect(relay.Labels).To(HaveKeyWithValue(evpnv1alpha1.FabricLabel, fabric.Name))
+				Expect(metav1.IsControlledBy(relay, na)).To(BeTrue())
+			}
+
+			By("Preserving the relays without writes on repeated reconciliation")
+			for range 2 {
+				reconcileRelays()
+				for i := range relays.Items {
+					original := &relays.Items[i]
+					current := &v1alpha1.DHCPRelay{}
+					Expect(r.Get(ctx, client.ObjectKeyFromObject(original), current)).To(Succeed())
+					Expect(current.ResourceVersion).To(Equal(original.ResourceVersion))
+					Expect(current.Spec).To(Equal(original.Spec))
+				}
+			}
+
+			By("Patching the relays in place when the servers change")
+			network.Spec.IPv4.DHCPRelay.Servers = []string{"198.51.100.10", "198.51.100.11"}
+			reconcileRelays()
+			Expect(r.List(ctx, relays, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(relays.Items).To(HaveLen(2))
+			for i := range relays.Items {
+				Expect(relays.Items[i].Spec.Servers).To(Equal([]string{"198.51.100.10", "198.51.100.11"}))
+			}
+
+			By("Replacing the relays when the RoutingDomain is recreated with the same name")
+			rd = rd.DeepCopy()
+			rd.UID = "recreated-routing-domain"
+			reconcileRelays()
+			Expect(r.List(ctx, relays, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(relays.Items).To(HaveLen(2))
+			for i := range relays.Items {
+				relay := &relays.Items[i]
+				device := devices[relay.Spec.DeviceRef.Name]
+				Expect(relay.Name).To(Equal(dhcpRelayName(rd, na, device)))
+				Expect(relay.Spec.InterfaceRef).To(Equal(&v1alpha1.LocalObjectReference{Name: sviGatewayName(rd, na, device)}))
+			}
+
+			By("Removing only the relay on a Device that is no longer selected")
+			delete(devices, "leaf2")
+			reconcileRelays()
+			Expect(r.List(ctx, relays, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(relays.Items).To(HaveLen(1))
+			Expect(relays.Items[0].Spec.DeviceRef.Name).To(Equal("leaf1"))
+
+			By("Removing the relays but keeping the SVI gateways when dhcpRelay is unset")
+			network.Spec.IPv4.DHCPRelay = nil
+			reconcileRelays()
+			Expect(r.List(ctx, relays, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(relays.Items).To(BeEmpty())
+			gateways := &v1alpha1.InterfaceList{}
+			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(gateways.Items).To(HaveLen(1))
+
+			By("Creating no relays for a Layer 2 Network")
+			network.Spec.IPv4.DHCPRelay = &overlayv1alpha1.DHCPRelay{Servers: []string{"198.51.100.10"}}
+			Expect(r.reconcileDHCPRelay(ctx, network, na, fabric, nil, devices)).To(Succeed())
+			Expect(r.List(ctx, relays, client.InNamespace(network.Namespace))).To(Succeed())
+			Expect(relays.Items).To(BeEmpty())
+		})
+
+		It("rejects dhcpRelay without a routingDomainRef", func() {
+			network := &overlayv1alpha1.Network{
+				GenerateName: "test-network-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: overlayv1alpha1.NetworkSpec{
+					IPv4: &overlayv1alpha1.IPv4{
+						Address:   v1alpha1.MustParsePrefix("192.0.2.1/24"),
+						DHCPRelay: &overlayv1alpha1.DHCPRelay{Servers: []string{"198.51.100.10"}},
+					},
+				},
+			}
+			err := k8sClient.Create(ctx, network)
+			Expect(apierrors.IsInvalid(err)).To(BeTrue())
+			Expect(err.Error()).To(ContainSubstring("ipv4.dhcpRelay requires routingDomainRef"))
 		})
 	})
 
