@@ -62,6 +62,7 @@ type NetworkAttachmentReconciler struct {
 // +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=interfaces,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=vlans,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=evpninstances,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=dhcprelays,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -184,7 +185,7 @@ func (r *NetworkAttachmentReconciler) SetupWithManager(ctx context.Context, mgr 
 		return err
 	}
 
-	for _, obj := range []client.Object{&v1alpha1.VLAN{}, &v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}} {
+	for _, obj := range []client.Object{&v1alpha1.VLAN{}, &v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.DHCPRelay{}} {
 		if err := mgr.GetFieldIndexer().IndexField(ctx, obj, controllerOwnerUIDKey, func(obj client.Object) []string {
 			owner := metav1.GetControllerOf(obj)
 			if owner == nil {
@@ -203,6 +204,7 @@ func (r *NetworkAttachmentReconciler) SetupWithManager(ctx context.Context, mgr 
 		Owns(&v1alpha1.VLAN{}).
 		Owns(&v1alpha1.Interface{}).
 		Owns(&v1alpha1.EVPNInstance{}).
+		Owns(&v1alpha1.DHCPRelay{}).
 		// Watches enqueues NetworkAttachments that request the same encapsulation.
 		Watches(
 			&overlayv1alpha1.NetworkAttachment{},
@@ -344,7 +346,7 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 		if err := r.reconcileInterfaceMembership(ctx, na, nil); err != nil {
 			return err
 		}
-		if err := r.deleteStaleResources(ctx, na, nil, nil); err != nil {
+		if err := r.deleteStaleResources(ctx, na, nil, nil, nil); err != nil {
 			return err
 		}
 		conditions.Set(na, metav1.Condition{
@@ -364,7 +366,7 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 		if err := r.reconcileInterfaceMembership(ctx, na, nil); err != nil {
 			return err
 		}
-		if err := r.deleteStaleResources(ctx, na, nil, nil); err != nil {
+		if err := r.deleteStaleResources(ctx, na, nil, nil, nil); err != nil {
 			return err
 		}
 		conditions.Set(na, metav1.Condition{
@@ -437,11 +439,15 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 		return err
 	}
 
+	if err := r.reconcileDHCPRelay(ctx, network, na, fabric, rd, devices); err != nil {
+		return err
+	}
+
 	if err := r.reconcileInterfaceMembership(ctx, na, desiredInterfaces); err != nil {
 		return err
 	}
 
-	if err := r.deleteStaleResources(ctx, na, rd, devices); err != nil {
+	if err := r.deleteStaleResources(ctx, na, network, rd, devices); err != nil {
 		return err
 	}
 
@@ -764,7 +770,7 @@ func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, netw
 		return nil
 	}
 	for _, device := range devices {
-		sviGW := &v1alpha1.Interface{Name: "routing-" + hash(routingDomain, na, device) + "-svi", Namespace: na.Namespace}
+		sviGW := &v1alpha1.Interface{Name: sviGatewayName(routingDomain, na, device), Namespace: na.Namespace}
 		_, err := controllerutil.CreateOrPatch(ctx, r.Client, sviGW, func() error {
 			if sviGW.Labels == nil {
 				sviGW.Labels = make(map[string]string)
@@ -777,7 +783,7 @@ func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, netw
 			sviGW.Spec.Name = fmt.Sprintf("Vlan%d", na.Spec.Encapsulation.ID)
 			sviGW.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
 			sviGW.Spec.VlanRef = &v1alpha1.LocalObjectReference{Name: "attachment-" + hash(na, device) + "-vlan"}
-			sviGW.Spec.VrfRef = &v1alpha1.LocalObjectReference{Name: "routing-" + hash(routingDomain, device) + "-vrf"}
+			sviGW.Spec.VrfRef = &v1alpha1.LocalObjectReference{Name: routingVRFName(routingDomain, device)}
 			sviGW.Spec.Type = v1alpha1.InterfaceTypeRoutedVLAN
 			sviGW.Spec.AdminState = v1alpha1.AdminStateUp
 			sviGW.Spec.IPv4 = &v1alpha1.InterfaceIPv4{AnycastGateway: true}
@@ -788,6 +794,34 @@ func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, netw
 		})
 		if err != nil {
 			return fmt.Errorf("reconcile SVI Gateway on device %q: %w", device.Name, err)
+		}
+	}
+	return nil
+}
+
+func (r *NetworkAttachmentReconciler) reconcileDHCPRelay(ctx context.Context, network *overlayv1alpha1.Network, na *overlayv1alpha1.NetworkAttachment, fabric *evpnv1alpha1.Fabric, routingDomain *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) error {
+	if !dhcpRelayDesired(network, routingDomain) {
+		return nil
+	}
+	for _, device := range devices {
+		relay := &v1alpha1.DHCPRelay{Name: dhcpRelayName(routingDomain, na, device), Namespace: na.Namespace}
+		_, err := controllerutil.CreateOrPatch(ctx, r.Client, relay, func() error {
+			if relay.Labels == nil {
+				relay.Labels = make(map[string]string)
+			}
+			relay.Labels[evpnv1alpha1.NetworkLabel] = network.Name
+			relay.Labels[evpnv1alpha1.NetworkAttachmentLabel] = na.Name
+			relay.Labels[evpnv1alpha1.RoutingDomainLabel] = routingDomain.Name
+			relay.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+
+			relay.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
+			relay.Spec.InterfaceRef = &v1alpha1.LocalObjectReference{Name: sviGatewayName(routingDomain, na, device)}
+			relay.Spec.VrfRef = &v1alpha1.LocalObjectReference{Name: routingVRFName(routingDomain, device)}
+			relay.Spec.Servers = slices.Clone(network.Spec.IPv4.DHCPRelay.Servers)
+			return controllerutil.SetControllerReference(na, relay, r.Scheme)
+		})
+		if err != nil {
+			return fmt.Errorf("reconcile DHCPRelay on device %q: %w", device.Name, err)
 		}
 	}
 	return nil
@@ -832,7 +866,7 @@ func (r *NetworkAttachmentReconciler) reconcileInterfaceMembership(ctx context.C
 	return nil
 }
 
-func (r *NetworkAttachmentReconciler) deleteStaleResources(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) error {
+func (r *NetworkAttachmentReconciler) deleteStaleResources(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, network *overlayv1alpha1.Network, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) error {
 	vlanRefs := sets.New[string]()
 
 	evis := &v1alpha1.EVPNInstanceList{}
@@ -857,6 +891,10 @@ func (r *NetworkAttachmentReconciler) deleteStaleResources(ctx context.Context, 
 		}
 	}
 
+	if err := r.deleteStaleDHCPRelays(ctx, na, network, rd, devices); err != nil {
+		return err
+	}
+
 	anycastGWs := &v1alpha1.InterfaceList{}
 	if err := r.List(ctx, anycastGWs, client.InNamespace(na.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)}); err != nil {
 		return fmt.Errorf("list interfaces controlled by network attachment %q: %w", na.Name, err)
@@ -871,7 +909,7 @@ func (r *NetworkAttachmentReconciler) deleteStaleResources(ctx context.Context, 
 		expected := rd != nil &&
 			desired &&
 			// ensure obsolete SVIs are removed if the RoutingDomain was recreated
-			anycastGW.Name == "routing-"+hash(rd, na, device)+"-svi"
+			anycastGW.Name == sviGatewayName(rd, na, device)
 		if desired && expected {
 			continue
 		}
@@ -907,6 +945,29 @@ func (r *NetworkAttachmentReconciler) deleteStaleResources(ctx context.Context, 
 		}
 	}
 
+	return nil
+}
+
+func (r *NetworkAttachmentReconciler) deleteStaleDHCPRelays(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, network *overlayv1alpha1.Network, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) error {
+	relays := &v1alpha1.DHCPRelayList{}
+	if err := r.List(ctx, relays, client.InNamespace(na.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)}); err != nil {
+		return fmt.Errorf("list DHCP relays controlled by network attachment %q: %w", na.Name, err)
+	}
+	for i := range relays.Items {
+		relay := &relays.Items[i]
+		if !metav1.IsControlledBy(relay, na) {
+			continue
+		}
+		// The relay name follows the SVI gateway, so a recreated RoutingDomain replaces it (interfaceRef is immutable).
+		if device, desired := devices[relay.Spec.DeviceRef.Name]; desired && dhcpRelayDesired(network, rd) && relay.Name == dhcpRelayName(rd, na, device) {
+			continue
+		}
+		if relay.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, relay)); err != nil {
+				return fmt.Errorf("delete DHCP relay %q: %w", relay.Name, err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -1263,6 +1324,23 @@ func (r *NetworkAttachmentReconciler) fabricToNetworkAttachments(ctx context.Con
 	}
 
 	return requests
+}
+
+func sviGatewayName(rd *overlayv1alpha1.RoutingDomain, na *overlayv1alpha1.NetworkAttachment, device *v1alpha1.Device) string {
+	return "routing-" + hash(rd, na, device) + "-svi"
+}
+
+func dhcpRelayName(rd *overlayv1alpha1.RoutingDomain, na *overlayv1alpha1.NetworkAttachment, device *v1alpha1.Device) string {
+	return "routing-" + hash(rd, na, device) + "-dhcprelay"
+}
+
+func routingVRFName(rd *overlayv1alpha1.RoutingDomain, device *v1alpha1.Device) string {
+	return "routing-" + hash(rd, device) + "-vrf"
+}
+
+// dhcpRelayDesired reports whether the Network requests DHCP relays on its SVI gateways.
+func dhcpRelayDesired(network *overlayv1alpha1.Network, rd *overlayv1alpha1.RoutingDomain) bool {
+	return rd != nil && network != nil && network.Spec.IPv4 != nil && network.Spec.IPv4.DHCPRelay != nil
 }
 
 // hash returns a deterministic 128-bit hash of the ordered object UIDs,

@@ -6346,6 +6346,22 @@ Package v1alpha1 contains API Schema definitions for the overlay.networking.meta
 
 
 
+#### DHCPRelay
+
+
+
+DHCPRelay defines the DHCP relay configuration of a Network's Anycast Gateway.
+
+
+
+_Appears in:_
+- [IPv4](#ipv4)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `servers` _string array_ | servers is a list of DHCP server IPv4 addresses to which DHCP messages are relayed. |  | MinItems: 1 <br />items:Format: ipv4 <br />Required: \{\} <br /> |
+
+
 #### Encapsulation
 
 
@@ -6394,6 +6410,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `address` _[IPPrefix](#ipprefix)_ | Address is the IP prefix for the SVI's Anycast Gateway |  | Format: cidr <br />Type: string <br />Required: \{\} <br /> |
+| `dhcpRelay` _[DHCPRelay](#dhcprelay)_ | dhcpRelay configures DHCP relay on the SVI's Anycast Gateway towards the given servers.<br />Requires routingDomainRef to be set on the Network. |  | Optional: \{\} <br /> |
 
 
 #### Network

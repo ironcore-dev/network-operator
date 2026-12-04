@@ -56,6 +56,23 @@ spec:
                     description: Address is the IP prefix for the SVI's Anycast Gateway
                     format: cidr
                     type: string
+                  dhcpRelay:
+                    description: |-
+                      dhcpRelay configures DHCP relay on the SVI's Anycast Gateway towards the given servers.
+                      Requires routingDomainRef to be set on the Network.
+                    properties:
+                      servers:
+                        description: servers is a list of DHCP server IPv4 addresses
+                          to which DHCP messages are relayed.
+                        items:
+                          format: ipv4
+                          type: string
+                        minItems: 1
+                        type: array
+                        x-kubernetes-list-type: atomic
+                    required:
+                    - servers
+                    type: object
                 required:
                 - address
                 type: object
@@ -76,6 +93,9 @@ spec:
                 type: object
                 x-kubernetes-map-type: atomic
             type: object
+            x-kubernetes-validations:
+            - message: ipv4.dhcpRelay requires routingDomainRef
+              rule: '!has(self.ipv4) || !has(self.ipv4.dhcpRelay) || has(self.routingDomainRef)'
           status:
             description: |-
               Status of the resource. This is set and updated automatically.
