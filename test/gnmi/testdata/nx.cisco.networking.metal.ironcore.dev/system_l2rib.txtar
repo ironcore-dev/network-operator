@@ -57,6 +57,11 @@ spec:
         "systemJumboMtu": 9214
       }
     },
+    "syslog-items": {
+      "timestamp-items": {
+        "format": "seconds"
+      }
+    },
     "hmm-items": {
       "fwdinst-items": {
         "evpn-items": {
@@ -98,6 +103,7 @@ spec:
         "systemJumboMtu": 9216
       }
     },
+    "syslog-items": {},
     "hmm-items": {
       "fwdinst-items": {
         "evpn-items": {
