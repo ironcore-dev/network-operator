@@ -272,41 +272,13 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 		return fmt.Errorf("get fabric %q: %w", forwardingContextRef.Name, err)
 	}
 
-	bindingConflict := false
-	_, err = controllerutil.CreateOrPatch(ctx, r.Client, claim, func() error {
-		if owner := metav1.GetControllerOf(claim); owner != nil && (owner.APIVersion != evpnv1alpha1.GroupVersion.String() || owner.Kind != "Fabric" || owner.UID != fabric.UID) {
-			bindingConflict = true
-			return fmt.Errorf("VNI claim %q is already bound to fabric %q", claim.Name, owner.Name)
-		}
-		if claim.Labels == nil {
-			claim.Labels = make(map[string]string)
-		}
-		claim.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
-		claim.Labels[evpnv1alpha1.NetworkLabel] = net.Name
-		claim.Spec.PoolRef = fabric.Spec.VNIPool
-		return controllerutil.SetControllerReference(fabric, claim, r.Scheme)
+	claim, err = resolveVNIClaim(ctx, r.Client, net, fabric, claim, map[string]string{
+		evpnv1alpha1.NetworkLabel: net.Name,
 	})
 	if err != nil {
-		if bindingConflict {
-			conditions.Set(net, metav1.Condition{
-				Type:    v1alpha1.ReadyCondition,
-				Status:  metav1.ConditionFalse,
-				Reason:  evpnv1alpha1.StretchedNetworkNotSupportedReason,
-				Message: err.Error(),
-			})
-			return nil
-		}
-		return fmt.Errorf("reconcile VNI claim %q: %w", claim.Name, err)
+		return err
 	}
-
-	allocated := conditions.Get(claim, poolv1alpha1.AllocatedCondition)
-	if allocated == nil || allocated.Status != metav1.ConditionTrue || claim.Status.Value == "" || !claim.DeletionTimestamp.IsZero() {
-		conditions.Set(net, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: fmt.Sprintf("Waiting for VNI claim %q to be allocated", claim.Name),
-		})
+	if claim == nil {
 		return nil
 	}
 

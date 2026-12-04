@@ -3023,7 +3023,7 @@ func (p *Provider) EnsurePrefixSet(ctx context.Context, req *provider.PrefixSetR
 		e.Criteria = CriteriaExact
 		e.Order = entry.Sequence
 		e.Pfx = entry.Prefix.String()
-		bits := int8(entry.Prefix.Bits()) // #nosec G115
+		bits := int16(entry.Prefix.Bits()) // #nosec G115
 		if entry.MaskLengthRange != nil && (entry.MaskLengthRange.Min != bits || entry.MaskLengthRange.Max != bits) {
 			e.Criteria = CriteriaInexact
 			e.ToPfxLen = entry.MaskLengthRange.Max

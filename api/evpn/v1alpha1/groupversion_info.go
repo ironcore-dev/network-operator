@@ -36,6 +36,9 @@ const (
 
 	// NetworkAttachmentLabel identifies the NetworkAttachment that realizes an EVPN resource.
 	NetworkAttachmentLabel = "evpn.networking.metal.ironcore.dev/network-attachment"
+
+	// RoutingDomainLabel identifies the RoutingDomain associated with an EVPN resource.
+	RoutingDomainLabel = "evpn.networking.metal.ironcore.dev/routing-domain"
 )
 
 // Fabric condition types.
@@ -76,11 +79,17 @@ const (
 	// NetworkNotFoundReason indicates that the referenced Network does not exist.
 	NetworkNotFoundReason = "NetworkNotFound"
 
+	// RoutingDomainNotFoundReason indicates that the referenced RoutingDomain does not exist.
+	RoutingDomainNotFoundReason = "RoutingDomainNotFound"
+
 	// InvalidVNIReason indicates that an allocated VNI is invalid.
 	InvalidVNIReason = "InvalidVNI"
 
 	// UnsupportedASNumberReason indicates that the Fabric AS number cannot be used for route-target derivation.
 	UnsupportedASNumberReason = "UnsupportedASNumber"
+
+	// UnsupportedRouteTargetAllocationStrategyReason indicates that the Fabric's route target allocation strategy is unsupported.
+	UnsupportedRouteTargetAllocationStrategyReason = "UnsupportedRouteTargetAllocationStrategy"
 
 	// ResourceConflictReason indicates that an existing resource prevents attachment realization.
 	ResourceConflictReason = "ResourceConflict"

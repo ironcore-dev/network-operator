@@ -121,6 +121,32 @@ The boot script must call this endpoint to retrieve provisioning configuration.
 **Source IP validation:** If enabled, the operator verifies that the request
 originates from the device's configured `spec.endpoint.address`.
 
+Forwarded IP headers are ignored unless the connection's peer is in
+`--provisioning-http-trusted-proxies`. This flag accepts comma-separated IPv4
+or IPv6 CIDRs and can be repeated; by default, no proxies are trusted.
+For example:
+
+```yaml
+manager:
+  args:
+    - --leader-elect
+    - --provisioning-http-validate-source-ip
+    - --provisioning-http-trusted-proxies=10.20.0.10/32,10.20.0.11/32
+```
+
+To trust all proxies, set
+`--provisioning-http-trusted-proxies=0.0.0.0/0,::/0` (IPv4 and IPv6).
+This permits client-IP spoofing unless access is restricted to proxies that
+sanitize forwarded headers.
+
+Use the ingress proxy addresses as seen by the operator. For trusted peers,
+`X-Forwarded-For` is evaluated right-to-left, skipping trusted proxies and
+using the first untrusted address. `X-Real-IP` is used only when
+`X-Forwarded-For` is absent. Malformed addresses in the evaluated chain are
+rejected. Trusted proxies must sanitize `X-Real-IP` and overwrite or append
+the actual client address to `X-Forwarded-For`. Only allowlist proxy addresses,
+rather than networks shared with untrusted clients.
+
 **Response:**
 
 ```json
