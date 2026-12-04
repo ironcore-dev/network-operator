@@ -64,15 +64,6 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 		}
 	}
 
-	// Aggregate addresses require RoutingPolicy support that this provider does not
-	// yet have; AggregateAddresses is also rejected by validateBGPUnsupported above.
-	if len(req.AggregateAttributeMaps) > 0 {
-		return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
-			Field:       "spec.addressFamilies",
-			Description: "srlinux provider does not support BGP aggregate addresses",
-		})
-	}
-
 	// Redistribution into BGP is realized through table-connections, keyed per source
 	// protocol and address family. Static routes use source-protocol "static", directly
 	// connected routes use "local".
