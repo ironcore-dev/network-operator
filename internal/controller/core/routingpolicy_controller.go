@@ -202,9 +202,10 @@ func (r *RoutingPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 }
 
 var (
-	routingPolicyPrefixSetRefKey            = ".spec.statements[].conditions.matchPrefixSet.prefixSetRef.name"
-	routingPolicyCommunitySetRefKey         = ".spec.statements[].conditions.matchCommunitySet.communitySetRef.name"
-	routingPolicyExtendedCommunitySetRefKey = ".spec.statements[].conditions.matchExtendedCommunitySet.communitySetRef.name"
+	routingPolicyPrefixSetRefKey = ".spec.statements[].conditions.matchPrefixSet.prefixSetRef.name"
+	// routingPolicyCommunitySetRefKey indexes the names of all CommunitySets a RoutingPolicy references,
+	// from its match conditions as well as its set-community actions.
+	routingPolicyCommunitySetRefKey = ".spec.statements[].communitySetRef.name"
 )
 
 // SetupWithManager sets up the controller with the Manager.
@@ -236,27 +237,21 @@ func (r *RoutingPolicyReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 		rp := obj.(*v1alpha1.RoutingPolicy)
 		var names []string
 		for _, stmt := range rp.Spec.Statements {
-			if stmt.Conditions == nil {
-				continue
+			if c := stmt.Conditions; c != nil {
+				if c.MatchCommunitySet != nil {
+					names = append(names, c.MatchCommunitySet.CommunitySetRef.Name)
+				}
+				if c.MatchExtendedCommunitySet != nil {
+					names = append(names, c.MatchExtendedCommunitySet.CommunitySetRef.Name)
+				}
 			}
-			if stmt.Conditions.MatchCommunitySet != nil {
-				names = append(names, stmt.Conditions.MatchCommunitySet.CommunitySetRef.Name)
-			}
-		}
-		return names
-	}); err != nil {
-		return err
-	}
-
-	if err := mgr.GetFieldIndexer().IndexField(ctx, &v1alpha1.RoutingPolicy{}, routingPolicyExtendedCommunitySetRefKey, func(obj client.Object) []string {
-		rp := obj.(*v1alpha1.RoutingPolicy)
-		var names []string
-		for _, stmt := range rp.Spec.Statements {
-			if stmt.Conditions == nil {
-				continue
-			}
-			if stmt.Conditions.MatchExtendedCommunitySet != nil {
-				names = append(names, stmt.Conditions.MatchExtendedCommunitySet.CommunitySetRef.Name)
+			if a := stmt.Actions.BgpActions; a != nil {
+				if a.SetCommunity != nil && a.SetCommunity.CommunitySetRef != nil {
+					names = append(names, a.SetCommunity.CommunitySetRef.Name)
+				}
+				if a.SetExtCommunity != nil && a.SetExtCommunity.CommunitySetRef != nil {
+					names = append(names, a.SetExtCommunity.CommunitySetRef.Name)
+				}
 			}
 		}
 		return names
@@ -303,13 +298,14 @@ func (r *RoutingPolicyReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 			}),
 		).
 		// Watches enqueues RoutingPolicies for changes in referenced CommunitySet resources.
-		// Only triggers on create and delete events since CommunitySet names are immutable.
+		// Triggers on create and delete events, and on spec updates since providers may realize
+		// set-community actions from the CommunitySet's members.
 		Watches(
 			&v1alpha1.CommunitySet{},
 			handler.EnqueueRequestsFromMapFunc(r.communitySetToRoutingPolicy),
 			builder.WithPredicates(predicate.Funcs{
 				UpdateFunc: func(e event.UpdateEvent) bool {
-					return false
+					return e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration()
 				},
 				GenericFunc: func(e event.GenericEvent) bool {
 					return false
@@ -407,18 +403,9 @@ func (r *RoutingPolicyReconciler) reconcileStatements(ctx context.Context, s *ro
 		}
 		if stmt.Conditions != nil && stmt.Conditions.MatchCommunitySet != nil {
 			cs := stmt.Conditions.MatchCommunitySet
-			communitySet, err := r.reconcileCommunitySet(ctx, s, cs)
+			communitySet, err := r.reconcileCommunitySet(ctx, s, cs.CommunitySetRef, v1alpha1.CommunitySetTypeStandard, "MatchCommunitySet condition")
 			if err != nil {
 				return nil, err
-			}
-			if communitySet.Spec.Type != v1alpha1.CommunitySetTypeStandard {
-				conditions.Set(s.RoutingPolicy, metav1.Condition{
-					Type:    v1alpha1.ReadyCondition,
-					Status:  metav1.ConditionFalse,
-					Reason:  v1alpha1.InvalidCommunitySetTypeReason,
-					Message: fmt.Sprintf("CommunitySet for MatchCommunitySet condition must be of type Standard, but %q is of type %q", communitySet.Name, communitySet.Spec.Type),
-				})
-				return nil, reconcile.TerminalError(fmt.Errorf("CommunitySet for MatchCommunitySet condition must be of type Standard, but %q is of type %q", communitySet.Name, communitySet.Spec.Type))
 			}
 			cond = append(cond, provider.MatchCommunitySetCondition{
 				CommunitySet: communitySet,
@@ -427,18 +414,9 @@ func (r *RoutingPolicyReconciler) reconcileStatements(ctx context.Context, s *ro
 		}
 		if stmt.Conditions != nil && stmt.Conditions.MatchExtendedCommunitySet != nil {
 			cs := stmt.Conditions.MatchExtendedCommunitySet
-			communitySet, err := r.reconcileCommunitySet(ctx, s, cs)
+			communitySet, err := r.reconcileCommunitySet(ctx, s, cs.CommunitySetRef, v1alpha1.CommunitySetTypeExtended, "MatchExtendedCommunitySet condition")
 			if err != nil {
 				return nil, err
-			}
-			if communitySet.Spec.Type != v1alpha1.CommunitySetTypeExtended {
-				conditions.Set(s.RoutingPolicy, metav1.Condition{
-					Type:    v1alpha1.ReadyCondition,
-					Status:  metav1.ConditionFalse,
-					Reason:  v1alpha1.InvalidCommunitySetTypeReason,
-					Message: fmt.Sprintf("CommunitySet for MatchExtendedCommunitySet condition must be of type Extended, but %q is of type %q", communitySet.Name, communitySet.Spec.Type),
-				})
-				return nil, reconcile.TerminalError(fmt.Errorf("CommunitySet for MatchExtendedCommunitySet condition must be of type Extended, but %q is of type %q", communitySet.Name, communitySet.Spec.Type))
 			}
 			cond = append(cond, provider.MatchCommunitySetCondition{
 				CommunitySet: communitySet,
@@ -446,11 +424,28 @@ func (r *RoutingPolicyReconciler) reconcileStatements(ctx context.Context, s *ro
 			})
 		}
 
-		statements = append(statements, provider.PolicyStatement{
+		ps := provider.PolicyStatement{
 			Sequence:   stmt.Sequence,
 			Conditions: cond,
 			Actions:    stmt.Actions,
-		})
+		}
+		if a := stmt.Actions.BgpActions; a != nil {
+			if a.SetCommunity != nil && a.SetCommunity.CommunitySetRef != nil {
+				communitySet, err := r.reconcileCommunitySet(ctx, s, *a.SetCommunity.CommunitySetRef, v1alpha1.CommunitySetTypeStandard, "SetCommunity action")
+				if err != nil {
+					return nil, err
+				}
+				ps.SetCommunitySet = communitySet
+			}
+			if a.SetExtCommunity != nil && a.SetExtCommunity.CommunitySetRef != nil {
+				communitySet, err := r.reconcileCommunitySet(ctx, s, *a.SetExtCommunity.CommunitySetRef, v1alpha1.CommunitySetTypeExtended, "SetExtCommunity action")
+				if err != nil {
+					return nil, err
+				}
+				ps.SetExtCommunitySet = communitySet
+			}
+		}
+		statements = append(statements, ps)
 	}
 
 	return statements, nil
@@ -490,10 +485,11 @@ func (r *RoutingPolicyReconciler) reconcilePrefixSet(ctx context.Context, s *rou
 	return prefixSet, nil
 }
 
-// reconcileCommunitySet ensures that the referenced CommunitySet exists and belongs to the same device as the RoutingPolicy.
-func (r *RoutingPolicyReconciler) reconcileCommunitySet(ctx context.Context, s *routingPolicyScope, c *v1alpha1.CommunitySetMatchCondition) (*v1alpha1.CommunitySet, error) {
+// reconcileCommunitySet ensures that the referenced CommunitySet exists, belongs to the same device as the RoutingPolicy
+// and is of the type required by its usage (e.g. "SetCommunity action").
+func (r *RoutingPolicyReconciler) reconcileCommunitySet(ctx context.Context, s *routingPolicyScope, ref v1alpha1.LocalObjectReference, want v1alpha1.CommunitySetType, usage string) (*v1alpha1.CommunitySet, error) {
 	key := client.ObjectKey{
-		Name:      c.CommunitySetRef.Name,
+		Name:      ref.Name,
 		Namespace: s.RoutingPolicy.Namespace,
 	}
 
@@ -519,6 +515,17 @@ func (r *RoutingPolicyReconciler) reconcileCommunitySet(ctx context.Context, s *
 			Message: fmt.Sprintf("referenced CommunitySet %q does not belong to device %q", communitySet.Name, s.Device.Name),
 		})
 		return nil, reconcile.TerminalError(fmt.Errorf("referenced CommunitySet %q does not belong to device %q", communitySet.Name, s.Device.Name))
+	}
+
+	if communitySet.Spec.Type != want {
+		msg := fmt.Sprintf("CommunitySet for %s must be of type %s, but %q is of type %q", usage, want, communitySet.Name, communitySet.Spec.Type)
+		conditions.Set(s.RoutingPolicy, metav1.Condition{
+			Type:    v1alpha1.ReadyCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.InvalidCommunitySetTypeReason,
+			Message: msg,
+		})
+		return nil, reconcile.TerminalError(errors.New(msg))
 	}
 
 	return communitySet, nil
@@ -580,35 +587,22 @@ func (r *RoutingPolicyReconciler) communitySetToRoutingPolicy(ctx context.Contex
 		panic(fmt.Sprintf("Expected a CommunitySet but got a %T", obj))
 	}
 
-	if communitySet.Spec.Type == v1alpha1.CommunitySetTypeExtended {
-		return r.getRoutingPoliciesForCommunitySet(ctx, communitySet, routingPolicyCommunitySetRefKey)
-	}
-	return r.getRoutingPoliciesForCommunitySet(ctx, communitySet, routingPolicyExtendedCommunitySetRefKey)
-}
-
-func (r *RoutingPolicyReconciler) getRoutingPoliciesForCommunitySet(ctx context.Context, communitySet *v1alpha1.CommunitySet, indexKey string) []ctrl.Request {
 	log := ctrl.LoggerFrom(ctx, "CommunitySet", klog.KObj(communitySet))
+
 	routingPolicies := new(v1alpha1.RoutingPolicyList)
-	if err := r.List(ctx, routingPolicies, client.InNamespace(communitySet.Namespace), client.MatchingFields{indexKey: communitySet.Spec.Name}); err != nil {
+	if err := r.List(ctx, routingPolicies, client.InNamespace(communitySet.Namespace), client.MatchingFields{routingPolicyCommunitySetRefKey: communitySet.Name}); err != nil {
 		log.Error(err, "Failed to list RoutingPolicies")
 		return nil
 	}
 
-	requests := []ctrl.Request{}
+	requests := make([]ctrl.Request, 0, len(routingPolicies.Items))
 	for i := range routingPolicies.Items {
 		rp := &routingPolicies.Items[i]
-		for _, stmt := range rp.Spec.Statements {
-			if stmt.Conditions != nil {
-				if stmt.Conditions.MatchCommunitySet != nil && stmt.Conditions.MatchCommunitySet.CommunitySetRef.Name == communitySet.Name {
-					log.V(2).Info("Enqueuing RoutingPolicy for reconciliation", "RoutingPolicy", klog.KObj(rp))
-					requests = append(requests, ctrl.Request{
-						Name:      rp.Name,
-						Namespace: rp.Namespace,
-					})
-					break
-				}
-			}
-		}
+		log.V(2).Info("Enqueuing RoutingPolicy for reconciliation", "RoutingPolicy", klog.KObj(rp))
+		requests = append(requests, ctrl.Request{
+			Name:      rp.Name,
+			Namespace: rp.Namespace,
+		})
 	}
 
 	return requests

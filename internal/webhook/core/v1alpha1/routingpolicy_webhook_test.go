@@ -235,7 +235,7 @@ var _ = Describe("RoutingPolicy Webhook", func() {
 		It("Should admit creation when setASPath is nil but bgpActions is set", func() {
 			obj.Spec.Statements[0].Actions.BgpActions = &v1alpha1.BgpActions{
 				SetCommunity: &v1alpha1.SetCommunityAction{
-					Communities: []string{"65000:100"},
+					Communities: []string{"65000:100"}, //nolint:staticcheck // covers the deprecated inline communities
 				},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)

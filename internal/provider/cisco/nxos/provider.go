@@ -3076,13 +3076,21 @@ func (p *Provider) EnsureRoutingPolicy(ctx context.Context, req *provider.Ensure
 				nextHop := stmt.Actions.BgpActions.SetNextHop
 				e.NhItems.SetNhList.Set(&RouteMapNextHop{Addr: nextHop.Address.String()})
 			}
-			if stmt.Actions.BgpActions.SetCommunity != nil {
-				if err := e.SetCommunities(stmt.Actions.BgpActions.SetCommunity.Communities, stmt.Actions.BgpActions.SetCommunity.Operation); err != nil {
+			if c := stmt.Actions.BgpActions.SetCommunity; c != nil {
+				values, err := provider.SetCommunityValues(c.Communities, stmt.SetCommunitySet, "spec.statements[].actions.bgpActions.setCommunity.communitySetRef") //nolint:staticcheck // deprecated field, kept for backward compatibility
+				if err != nil {
+					return err
+				}
+				if err := e.SetCommunities(values, c.Operation); err != nil {
 					return err
 				}
 			}
-			if stmt.Actions.BgpActions.SetExtCommunity != nil {
-				if err := e.SetExtCommunities(stmt.Actions.BgpActions.SetExtCommunity.Communities, stmt.Actions.BgpActions.SetExtCommunity.Operation); err != nil {
+			if c := stmt.Actions.BgpActions.SetExtCommunity; c != nil {
+				values, err := provider.SetCommunityValues(c.Communities, stmt.SetExtCommunitySet, "spec.statements[].actions.bgpActions.setExtCommunity.communitySetRef") //nolint:staticcheck // deprecated field, kept for backward compatibility
+				if err != nil {
+					return err
+				}
+				if err := e.SetExtCommunities(values, c.Operation); err != nil {
 					return err
 				}
 			}
