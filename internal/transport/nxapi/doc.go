@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: SAP SE or an SAP affiliate company and IronCore contributors
+// SPDX-FileCopyrightText: Contributors to the IronCore project
 // SPDX-License-Identifier: Apache-2.0
 
 // Package nxapi provides a JSON-RPC client for Cisco NX-OS devices via NX-API.
