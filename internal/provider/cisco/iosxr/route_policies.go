@@ -74,20 +74,43 @@ func NewPolicyString(name string, Statements []provider.PolicyStatement) (*Polic
 func (p *PolicyString) String() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "route-policy %s\n", p.Name)
+
+	inIf := false   // an if/elseif chain has been opened
+	closed := false // a conditionless statement terminated the chain
 	for i := range p.Statements {
+		cond := p.Statements[i].Conditions.String()
+		if cond == "" {
+			// A statement without match conditions always matches. IOS-XR RPL
+			// has no empty "if  then", so emit the actions unconditionally. When
+			// it follows conditional statements it is the else branch and ends the
+			// chain (any later statement would be unreachable); when it is the only
+			// statement the actions are emitted on their own (e.g. a bare "pass").
+			if inIf {
+				sb.WriteString("  else\n")
+			}
+			sb.WriteString(p.Statements[i].Actions.String())
+			closed = true
+			break
+		}
 		keyword := "if"
-		if i > 0 {
+		if inIf {
 			keyword = "elseif"
 		}
-		fmt.Fprintf(&sb, "  %s %s then\n", keyword, p.Statements[i].Conditions.String())
+		fmt.Fprintf(&sb, "  %s %s then\n", keyword, cond)
 		sb.WriteString(p.Statements[i].Actions.String())
+		inIf = true
 	}
 
-	// IOSXR drops routes by default if no statement matched
-	// Change to accept by default, matching NX-OS/OpenConfig
-	sb.WriteString("  else\n")
-	sb.WriteString("     pass\n")
-	sb.WriteString("  endif\n")
+	// IOSXR drops routes by default if no statement matched. Accept by default to
+	// match NX-OS/OpenConfig, unless a conditionless statement already set the
+	// terminal disposition.
+	if inIf && !closed {
+		sb.WriteString("  else\n")
+		sb.WriteString("     pass\n")
+	}
+	if inIf {
+		sb.WriteString("  endif\n")
+	}
 	sb.WriteString("end-policy\n")
 	return sb.String()
 }

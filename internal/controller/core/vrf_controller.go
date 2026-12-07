@@ -55,6 +55,7 @@ type VRFReconciler struct {
 // +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=vrfs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=vrfs/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=vrfs/finalizers,verbs=update
+// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=routingpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -224,6 +225,28 @@ func (r *VRFReconciler) reconcile(ctx context.Context, s *vrfScope) (reterr erro
 		}
 	}
 
+	var importPolicy, exportPolicy *v1alpha1.RoutingPolicy
+
+	if s.VRF.Spec.ImportPolicy != nil {
+		rp, err := r.reconcileRoutingPolicy(ctx, s, "import", s.VRF.Spec.ImportPolicy)
+		if err != nil {
+			return err
+		}
+		importPolicy = rp
+	} else if err := r.deleteRoutingPolicy(ctx, s, "import"); err != nil {
+		return err
+	}
+
+	if s.VRF.Spec.ExportPolicy != nil {
+		rp, err := r.reconcileRoutingPolicy(ctx, s, "export", s.VRF.Spec.ExportPolicy)
+		if err != nil {
+			return err
+		}
+		exportPolicy = rp
+	} else if err := r.deleteRoutingPolicy(ctx, s, "export"); err != nil {
+		return err
+	}
+
 	defer conditions.RecomputeReady(s.VRF)
 
 	// Connect to remote device using the provider.
@@ -240,11 +263,60 @@ func (r *VRFReconciler) reconcile(ctx context.Context, s *vrfScope) (reterr erro
 	err := s.Provider.EnsureVRF(ctx, &provider.VRFRequest{
 		VRF:            s.VRF,
 		ProviderConfig: s.ProviderConfig,
+		ImportPolicy:   importPolicy,
+		ExportPolicy:   exportPolicy,
 	})
 
 	conditions.Set(s.VRF, conditions.FromError(err))
 
 	return err
+}
+
+// reconcileRoutingPolicy creates or updates the RoutingPolicy backing an inline
+// VRF import/export policy. policy is non-nil; the caller handles removal of a
+// cleared policy via deleteRoutingPolicy.
+func (r *VRFReconciler) reconcileRoutingPolicy(ctx context.Context, s *vrfScope, suffix string, policy *v1alpha1.VRFPolicySpec) (*v1alpha1.RoutingPolicy, error) {
+	rp := &v1alpha1.RoutingPolicy{
+		Name:      s.VRF.Name + "-" + suffix,
+		Namespace: s.VRF.Namespace,
+	}
+
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, rp, func() error {
+		rp.Spec = v1alpha1.RoutingPolicySpec{
+			DeviceRef:         s.VRF.Spec.DeviceRef,
+			ProviderConfigRef: s.VRF.Spec.ProviderConfigRef,
+			Name:              policy.Name,
+			Statements:        policy.Statements,
+		}
+		return controllerutil.SetControllerReference(s.VRF, rp, r.Scheme)
+	}); err != nil {
+		return nil, err
+	}
+
+	return rp, nil
+}
+
+// deleteRoutingPolicy removes the RoutingPolicy previously created for a VRF
+// import/export policy that is no longer set. Owner-reference GC only runs when
+// the VRF is deleted, so clearing the inline policy must delete the child
+// explicitly, otherwise it (and its device route-policy) would linger.
+func (r *VRFReconciler) deleteRoutingPolicy(ctx context.Context, s *vrfScope, suffix string) error {
+	name := s.VRF.Name + "-" + suffix
+
+	rp := &v1alpha1.RoutingPolicy{}
+	if err := r.Get(ctx, client.ObjectKey{Name: name, Namespace: s.VRF.Namespace}, rp); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	// Only delete the policy we own, never a user-managed resource that happens
+	// to share the derived name.
+	if !metav1.IsControlledBy(rp, s.VRF) {
+		return nil
+	}
+	if err := r.Delete(ctx, rp); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	r.Recorder.Eventf(s.VRF, nil, "Normal", "RoutingPolicyDeleted", "Reconcile", "Deleted routing policy %s", name)
+	return nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -268,6 +340,7 @@ func (r *VRFReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager) 
 
 	bldr := ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.VRF{}).
+		Owns(&v1alpha1.RoutingPolicy{}).
 		Named("vrf").
 		WithEventFilter(filter)
 

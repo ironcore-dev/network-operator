@@ -1,0 +1,139 @@
+# VRF with import and export routing policy
+-- routingpolicies/vrf-blue-import --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: vrf-blue-import
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: IMPORT-BLUE
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+-- routingpolicies/vrf-blue-export --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: vrf-blue-export
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: EXPORT-BLUE
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+-- vrfs/vrf-blue --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: VRF
+metadata:
+  name: vrf-blue
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: BLUE
+  importPolicy:
+    name: IMPORT-BLUE
+    statements:
+      - sequence: 10
+        actions:
+          routeDisposition: AcceptRoute
+  exportPolicy:
+    name: EXPORT-BLUE
+    statements:
+      - sequence: 10
+        actions:
+          routeDisposition: AcceptRoute
+
+-- state/preload --
+{}
+
+-- state/expect --
+
+{
+  "openconfig-routing-policy:routing-policy": {
+    "policy-definitions": {
+      "policy-definition": [
+        {
+          "config": {
+            "name": "EXPORT-BLUE"
+          },
+          "statements": {
+            "statement": [
+              {
+                "name": "10",
+                "config": {
+                  "name": "10"
+                },
+                "actions": {
+                  "config": {
+                    "policy-result": "ACCEPT_ROUTE"
+                  }
+                }
+              }
+            ]
+          },
+          "name": "EXPORT-BLUE"
+        },
+        {
+          "config": {
+            "name": "IMPORT-BLUE"
+          },
+          "statements": {
+            "statement": [
+              {
+                "name": "10",
+                "config": {
+                  "name": "10"
+                },
+                "actions": {
+                  "config": {
+                    "policy-result": "ACCEPT_ROUTE"
+                  }
+                }
+              }
+            ]
+          },
+          "name": "IMPORT-BLUE"
+        }
+      ]
+    }
+  },
+  "openconfig-network-instance:network-instances": {
+    "network-instance": [
+      {
+        "config": {
+          "name": "BLUE",
+          "type": "openconfig-network-instance-types:L3VRF"
+        },
+        "name": "BLUE",
+        "inter-instance-policies": {
+          "apply-policy": {
+            "config": {
+              "import-policy": ["IMPORT-BLUE"],
+              "export-policy": ["EXPORT-BLUE"]
+            }
+          }
+        }
+      }
+    ]
+  }
+}
+
+-- state/delete --
+
+{
+  "openconfig-routing-policy:routing-policy": {
+    "policy-definitions": {
+      "policy-definition": []
+    }
+  },
+  "openconfig-network-instance:network-instances": {
+    "network-instance": []
+  }
+}
