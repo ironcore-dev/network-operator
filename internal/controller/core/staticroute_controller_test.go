@@ -204,6 +204,7 @@ var _ = Describe("StaticRoute Controller", func() {
 				g.Expect(resource.Status.Conditions).NotTo(BeEmpty())
 
 				cond := meta.FindStatusCondition(resource.Status.Conditions, v1alpha1.ConfiguredCondition)
+				g.Expect(cond).NotTo(BeNil())
 				g.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
 				g.Expect(cond.Reason).To(Equal(v1alpha1.VRFNotFoundReason))
 				g.Expect(cond.Message).To(ContainSubstring("non-existent-vrf"))
