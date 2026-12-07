@@ -10,6 +10,16 @@ import (
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 )
 
+// SyslogTimestampFormat controls the timestamp granularity in syslog messages.
+// +kubebuilder:validation:Enum=Microseconds;Milliseconds;Seconds
+type SyslogTimestampFormat string
+
+const (
+	SyslogTimestampFormatMicroseconds SyslogTimestampFormat = "Microseconds"
+	SyslogTimestampFormatMilliseconds SyslogTimestampFormat = "Milliseconds"
+	SyslogTimestampFormatSeconds      SyslogTimestampFormat = "Seconds"
+)
+
 // SystemSpec defines the desired state of System
 type SystemSpec struct {
 	// DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.
@@ -64,6 +74,10 @@ type SystemSpec struct {
 	// setting it on a device without EVPN is rejected.
 	// +optional
 	L2RIB *L2RIB `json:"l2rib,omitempty"`
+
+	// Syslog groups syslog-related system settings.
+	// +optional
+	Syslog *Syslog `json:"syslog,omitempty"`
 }
 
 // DHCP groups DHCP-related system settings. These require the dhcp feature,
@@ -113,6 +127,14 @@ type L2RIB struct {
 	// +kubebuilder:validation:Maximum=3000
 	// +kubebuilder:default=5
 	RecoveryCount int32 `json:"recoveryCount"`
+}
+
+// Syslog groups syslog-related system settings.
+type Syslog struct {
+	// TimestampFormat sets the granularity of timestamps in syslog messages.
+	// +required
+	// +kubebuilder:default=Seconds
+	TimestampFormat SyslogTimestampFormat `json:"timestampFormat"`
 }
 
 // SystemStatus defines the observed state of System.

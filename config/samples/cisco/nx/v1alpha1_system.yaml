@@ -18,3 +18,5 @@ spec:
     durationSeconds: 180
     recoveryTimeoutSeconds: 30
     recoveryCount: 5
+  syslog:
+    timestampFormat: Milliseconds

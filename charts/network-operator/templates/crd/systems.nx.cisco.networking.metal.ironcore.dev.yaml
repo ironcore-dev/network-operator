@@ -169,6 +169,21 @@ spec:
                 maximum: 4032
                 minimum: 1
                 type: integer
+              syslog:
+                description: Syslog groups syslog-related system settings.
+                properties:
+                  timestampFormat:
+                    default: Seconds
+                    description: TimestampFormat sets the granularity of timestamps
+                      in syslog messages.
+                    enum:
+                    - Microseconds
+                    - Milliseconds
+                    - Seconds
+                    type: string
+                required:
+                - timestampFormat
+                type: object
               vlanLongName:
                 default: false
                 description: |-
