@@ -259,7 +259,7 @@ k8s_yaml('./config/samples/v1alpha1_network.yaml')
 k8s_resource(new_name='network', objects=['network-sample:network'], trigger_mode=TRIGGER_MODE_MANUAL, auto_init=False, labels=['samples'])
 
 k8s_yaml('./config/samples/v1alpha1_networkattachment.yaml')
-k8s_resource(new_name='networkattachment', objects=['networkattachment-sample:networkattachment'], resource_deps=['network-sample'], trigger_mode=TRIGGER_MODE_MANUAL, auto_init=False, labels=['samples'])
+k8s_resource(new_name='networkattachment', objects=['networkattachment-sample:networkattachment'], resource_deps=['network'], trigger_mode=TRIGGER_MODE_MANUAL, auto_init=False, labels=['samples'])
 
 k8s_yaml('./config/samples/v1alpha1_staticroute.yaml')
 k8s_resource(new_name='staticroute', objects=['str-cc-admin:staticroute'], resource_deps=['vrf-admin'], trigger_mode=TRIGGER_MODE_MANUAL, auto_init=False, labels=['samples'])

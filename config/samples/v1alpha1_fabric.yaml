@@ -41,6 +41,7 @@ spec:
   # PIM sparse mode for BUM traffic with anycast rendezvous points on spines.
   bum:
     type: Multicast
+    defaultMulticastGroup: 224.0.0.0/4
     pim:
       anycastRendezvousPoints:
       - name: spine-rp
