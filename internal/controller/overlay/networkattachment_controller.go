@@ -6,6 +6,7 @@ package overlay
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -137,7 +138,14 @@ func (r *NetworkAttachmentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-func (r *NetworkAttachmentReconciler) reconcile(_ context.Context, na *overlayv1alpha1.NetworkAttachment) (ctrl.Result, error) {
+func (r *NetworkAttachmentReconciler) reconcile(_ context.Context, na *overlayv1alpha1.NetworkAttachment) (ctrl.Result, error) { //nolint:unparam
+	id := strconv.Itoa(int(na.Spec.Encapsulation.ID))
+	if na.Labels[overlayv1alpha1.EncapsulationIDLabel] != id {
+		if na.Labels == nil {
+			na.Labels = map[string]string{}
+		}
+		na.Labels[overlayv1alpha1.EncapsulationIDLabel] = id
+	}
 	return ctrl.Result{}, nil
 }
 

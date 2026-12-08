@@ -30,4 +30,9 @@ var (
 const (
 	// FinalizerName is the identifier used by overlay controllers to perform cleanup before a resource is deleted.
 	FinalizerName = "overlay.networking.metal.ironcore.dev/finalizer"
+
+	// EncapsulationIDLabel records spec.encapsulation.id for efficient lookup
+	// of NetworkAttachments sharing an encapsulation value. It is set by the
+	// overlay controller and is not consumed by controller logic.
+	EncapsulationIDLabel = "overlay.networking.metal.ironcore.dev/encapsulation-id"
 )
