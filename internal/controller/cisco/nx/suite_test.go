@@ -242,7 +242,7 @@ func (p *MockProvider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.S
 	return nil
 }
 
-func (p *MockProvider) ResetSystemSettings(ctx context.Context) error {
+func (p *MockProvider) ResetSystemSettings(_ context.Context, _ *nxv1alpha1.System) error {
 	p.Lock()
 	defer p.Unlock()
 	p.Settings = nil

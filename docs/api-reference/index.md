@@ -5577,8 +5577,10 @@ _Appears in:_
 
 
 
-DHCP groups DHCP-related system settings. These require the dhcp feature,
-which the operator enables automatically when a setting here is active.
+DHCP groups DHCP-related system settings. They only exist while the dhcp feature is
+enabled; the operator enables it when any setting here is active or explicitly set.
+The relay flags below are only managed when set: an unset flag is left untouched on
+the device, and deleting the System resets only the flags it set to the NX-OS default.
 
 
 
@@ -5588,10 +5590,10 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />It prevents the DHCP relay agent from overriding the Server-ID (Option 54) in<br />relayed requests, which otherwise causes DHCP servers to drop the request.<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
-| `relayInformationOption` _boolean_ | RelayInformationOption enables the global command<br />"ip dhcp relay information option", which inserts DHCP option 82<br />(relay agent information) into relayed requests.<br />Disabled by default. | false | Optional: \{\} <br /> |
-| `relayInformationOptionVpn` _boolean_ | RelayInformationOptionVpn enables the global command<br />"ip dhcp relay information option vpn", which includes the VRF name in<br />DHCP option 82. Requires RelayInformationOption.<br />Disabled by default. | false | Optional: \{\} <br /> |
-| `relayIPv4Enabled` _boolean_ | RelayIPv4Enabled enables the global IPv4 DHCP relay ("ip dhcp relay").<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
-| `relayIPv6Enabled` _boolean_ | RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").<br />IPv6 relay is active on the device by default; when this is false the<br />operator issues "no ipv6 dhcp relay". Disabled by default. | false | Optional: \{\} <br /> |
+| `relayInformationOption` _boolean_ | RelayInformationOption controls the global command<br />"ip dhcp relay information option", which inserts DHCP option 82<br />(relay agent information) into relayed requests. NX-OS default: disabled.<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
+| `relayInformationOptionVpn` _boolean_ | RelayInformationOptionVpn controls the global command<br />"ip dhcp relay information option vpn", which includes the VRF name in<br />DHCP option 82. NX-OS default: disabled.<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
+| `relayIPv4Enabled` _boolean_ | RelayIPv4Enabled controls the global IPv4 DHCP relay ("ip dhcp relay").<br />NX-OS default: enabled; false issues "no ip dhcp relay".<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
+| `relayIPv6Enabled` _boolean_ | RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").<br />NX-OS default: enabled; false issues "no ipv6 dhcp relay".<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
 
 
 #### DHCPRelayConfig
@@ -6242,7 +6244,7 @@ _Appears in:_
 | `reservedVlan` _integer_ | ReservedVlan specifies the VLAN ID to be reserved for system use.<br />Valid values are from 1 to 4032. | 3968 | ExclusiveMaximum: false <br />Maximum: 4032 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `vlanLongName` _boolean_ | VlanLongName enables or disables 128-character VLAN names<br />Disabled by default. | false | Optional: \{\} <br /> |
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />Deprecated: use dhcp.relayServerIdOverrideDisable instead. This field is kept<br />only for migration and will be removed in a future release. While both are set,<br />the setting is enabled if either is true. | false | Optional: \{\} <br /> |
-| `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayIPv4Enabled:false relayIPv6Enabled:false relayInformationOption:false relayInformationOptionVpn:false relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
+| `dhcp` _[DHCP](#dhcp)_ | DHCP groups DHCP-related system settings. | \{ relayServerIdOverrideDisable:false \} | Optional: \{\} <br /> |
 | `l2rib` _[L2RIB](#l2rib)_ | L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.<br />Configures duplicate host IP address detection<br />(CLI: "l2rib dup-host-ip-addr-detection").<br />This path only exists when the EVPN feature is enabled on the device;<br />setting it on a device without EVPN is rejected. |  | Optional: \{\} <br /> |
 | `syslog` _[Syslog](#syslog)_ | Syslog groups syslog-related system settings. |  | Optional: \{\} <br /> |
 

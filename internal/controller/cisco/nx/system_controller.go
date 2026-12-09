@@ -287,7 +287,7 @@ func (r *SystemReconciler) finalize(ctx context.Context, s *systemScope) (reterr
 		}
 	}()
 
-	return s.Provider.ResetSystemSettings(ctx)
+	return s.Provider.ResetSystemSettings(ctx, s.System)
 }
 
 // deviceToSystems is a [handler.MapFunc] to be used to enqueue requests for reconciliation

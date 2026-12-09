@@ -95,7 +95,12 @@ spec:
       }
     },
     "dhcp-items": {
-      "inst-items": {}
+      "inst-items": {
+        "RelayInformationOptionEnabled": false,
+        "RelayInformationOptionVpnEnabled": false,
+        "v4RelayEnabled": true,
+        "v6RelayEnabled": true
+      }
     }
   }
 }

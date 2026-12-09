@@ -3621,26 +3621,6 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 		sb.Patch(hmm)
 	}
 
-	// The evpn-items path only exists while the EVPN feature is enabled. Writing it on a
-	// device without EVPN is rejected, so require the feature when the user configures l2rib.
-	if s.Spec.L2RIB != nil {
-		evpn := &Feature{Name: FeatureEVPN}
-		if err := p.client.GetConfig(ctx, evpn); err != nil && !errors.Is(err, gnmiext.ErrNil) {
-			return err
-		}
-		if evpn.AdminSt != AdminStEnabled {
-			return apistatus.NewFailedPreconditionError("evpn feature must be enabled to configure l2rib dup-host-ip-addr-detection")
-		}
-
-		hmm := new(HMMFwdEvpn)
-		hmm.AdminSt = AdminStEnabled
-		hmm.DdHmmoves = cmp.Or(uint16(s.Spec.L2RIB.Moves), hmmFwdEvpnDefaultMoves)                             //nolint:gosec // validated: max 1000 fits uint16
-		hmm.DdHnsecs = cmp.Or(uint16(s.Spec.L2RIB.DurationSeconds), hmmFwdEvpnDefaultDuration)                 //nolint:gosec // validated: max 36000 fits uint16
-		hmm.Dhrtimeout = cmp.Or(uint16(s.Spec.L2RIB.RecoveryTimeoutSeconds), hmmFwdEvpnDefaultRecoveryTimeout) //nolint:gosec // validated: max 36000 fits uint16
-		hmm.Dhrcount = cmp.Or(uint16(s.Spec.L2RIB.RecoveryCount), hmmFwdEvpnDefaultRecoveryCount)              //nolint:gosec // validated: max 3000 fits uint16
-		sb.Patch(hmm)
-	}
-
 	// The relay leaves live under the dhcp feature tree, which only exists while the
 	// feature is enabled. Read the current feature state to decide how to realize them.
 	dhcp := &Feature{Name: FeatureDHCP}
@@ -3656,62 +3636,32 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 		*sidod = 1
 	}
 
-	// The global relay flags (option / option vpn / IPv4 / IPv6) form one group gated on the
-	// master IPv4 relay switch: unless RelayIPv4Enabled is set, none of them are written and the
-	// device keeps its defaults. This keeps a bare or override-only System CR from toggling them.
-	relayConfigRequested := s.Spec.DHCP.RelayIPv4Enabled
+	relayFlags := dhcpRelayFlags(s.Spec.DHCP, false)
 
-	// Collect the group's leaves whose desired value differs from the device's native default.
-	// These boolean leaves have no YANG default, so writing the default (absent) value would
-	// re-Set on every reconcile; only write the non-default values. Native defaults:
-	// v4/option/vpn off, v6 on.
-	var relayLeaves []gnmiext.DataElement
-	if relayConfigRequested {
-		v4 := DHCPv4Relay(true)
-		relayLeaves = append(relayLeaves, &v4)
-		if s.Spec.DHCP.RelayInformationOption {
-			v := DHCPRelayInformationOption(true)
-			relayLeaves = append(relayLeaves, &v)
-		}
-		if s.Spec.DHCP.RelayInformationOptionVpn {
-			v := DHCPRelayInformationOptionVpn(true)
-			relayLeaves = append(relayLeaves, &v)
-		}
-		if !s.Spec.DHCP.RelayIPv6Enabled {
-			v6 := DHCPv6Relay(false)
-			relayLeaves = append(relayLeaves, &v6)
-		}
-	}
-
-	// Enable the dhcp feature when relay is actually intended: the master IPv4 switch or the
-	// server-id override. A bare System CR with all DHCP defaults must not enable the feature.
-	if relayConfigRequested || overrideRequested {
-		if dhcp.AdminSt != AdminStEnabled {
-			dhcp.AdminSt = AdminStEnabled
-			sb.Patch(dhcp)
-		}
+	// Enable the dhcp feature when DHCP is explicitly configured: the server-id override or any relay
+	// flag set, even to false, so the flag is applied now rather than on a later resync. A System CR
+	// without any of them must not enable the feature.
+	if (overrideRequested || len(relayFlags) > 0) && dhcp.AdminSt != AdminStEnabled {
+		dhcp.AdminSt = AdminStEnabled
+		sb.Patch(dhcp)
 	}
 	// Only write the leaves when the feature is (or is being) enabled. When the feature is off
 	// the paths are absent and writing them would be rejected by the device.
 	if dhcp.AdminSt == AdminStEnabled {
 		sb.Patch(sidod)
-		sb.Patch(relayLeaves...)
+		sb.Patch(relayFlags...)
 	}
 
 	return p.Do(ctx, sb)
 }
 
-func (p *Provider) ResetSystemSettings(ctx context.Context) error {
+func (p *Provider) ResetSystemSettings(ctx context.Context, s *nxv1alpha1.System) error {
 	elems := []gnmiext.DataElement{
 		new(VLANSystem),
 		new(VLANReservation),
 		new(SystemJumboMTU),
 		new(DHCPRelayServerIDOverrideDisable),
 		new(SyslogTimestamp),
-		new(DHCPRelayInformationOption),
-		new(DHCPRelayInformationOptionVpn),
-		new(DHCPv4Relay),
-		new(DHCPv6Relay),
 	}
 	// evpn-items only exists while the EVPN feature is enabled; only reset it when present.
 	evpn := &Feature{Name: FeatureEVPN}
@@ -3721,7 +3671,19 @@ func (p *Provider) ResetSystemSettings(ctx context.Context) error {
 	if evpn.AdminSt == AdminStEnabled {
 		elems = append(elems, new(HMMFwdEvpn))
 	}
-	return p.client.Delete(ctx, elems...)
+	sb := new(gnmiext.SetBuilder).Delete(elems...)
+
+	// Reset only the relay flags this System managed. A gNMI delete sets these boolean leaves to
+	// false, but IPv4 and IPv6 relay default to on, so write the NX-OS defaults explicitly.
+	// The leaves only exist while the dhcp feature is enabled.
+	dhcp := &Feature{Name: FeatureDHCP}
+	if err := p.client.GetConfig(ctx, dhcp); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+		return err
+	}
+	if dhcp.AdminSt == AdminStEnabled {
+		sb.Patch(dhcpRelayFlags(s.Spec.DHCP, true)...)
+	}
+	return p.Do(ctx, sb)
 }
 
 // VPCDomainStatus represents the operational status of a vPC configuration on the device.

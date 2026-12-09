@@ -82,41 +82,34 @@ spec:
                   rule: self == oldSelf
               dhcp:
                 default:
-                  relayIPv4Enabled: false
-                  relayIPv6Enabled: false
-                  relayInformationOption: false
-                  relayInformationOptionVpn: false
                   relayServerIdOverrideDisable: false
                 description: DHCP groups DHCP-related system settings.
                 properties:
                   relayIPv4Enabled:
-                    default: false
                     description: |-
-                      RelayIPv4Enabled enables the global IPv4 DHCP relay ("ip dhcp relay").
-                      Disabled by default. Enabling it activates the dhcp feature automatically.
+                      RelayIPv4Enabled controls the global IPv4 DHCP relay ("ip dhcp relay").
+                      NX-OS default: enabled; false issues "no ip dhcp relay".
+                      If unset, the device setting is not managed.
                     type: boolean
                   relayIPv6Enabled:
-                    default: false
                     description: |-
                       RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").
-                      IPv6 relay is active on the device by default; when this is false the
-                      operator issues "no ipv6 dhcp relay". Disabled by default.
+                      NX-OS default: enabled; false issues "no ipv6 dhcp relay".
+                      If unset, the device setting is not managed.
                     type: boolean
                   relayInformationOption:
-                    default: false
                     description: |-
-                      RelayInformationOption enables the global command
+                      RelayInformationOption controls the global command
                       "ip dhcp relay information option", which inserts DHCP option 82
-                      (relay agent information) into relayed requests.
-                      Disabled by default.
+                      (relay agent information) into relayed requests. NX-OS default: disabled.
+                      If unset, the device setting is not managed.
                     type: boolean
                   relayInformationOptionVpn:
-                    default: false
                     description: |-
-                      RelayInformationOptionVpn enables the global command
+                      RelayInformationOptionVpn controls the global command
                       "ip dhcp relay information option vpn", which includes the VRF name in
-                      DHCP option 82. Requires RelayInformationOption.
-                      Disabled by default.
+                      DHCP option 82. NX-OS default: disabled.
+                      If unset, the device setting is not managed.
                     type: boolean
                   relayServerIdOverrideDisable:
                     default: false
