@@ -68,6 +68,11 @@ spec:
         "v4RelayEnabled": false,
         "v6RelayEnabled": false
       }
+    },
+    "syslog-items": {
+      "timestamp-items": {
+        "format": "seconds"
+      }
     }
   }
 }
@@ -105,6 +110,7 @@ spec:
         "v4RelayEnabled": false,
         "v6RelayEnabled": false
       }
-    }
+    },
+    "syslog-items": {}
   }
 }
