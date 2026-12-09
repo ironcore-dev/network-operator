@@ -16,6 +16,8 @@ import (
 	systempb "github.com/openconfig/gnoi/system"
 
 	"github.com/ironcore-dev/network-operator/internal/transport/gnmiext"
+
+	nxv1alpha1 "github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1"
 )
 
 const Manufacturer = "Cisco"
@@ -88,6 +90,35 @@ type DHCPv6Relay bool
 
 func (*DHCPv6Relay) XPath() string {
 	return "System/dhcp-items/inst-items/v6RelayEnabled"
+}
+
+// dhcpRelayFlags returns the leaves of the global relay flags that are set in d; unset flags
+// are not managed. With reset, each leaf carries its NX-OS default instead of the spec value.
+func dhcpRelayFlags(d nxv1alpha1.DHCP, reset bool) []gnmiext.DataElement {
+	value := func(v *bool, def bool) bool {
+		if reset {
+			return def
+		}
+		return *v
+	}
+	var leaves []gnmiext.DataElement
+	if d.RelayIPv4Enabled != nil {
+		v := DHCPv4Relay(value(d.RelayIPv4Enabled, true))
+		leaves = append(leaves, &v)
+	}
+	if d.RelayIPv6Enabled != nil {
+		v := DHCPv6Relay(value(d.RelayIPv6Enabled, true))
+		leaves = append(leaves, &v)
+	}
+	if d.RelayInformationOption != nil {
+		v := DHCPRelayInformationOption(value(d.RelayInformationOption, false))
+		leaves = append(leaves, &v)
+	}
+	if d.RelayInformationOptionVpn != nil {
+		v := DHCPRelayInformationOptionVpn(value(d.RelayInformationOptionVpn, false))
+		leaves = append(leaves, &v)
+	}
+	return leaves
 }
 
 // Hostname is the configured hostname of the device.
