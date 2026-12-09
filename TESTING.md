@@ -38,7 +38,7 @@ open cover.html # Use xdg-open on Linux
 - Provider functionality with mocked clients
 - Resource status management and cleanup
 
-**Important Note**: When creating tests for [controllers](./internal/controller), use the stub provider implementation located in [internal/controller/suite_test.go](./internal/controller/suite_test.go). This approach ensures controller logic is tested in isolation. Provider implementations should be tested separately within their own packages, with additional validation provided by E2E and Lab Tests to verify integration.
+**Important Note**: When creating tests for [controllers](./internal/controller), use the stub provider implementation located in [internal/controller/core/suite_test.go](./internal/controller/core/suite_test.go). This approach ensures controller logic is tested in isolation. Provider implementations should be tested separately within their own packages, with additional validation provided by E2E and Lab Tests to verify integration.
 
 ## E2E Tests
 

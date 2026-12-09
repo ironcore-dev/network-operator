@@ -16,7 +16,8 @@ metadata:
 spec:
   paused: true
   endpoint:
-    address: 10.0.0.1
+    address: 10.0.0.1:9339
+  provider: openconfig.networking.metal.ironcore.dev
 ```
 
 ::: tip

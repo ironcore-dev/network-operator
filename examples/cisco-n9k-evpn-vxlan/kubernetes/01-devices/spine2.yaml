@@ -10,3 +10,4 @@ spec:
     address: 192.168.5.2:50002
     secretRef:
       name: fabric-credentials
+  provider: nx.cisco.networking.metal.ironcore.dev
