@@ -16,6 +16,8 @@ import (
 	systempb "github.com/openconfig/gnoi/system"
 
 	"github.com/ironcore-dev/network-operator/internal/transport/gnmiext"
+
+	nxv1alpha1 "github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1"
 )
 
 const Manufacturer = "Cisco"
@@ -28,6 +30,10 @@ var (
 	_ gnmiext.DataElement = (*SerialNumber)(nil)
 	_ gnmiext.DataElement = (*FirmwareVersion)(nil)
 	_ gnmiext.DataElement = (*DHCPRelayServerIDOverrideDisable)(nil)
+	_ gnmiext.DataElement = (*DHCPRelayInformationOption)(nil)
+	_ gnmiext.DataElement = (*DHCPRelayInformationOptionVpn)(nil)
+	_ gnmiext.DataElement = (*DHCPv4Relay)(nil)
+	_ gnmiext.DataElement = (*DHCPv6Relay)(nil)
 )
 
 // SystemJumboMTU represents the jumbo MTU size configured on the system.
@@ -56,6 +62,63 @@ type DHCPRelayServerIDOverrideDisable uint32
 
 func (*DHCPRelayServerIDOverrideDisable) XPath() string {
 	return "System/dhcp-items/inst-items/relayInformationOptionServerIdOverrideDisableEnabled"
+}
+
+// DHCPRelayInformationOption toggles the global "ip dhcp relay information option" command.
+type DHCPRelayInformationOption bool
+
+func (*DHCPRelayInformationOption) XPath() string {
+	return "System/dhcp-items/inst-items/RelayInformationOptionEnabled"
+}
+
+// DHCPRelayInformationOptionVpn toggles the global "ip dhcp relay information option vpn" command.
+type DHCPRelayInformationOptionVpn bool
+
+func (*DHCPRelayInformationOptionVpn) XPath() string {
+	return "System/dhcp-items/inst-items/RelayInformationOptionVpnEnabled"
+}
+
+// DHCPv4Relay toggles the global IPv4 DHCP relay ("ip dhcp relay").
+type DHCPv4Relay bool
+
+func (*DHCPv4Relay) XPath() string {
+	return "System/dhcp-items/inst-items/v4RelayEnabled"
+}
+
+// DHCPv6Relay toggles the global IPv6 DHCP relay ("ipv6 dhcp relay"), which is on by default.
+type DHCPv6Relay bool
+
+func (*DHCPv6Relay) XPath() string {
+	return "System/dhcp-items/inst-items/v6RelayEnabled"
+}
+
+// dhcpRelayFlags returns the leaves of the global relay flags that are set in d; unset flags
+// are not managed. With reset, each leaf carries its NX-OS default instead of the spec value.
+func dhcpRelayFlags(d nxv1alpha1.DHCP, reset bool) []gnmiext.DataElement {
+	value := func(v *bool, def bool) bool {
+		if reset {
+			return def
+		}
+		return *v
+	}
+	var leaves []gnmiext.DataElement
+	if d.RelayIPv4Enabled != nil {
+		v := DHCPv4Relay(value(d.RelayIPv4Enabled, true))
+		leaves = append(leaves, &v)
+	}
+	if d.RelayIPv6Enabled != nil {
+		v := DHCPv6Relay(value(d.RelayIPv6Enabled, true))
+		leaves = append(leaves, &v)
+	}
+	if d.RelayInformationOption != nil {
+		v := DHCPRelayInformationOption(value(d.RelayInformationOption, false))
+		leaves = append(leaves, &v)
+	}
+	if d.RelayInformationOptionVpn != nil {
+		v := DHCPRelayInformationOptionVpn(value(d.RelayInformationOptionVpn, false))
+		leaves = append(leaves, &v)
+	}
+	return leaves
 }
 
 // Hostname is the configured hostname of the device.

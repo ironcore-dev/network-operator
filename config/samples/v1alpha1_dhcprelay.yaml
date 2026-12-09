@@ -92,6 +92,10 @@ spec:
     name: leaf1
   interfaceRef:
     name: svi100
+  providerConfigRef:
+    apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+    kind: DHCPRelayConfig
+    name: leaf1-dhcprelayconfig
   servers:
     - "10.0.0.10"
 ---

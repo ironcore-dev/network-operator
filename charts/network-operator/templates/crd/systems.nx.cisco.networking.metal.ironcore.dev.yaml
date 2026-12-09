@@ -88,6 +88,32 @@ spec:
                   relayServerIdOverrideDisable: false
                 description: DHCP groups DHCP-related system settings.
                 properties:
+                  relayIPv4Enabled:
+                    description: |-
+                      RelayIPv4Enabled controls the global IPv4 DHCP relay ("ip dhcp relay").
+                      NX-OS default: enabled; false issues "no ip dhcp relay".
+                      If unset, the device setting is not managed.
+                    type: boolean
+                  relayIPv6Enabled:
+                    description: |-
+                      RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").
+                      NX-OS default: enabled; false issues "no ipv6 dhcp relay".
+                      If unset, the device setting is not managed.
+                    type: boolean
+                  relayInformationOption:
+                    description: |-
+                      RelayInformationOption controls the global command
+                      "ip dhcp relay information option", which inserts DHCP option 82
+                      (relay agent information) into relayed requests. NX-OS default: disabled.
+                      If unset, the device setting is not managed.
+                    type: boolean
+                  relayInformationOptionVpn:
+                    description: |-
+                      RelayInformationOptionVpn controls the global command
+                      "ip dhcp relay information option vpn", which includes the VRF name in
+                      DHCP option 82. NX-OS default: disabled.
+                      If unset, the device setting is not managed.
+                    type: boolean
                   relayServerIdOverrideDisable:
                     default: false
                     description: |-

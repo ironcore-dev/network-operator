@@ -17,7 +17,7 @@ type Provider interface {
 	provider.Provider
 
 	EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.System) error
-	ResetSystemSettings(ctx context.Context) error
+	ResetSystemSettings(ctx context.Context, s *nxv1alpha1.System) error
 
 	EnsureVPCDomain(ctx context.Context, vpc *nxv1alpha1.VPCDomain, vrf *v1alpha1.VRF, intf *v1alpha1.Interface) error
 	DeleteVPCDomain(context.Context) error
