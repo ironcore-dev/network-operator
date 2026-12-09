@@ -39,14 +39,14 @@ The Helm chart is configured through `values.yaml` overrides. See the [`charts/n
 
 ### Provider Selection
 
-Select the provider for each `Device` through the required `spec.provider` field. Available providers:
+Select the provider for each `Device` through the required `spec.provider` field. All currently available providers use gNMI.
 
-| Provider            | `spec.provider` value                           |
-| ------------------- | ----------------------------------------------- |
-| OpenConfig          | `openconfig.networking.metal.ironcore.dev`       |
-| Cisco NX-OS (gNMI)  | `nx.cisco.networking.metal.ironcore.dev`         |
-| Cisco IOS-XR (gNMI) | `iosxr.cisco.networking.metal.ironcore.dev`      |
-| Nokia SR Linux      | `srlinux.nokia.networking.metal.ironcore.dev`    |
+| Provider       | `spec.provider` value                         |
+| -------------- | --------------------------------------------- |
+| OpenConfig     | `openconfig.networking.metal.ironcore.dev`    |
+| Cisco NX-OS    | `nx.cisco.networking.metal.ironcore.dev`      |
+| Cisco IOS-XR   | `iosxr.cisco.networking.metal.ironcore.dev`   |
+| Nokia SR Linux | `srlinux.nokia.networking.metal.ironcore.dev` |
 
 ```yaml
 spec:
