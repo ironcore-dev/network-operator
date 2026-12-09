@@ -64,7 +64,9 @@ type BGPPeerSpec struct {
 	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
 	// The special value "external" configures a dynamic AS number, accepting any AS number
 	// that differs from the local one. It is only valid together with InterfaceRef.
+	// Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
 	// +required
+	// +kubebuilder:validation:XValidation:rule="!(type(self) in [int]) || (self >= 1 && self <= 2147483647)",message="integer asNumber must be in the range 1-2147483647, use a string for larger AS numbers"
 	ASNumber intstr.IntOrString `json:"asNumber"`
 
 	// Description is an optional human-readable description for this BGP peer.
@@ -114,7 +116,10 @@ func (s *BGPPeerSpec) IsExternalASNumber() bool {
 // LocalAS defines the local AS configuration and how it factors in BGP announcements.
 type LocalAS struct {
 	// ASNumber specifies a local AS number to present in BGP sessions with this peer.
+	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
+	// Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
 	// +required
+	// +kubebuilder:validation:XValidation:rule="!(type(self) in [int]) || (self >= 1 && self <= 2147483647)",message="integer asNumber must be in the range 1-2147483647, use a string for larger AS numbers"
 	ASNumber intstr.IntOrString `json:"asNumber"`
 
 	// PrependLocalAS specifies whether to prepend the local AS number to updates received from this peer.

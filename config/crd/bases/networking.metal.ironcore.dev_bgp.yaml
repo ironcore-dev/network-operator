@@ -432,11 +432,15 @@ spec:
                 description: |-
                   ASNumber is the autonomous system number (ASN) for the BGP router.
                   Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
+                  Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
                   Immutable.
                 x-kubernetes-int-or-string: true
                 x-kubernetes-validations:
                 - message: ASNumber is immutable
                   rule: self == oldSelf
+                - message: integer asNumber must be in the range 1-2147483647, use
+                    a string for larger AS numbers
+                  rule: '!(type(self) in [int]) || (self >= 1 && self <= 2147483647)'
               deviceRef:
                 description: |-
                   DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.

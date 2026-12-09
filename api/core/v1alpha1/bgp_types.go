@@ -39,9 +39,11 @@ type BGPSpec struct {
 
 	// ASNumber is the autonomous system number (ASN) for the BGP router.
 	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
+	// Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
 	// Immutable.
 	// +required
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="ASNumber is immutable"
+	// +kubebuilder:validation:XValidation:rule="!(type(self) in [int]) || (self >= 1 && self <= 2147483647)",message="integer asNumber must be in the range 1-2147483647, use a string for larger AS numbers"
 	ASNumber intstr.IntOrString `json:"asNumber"`
 
 	// RouterID is the BGP router identifier, used in BGP messages to identify the originating router.

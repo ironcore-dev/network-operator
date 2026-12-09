@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -356,6 +357,53 @@ var _ = Describe("RoutingPolicy Controller", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(testDevices.StateFor(name).RoutingPolicies.Has(name)).To(BeTrue(), "Provider should have RoutingPolicy configured")
 			}).Should(Succeed())
+		})
+
+		It("Should reject an integer AS path replacement above int32 and accept it as a string", func() {
+			By("Creating a RoutingPolicy with an integer replacement above int32 (must be rejected)")
+			rp := &unstructured.Unstructured{}
+			rp.SetGroupVersionKind(v1alpha1.GroupVersion.WithKind("RoutingPolicy"))
+			rp.SetName(name)
+			rp.SetNamespace(metav1.NamespaceDefault)
+			Expect(unstructured.SetNestedMap(rp.Object, map[string]any{
+				"deviceRef": map[string]any{"name": name},
+				"name":      name,
+				"statements": []any{map[string]any{
+					"sequence": int64(10),
+					"actions": map[string]any{
+						"routeDisposition": string(v1alpha1.AcceptRoute),
+						"bgpActions": map[string]any{
+							"setASPath": map[string]any{
+								"replace": map[string]any{"privateAS": true, "replacement": int64(4200000099)},
+							},
+						},
+					},
+				}},
+			}, "spec")).To(Succeed())
+			err := k8sClient.Create(ctx, rp)
+			Expect(errors.IsInvalid(err)).To(BeTrue(), "expected Invalid error, got %v", err)
+			Expect(err.Error()).To(ContainSubstring("integer replacement must be in the range 1-2147483647"))
+
+			By("Creating the RoutingPolicy with the replacement as a string")
+			Expect(k8sClient.Create(ctx, &v1alpha1.RoutingPolicy{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.RoutingPolicySpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Name:      name,
+					Statements: []v1alpha1.PolicyStatement{{
+						Sequence: 10,
+						Actions: v1alpha1.PolicyActions{
+							RouteDisposition: v1alpha1.AcceptRoute,
+							BgpActions: &v1alpha1.BgpActions{
+								SetASPath: &v1alpha1.SetASPathAction{
+									Replace: &v1alpha1.SetASPathReplace{PrivateAS: true, Replacement: intstr.FromString("4200000099")},
+								},
+							},
+						},
+					}},
+				},
+			})).To(Succeed())
 		})
 
 		It("Should handle PrefixSet on different device", func() {

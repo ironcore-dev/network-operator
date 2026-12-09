@@ -4,10 +4,13 @@
 package core
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -470,6 +473,44 @@ var _ = Describe("BGPPeer Controller", func() {
 					g.Expect(err.Error()).To(ContainSubstring(tc.message))
 				}).Should(Succeed())
 			}
+		})
+
+		It("Should reject integer AS numbers above int32 and accept them as strings", func() {
+			for _, tc := range []struct {
+				path []string
+			}{
+				{path: []string{"spec", "asNumber"}},
+				{path: []string{"spec", "localAS", "asNumber"}},
+			} {
+				By("Creating a BGPPeer with an integer above int32 at " + strings.Join(tc.path, ".") + " (must be rejected)")
+				peer := &unstructured.Unstructured{}
+				peer.SetGroupVersionKind(v1alpha1.GroupVersion.WithKind("BGPPeer"))
+				peer.SetGenerateName("test-bgppeer-")
+				peer.SetNamespace(metav1.NamespaceDefault)
+				Expect(unstructured.SetNestedMap(peer.Object, map[string]any{
+					"deviceRef": map[string]any{"name": device.Name},
+					"bgpRef":    map[string]any{"name": "bgp"},
+					"address":   host,
+					"asNumber":  int64(65000),
+				}, "spec")).To(Succeed())
+				Expect(unstructured.SetNestedField(peer.Object, int64(4200000001), tc.path...)).To(Succeed())
+				err := k8sClient.Create(ctx, peer)
+				Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected Invalid error, got %v", err)
+				Expect(err.Error()).To(ContainSubstring("integer asNumber must be in the range 1-2147483647"))
+			}
+
+			By("Creating a BGPPeer with the same AS numbers as strings")
+			Expect(k8sClient.Create(ctx, &v1alpha1.BGPPeer{
+				GenerateName: "test-bgppeer-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: v1alpha1.BGPPeerSpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: device.Name},
+					BgpRef:    v1alpha1.LocalObjectReference{Name: "bgp"},
+					Address:   host,
+					ASNumber:  intstr.FromString("4200000001"),
+					LocalAS:   &v1alpha1.LocalAS{ASNumber: intstr.FromString("4200000001")},
+				},
+			})).To(Succeed())
 		})
 
 		It("Should reject local address reference to Interface on different device", func() {

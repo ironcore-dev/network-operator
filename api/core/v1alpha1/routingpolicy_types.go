@@ -169,7 +169,9 @@ type SetASPathAction struct {
 
 	// ASNumber sets the AS path to the specified AS number.
 	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
+	// Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!(type(self) in [int]) || (self >= 1 && self <= 2147483647)",message="integer asNumber must be in the range 1-2147483647, use a string for larger AS numbers"
 	ASNumber *intstr.IntOrString `json:"asNumber,omitempty"`
 }
 
@@ -179,7 +181,9 @@ type SetASPathAction struct {
 type SetASPathPrepend struct {
 	// ASNumber is the autonomous system number to prepend to the AS path.
 	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
+	// Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!(type(self) in [int]) || (self >= 1 && self <= 2147483647)",message="integer asNumber must be in the range 1-2147483647, use a string for larger AS numbers"
 	ASNumber *intstr.IntOrString `json:"asNumber,omitempty"`
 
 	// UseLastAS prepends the last AS number in the existing AS path the specified number of times.
@@ -199,12 +203,16 @@ type SetASPathReplace struct {
 
 	// ASNumber targets a specific AS number in the path for replacement.
 	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
+	// Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!(type(self) in [int]) || (self >= 1 && self <= 2147483647)",message="integer asNumber must be in the range 1-2147483647, use a string for larger AS numbers"
 	ASNumber *intstr.IntOrString `json:"asNumber,omitempty"`
 
 	// Replacement is the AS number to substitute in place of matched AS numbers.
 	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
+	// Integer values must not exceed 2147483647; larger 4-byte AS numbers must be given as a string (e.g. "4200000000").
 	// +required
+	// +kubebuilder:validation:XValidation:rule="!(type(self) in [int]) || (self >= 1 && self <= 2147483647)",message="integer replacement must be in the range 1-2147483647, use a string for larger AS numbers"
 	Replacement intstr.IntOrString `json:"replacement"`
 }
 

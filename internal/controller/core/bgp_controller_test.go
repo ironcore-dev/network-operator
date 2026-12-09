@@ -6,7 +6,9 @@ package core
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -434,6 +436,33 @@ var _ = Describe("BGP Controller", func() {
 				g.Expect(err).To(HaveOccurred())
 				g.Expect(err.Error()).To(ContainSubstring("VrfRef is immutable"))
 			}).Should(Succeed())
+		})
+
+		It("Should reject an integer ASNumber above int32 and accept it as a string", func() {
+			By("Creating a BGP with an integer ASNumber above int32 (must be rejected)")
+			bgp := &unstructured.Unstructured{}
+			bgp.SetGroupVersionKind(v1alpha1.GroupVersion.WithKind("BGP"))
+			bgp.SetGenerateName("test-bgp-")
+			bgp.SetNamespace(metav1.NamespaceDefault)
+			Expect(unstructured.SetNestedMap(bgp.Object, map[string]any{
+				"deviceRef": map[string]any{"name": device.Name},
+				"asNumber":  int64(4200000099),
+				"routerId":  "10.0.0.10",
+			}, "spec")).To(Succeed())
+			err := k8sClient.Create(ctx, bgp)
+			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected Invalid error, got %v", err)
+			Expect(err.Error()).To(ContainSubstring("integer asNumber must be in the range 1-2147483647"))
+
+			By("Creating a BGP with the same ASNumber as a string")
+			Expect(k8sClient.Create(ctx, &v1alpha1.BGP{
+				GenerateName: "test-bgp-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: v1alpha1.BGPSpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: device.Name},
+					ASNumber:  intstr.FromString("4200000099"),
+					RouterID:  "10.0.0.10",
+				},
+			})).To(Succeed())
 		})
 	})
 })
