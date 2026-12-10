@@ -2070,7 +2070,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `encapsulations` _string array_ | encapsulations lists the allocated transit encapsulations in the form "<type>:<value>", e.g. "vxlan:53". |  | Required: \{\} <br /> |
+| `encapsulations` _[TransitEncapsulation](#transitencapsulation) array_ | encapsulations lists the allocated transit encapsulations in a stable order. |  | Required: \{\} <br /> |
 
 
 #### RoutingPolicy
@@ -2189,6 +2189,40 @@ _Appears in:_
 | Field | Description |
 | --- | --- |
 | `Loopback` |  |
+
+
+#### TransitEncapsulation
+
+
+
+TransitEncapsulation describes a single transit encapsulation of a RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomainTransit](#routingdomaintransit)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `type` _[TransitEncapsulationType](#transitencapsulationtype)_ | type is the encapsulation method. |  | Enum: [VXLAN] <br />Required: \{\} <br /> |
+| `id` _integer_ | id is the identifier for the encapsulation method. For VXLAN, this is the VNI. |  | Minimum: 1 <br />Required: \{\} <br /> |
+
+
+#### TransitEncapsulationType
+
+_Underlying type:_ _string_
+
+TransitEncapsulationType is the encapsulation method used for the transit of a RoutingDomain.
+
+_Validation:_
+- Enum: [VXLAN]
+
+_Appears in:_
+- [TransitEncapsulation](#transitencapsulation)
+
+| Field | Description |
+| --- | --- |
+| `VXLAN` | TransitEncapsulationTypeVXLAN uses VXLAN with an L3 VNI.<br /> |
 
 
 

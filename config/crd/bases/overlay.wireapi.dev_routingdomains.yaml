@@ -147,9 +147,26 @@ spec:
                 properties:
                   encapsulations:
                     description: encapsulations lists the allocated transit encapsulations
-                      in the form "<type>:<value>", e.g. "vxlan:53".
+                      in a stable order.
                     items:
-                      type: string
+                      description: TransitEncapsulation describes a single transit
+                        encapsulation of a RoutingDomain.
+                      properties:
+                        id:
+                          description: id is the identifier for the encapsulation
+                            method. For VXLAN, this is the VNI.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        type:
+                          description: type is the encapsulation method.
+                          enum:
+                          - VXLAN
+                          type: string
+                      required:
+                      - id
+                      - type
+                      type: object
                     type: array
                     x-kubernetes-list-type: atomic
                 required:

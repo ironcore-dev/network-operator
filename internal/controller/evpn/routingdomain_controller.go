@@ -224,7 +224,10 @@ func (r *RoutingDomainReconciler) reconcileTransit(ctx context.Context, rd *over
 		message = fmt.Sprintf("Allocated VNI %d from Claim %q", vni, vniClaim.Name)
 	}
 
-	rd.Status.Transit = &overlayv1alpha1.RoutingDomainTransit{Encapsulations: []string{fmt.Sprintf("vxlan:%d", vni)}}
+	rd.Status.Transit = &overlayv1alpha1.RoutingDomainTransit{Encapsulations: []overlayv1alpha1.TransitEncapsulation{{
+		Type: overlayv1alpha1.TransitEncapsulationTypeVXLAN,
+		ID:   int32(vni), // #nosec G115 -- VNI validation bounds the value to int32.
+	}}}
 	conditions.Set(rd, metav1.Condition{
 		Type:    evpnv1alpha1.TransitAllocatedCondition,
 		Status:  metav1.ConditionTrue,

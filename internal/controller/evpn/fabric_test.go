@@ -276,7 +276,7 @@ func TestReconcileKeepsStatusOnTransientTransitError(t *testing.T) {
 		}}).Build()
 	r := &RoutingDomainReconciler{Client: c, Scheme: scheme}
 
-	rd.Status.Transit = &overlayv1alpha1.RoutingDomainTransit{Encapsulations: []string{"vxlan:50000"}}
+	rd.Status.Transit = &overlayv1alpha1.RoutingDomainTransit{Encapsulations: []overlayv1alpha1.TransitEncapsulation{{Type: overlayv1alpha1.TransitEncapsulationTypeVXLAN, ID: 50000}}}
 	rd.Status.DeviceCount = 1
 	conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.TransitAllocatedCondition, Status: metav1.ConditionTrue, Reason: poolv1alpha1.AllocatedReason})
 	conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.RealizedCondition, Status: metav1.ConditionTrue, Reason: evpnv1alpha1.RealizedReason})

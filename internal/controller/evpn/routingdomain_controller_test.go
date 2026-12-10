@@ -77,7 +77,11 @@ var _ = Describe("RoutingDomain Controller", func() {
 				)))
 				g.Expect(claim.Status.Value).NotTo(BeEmpty())
 				g.Expect(claim.Status.AllocationRef).NotTo(BeNil())
-				g.Expect(rd.Status.Transit).To(Equal(&overlayv1alpha1.RoutingDomainTransit{Encapsulations: []string{"vxlan:" + claim.Status.Value}}))
+				vni, err := strconv.ParseInt(claim.Status.Value, 10, 32)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(rd.Status.Transit).To(Equal(&overlayv1alpha1.RoutingDomainTransit{Encapsulations: []overlayv1alpha1.TransitEncapsulation{{
+					Type: overlayv1alpha1.TransitEncapsulationTypeVXLAN, ID: int32(vni),
+				}}}))
 			}).Should(Succeed())
 			return rd, claim
 		}

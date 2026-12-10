@@ -45,10 +45,31 @@ type RoutingDomainStatus struct {
 
 // RoutingDomainTransit describes the transit allocated for a RoutingDomain.
 type RoutingDomainTransit struct {
-	// encapsulations lists the allocated transit encapsulations in the form "<type>:<value>", e.g. "vxlan:53".
+	// encapsulations lists the allocated transit encapsulations in a stable order.
 	// +required
 	// +listType=atomic
-	Encapsulations []string `json:"encapsulations"`
+	Encapsulations []TransitEncapsulation `json:"encapsulations"`
+}
+
+// TransitEncapsulationType is the encapsulation method used for the transit of a RoutingDomain.
+// +kubebuilder:validation:Enum=VXLAN
+type TransitEncapsulationType string
+
+const (
+	// TransitEncapsulationTypeVXLAN uses VXLAN with an L3 VNI.
+	TransitEncapsulationTypeVXLAN TransitEncapsulationType = "VXLAN"
+)
+
+// TransitEncapsulation describes a single transit encapsulation of a RoutingDomain.
+type TransitEncapsulation struct {
+	// type is the encapsulation method.
+	// +required
+	Type TransitEncapsulationType `json:"type"`
+
+	// id is the identifier for the encapsulation method. For VXLAN, this is the VNI.
+	// +required
+	// +kubebuilder:validation:Minimum=1
+	ID int32 `json:"id"`
 }
 
 // +kubebuilder:object:root=true
