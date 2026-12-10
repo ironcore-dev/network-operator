@@ -6,6 +6,7 @@ package core
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -183,6 +184,72 @@ var _ = Describe("Banner Controller", func() {
 				if testDevices.StateFor(name).PostLoginBanner != nil {
 					g.Expect(*testDevices.StateFor(name).PostLoginBanner).To(Equal("Test Banner"))
 				}
+			}).Should(Succeed())
+		})
+
+		It("Should apply a changed message from the referenced Secret", func() {
+			By("Creating a PreLogin Banner from a Secret")
+			secret := &corev1.Secret{
+				Name:       name,
+				Namespace:  metav1.NamespaceDefault,
+				StringData: map[string]string{"banner": "Secret Banner"},
+			}
+			Expect(k8sClient.Create(ctx, secret)).To(Succeed())
+			DeferCleanup(k8sClient.Delete, secret)
+			banner := &v1alpha1.Banner{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.BannerSpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Type:      v1alpha1.BannerTypePreLogin,
+					Message: v1alpha1.TemplateSource{
+						SecretRef: &v1alpha1.SecretKeySelector{Name: name, Key: "banner"},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, banner)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).PreLoginBanner).To(HaveValue(Equal("Secret Banner")))
+			}).Should(Succeed())
+
+			By("Updating the message in the Secret")
+			secret.StringData = map[string]string{"banner": "Updated Secret Banner"}
+			Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).PreLoginBanner).To(HaveValue(Equal("Updated Secret Banner")))
+			}).Should(Succeed())
+		})
+
+		It("Should apply a changed message from the referenced ConfigMap", func() {
+			By("Creating a PreLogin Banner from a ConfigMap")
+			cm := &corev1.ConfigMap{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Data:      map[string]string{"banner": "ConfigMap Banner"},
+			}
+			Expect(k8sClient.Create(ctx, cm)).To(Succeed())
+			DeferCleanup(k8sClient.Delete, cm)
+			banner := &v1alpha1.Banner{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.BannerSpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Type:      v1alpha1.BannerTypePreLogin,
+					Message: v1alpha1.TemplateSource{
+						ConfigMapRef: &v1alpha1.ConfigMapKeySelector{Name: name, Key: "banner"},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, banner)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).PreLoginBanner).To(HaveValue(Equal("ConfigMap Banner")))
+			}).Should(Succeed())
+
+			By("Updating the message in the ConfigMap")
+			cm.Data = map[string]string{"banner": "Updated ConfigMap Banner"}
+			Expect(k8sClient.Update(ctx, cm)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).PreLoginBanner).To(HaveValue(Equal("Updated ConfigMap Banner")))
 			}).Should(Succeed())
 		})
 	})
