@@ -89,7 +89,7 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.value, tt.allocation)
-				vni, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
+				vni, rt, err := computeVNIRouteTargetFromClaim(claim, v1alpha1.ReadyCondition, fabric, claim)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -130,7 +130,7 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.vni, tt.allocation)
-				_, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
+				_, rt, err := computeVNIRouteTargetFromClaim(claim, v1alpha1.ReadyCondition, fabric, claim)
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}
@@ -168,7 +168,7 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
-				vni, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				vni, rt, err := computeVNIRouteTargetFromLabel(claim, v1alpha1.ReadyCondition, fabric, tt.vni)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -202,7 +202,7 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
-				_, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				_, rt, err := computeVNIRouteTargetFromLabel(claim, v1alpha1.ReadyCondition, fabric, tt.vni)
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}

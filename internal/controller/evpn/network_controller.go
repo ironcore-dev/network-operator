@@ -282,7 +282,7 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 	}
 
 	if !hasVNILabel {
-		allocatedClaim, err := resolveVNIClaim(ctx, r.Client, net, fabric, claim, map[string]string{
+		allocatedClaim, err := resolveVNIClaim(ctx, r.Client, net, v1alpha1.ReadyCondition, fabric, claim, map[string]string{
 			evpnv1alpha1.NetworkLabel: net.Name,
 		})
 		if err != nil {

@@ -18,6 +18,12 @@ spec:
     - jsonPath: .spec.name
       name: Routing Domain
       type: string
+    - jsonPath: .status.networkCount
+      name: Networks
+      type: integer
+    - jsonPath: .status.deviceCount
+      name: Devices
+      type: integer
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string
@@ -126,6 +132,29 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              deviceCount:
+                description: deviceCount is the number of Devices on which the RoutingDomain
+                  is realized.
+                format: int32
+                type: integer
+              networkCount:
+                description: networkCount is the number of Networks referencing the
+                  RoutingDomain.
+                format: int32
+                type: integer
+              transit:
+                description: transit describes the transit allocated for the RoutingDomain.
+                properties:
+                  encapsulations:
+                    description: encapsulations lists the allocated transit encapsulations
+                      in the form "<type>:<value>", e.g. "vxlan:53".
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                required:
+                - encapsulations
+                type: object
             type: object
         required:
         - spec

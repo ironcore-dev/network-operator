@@ -20,6 +20,18 @@ type RoutingDomainSpec struct {
 
 // RoutingDomainStatus defines the observed state of RoutingDomain.
 type RoutingDomainStatus struct {
+	// transit describes the transit allocated for the RoutingDomain.
+	// +optional
+	Transit *RoutingDomainTransit `json:"transit,omitempty"`
+
+	// networkCount is the number of Networks referencing the RoutingDomain.
+	// +optional
+	NetworkCount int32 `json:"networkCount,omitempty"`
+
+	// deviceCount is the number of Devices on which the RoutingDomain is realized.
+	// +optional
+	DeviceCount int32 `json:"deviceCount,omitempty"`
+
 	// conditions represent the current state of the RoutingDomain resource.
 	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
 	// The status of each condition is one of True, False, or Unknown.
@@ -31,9 +43,19 @@ type RoutingDomainStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
+// RoutingDomainTransit describes the transit allocated for a RoutingDomain.
+type RoutingDomainTransit struct {
+	// encapsulations lists the allocated transit encapsulations in the form "<type>:<value>", e.g. "vxlan:53".
+	// +required
+	// +listType=atomic
+	Encapsulations []string `json:"encapsulations"`
+}
+
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Routing Domain",type=string,JSONPath=`.spec.name`
+// +kubebuilder:printcolumn:name="Networks",type=integer,JSONPath=`.status.networkCount`
+// +kubebuilder:printcolumn:name="Devices",type=integer,JSONPath=`.status.deviceCount`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
