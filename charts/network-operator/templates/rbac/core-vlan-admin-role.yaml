@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "core-vlan-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - vlans
   verbs:
   - '*'
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - vlans/status
   verbs:

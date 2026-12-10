@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "consoleconnection-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - consoleconnections
   verbs:
   - '*'
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - consoleconnections/status
   verbs:

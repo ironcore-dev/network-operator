@@ -51,17 +51,17 @@ type NetworkAttachmentReconciler struct {
 	Recorder events.EventRecorder
 }
 
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments/finalizers,verbs=update
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks,verbs=get;list;watch
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=routingdomains,verbs=get;list;watch
-// +kubebuilder:rbac:groups=evpn.networking.metal.ironcore.dev,resources=fabrics,verbs=get;list;watch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=claims,verbs=get;list;watch;create;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=devices,verbs=get;list;watch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=interfaces,verbs=get;list;watch;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=vlans,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=evpninstances,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments/finalizers,verbs=update
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks,verbs=get;list;watch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=routingdomains,verbs=get;list;watch
+// +kubebuilder:rbac:groups=evpn.wireapi.dev,resources=fabrics,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=devices,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=interfaces,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=vlans,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=evpninstances,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -233,7 +233,8 @@ func (r *NetworkAttachmentReconciler) SetupWithManager(ctx context.Context, mgr 
 					GenericFunc: func(event.GenericEvent) bool {
 						return false
 					},
-				})),
+				},
+			)),
 		).
 		// Watches enqueues NetworkAttachments when their referenced RoutingDomain is created, starts deletion, or is deleted.
 		Watches(

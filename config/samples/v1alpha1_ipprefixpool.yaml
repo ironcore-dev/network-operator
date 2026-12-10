@@ -1,4 +1,4 @@
-apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+apiVersion: pool.wireapi.dev/v1alpha1
 kind: IPPrefixPool
 metadata:
   labels:

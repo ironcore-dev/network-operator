@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "overlay-network-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - overlay.networking.metal.ironcore.dev
+  - overlay.wireapi.dev
   resources:
   - networks
   verbs:
   - '*'
 - apiGroups:
-  - overlay.networking.metal.ironcore.dev
+  - overlay.wireapi.dev
   resources:
   - networks/status
   verbs:

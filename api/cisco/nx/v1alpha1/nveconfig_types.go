@@ -10,7 +10,7 @@ import (
 	v1alpha1 "github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 )
 
-// +kubebuilder:rbac:groups=nx.cisco.networking.metal.ironcore.dev,resources=networkvirtualizationedgeconfigs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=networkvirtualizationedgeconfigs,verbs=get;list;watch
 
 // NetworkVirtualizationEdgeConfig defines the Cisco-specific configuration of a Network Virtualization Edge (NVE) object.
 type NetworkVirtualizationEdgeConfigSpec struct {

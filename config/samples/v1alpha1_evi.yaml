@@ -1,4 +1,4 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: EVPNInstance
 metadata:
   labels:
@@ -11,7 +11,7 @@ spec:
   # Uncomment to add NXOS provider-specific config
   # See: ./cisco/nx/v1alpha1_evpninstanceconfig.yaml
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: EVPNInstanceConfig
   #   name: evpninstanceconfig-multisite
   vni: 100010

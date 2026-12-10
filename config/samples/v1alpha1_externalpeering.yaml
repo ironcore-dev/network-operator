@@ -1,4 +1,4 @@
-apiVersion: overlay.networking.metal.ironcore.dev/v1alpha1
+apiVersion: overlay.wireapi.dev/v1alpha1
 kind: ExternalPeering
 metadata:
   labels:
@@ -8,7 +8,7 @@ metadata:
 spec:
   deviceSelector:
     matchLabels:
-      networking.metal.ironcore.dev/role: leaf
+      wireapi.dev/role: leaf
   routingDomainRef:
     name: routingdomain-sample
   peering:

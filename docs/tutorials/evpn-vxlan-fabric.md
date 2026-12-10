@@ -107,7 +107,7 @@ Register network devices with the Network Operator. Each `Device` resource speci
 > Each network device in the topology requires a `Device` resource. The example below shows leaf1; the tutorial deploys 5 devices total (3 leaves, 2 spines).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   name: leaf1
@@ -116,7 +116,7 @@ spec:
     address: 192.168.5.2:50011
     secretRef:
       name: fabric-credentials
-  provider: nx.cisco.networking.metal.ironcore.dev
+  provider: nx.cisco.wireapi.dev
 ```
 
 ```bash
@@ -134,7 +134,7 @@ Configure loopback interfaces for router IDs (lo0) and service addresses (lo1):
 > Each switch requires two loopback interfaces (lo0 and lo1). The example below shows leaf1's lo0; the tutorial creates 10 `Interface` resources across all 5 switches.
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-lo0
@@ -162,7 +162,7 @@ Create dedicated VRF and Layer 3 link for vPC peer health monitoring between lea
 > Each vPC peer requires a dedicated `VRF` and physical `Interface` for keepalive. The example below shows leaf1's configuration; the tutorial creates 2 `VRF` and 2 `Interface` resources total for the vPC pair (leaf1 and leaf2).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: VRF
 metadata:
   name: leaf1-vpc-keepalive
@@ -172,7 +172,7 @@ spec:
   name: VPC_KEEPALIVE
   description: VRF for vPC Keepalive
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-eth1-30
@@ -202,7 +202,7 @@ Configure port-channel between vPC peers using interfaces eth1/31-32 with LACP.
 > Each vPC peer requires physical member interfaces (eth1/31, eth1/32) and a port-channel aggregate. The example below shows leaf1's configuration; the tutorial creates 6 `Interface` resources total: 4 physical members and 2 port-channels for the vPC pair (leaf1 and leaf2).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-eth1-31
@@ -217,7 +217,7 @@ spec:
     mode: Trunk
     nativeVlan: 1
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-eth1-32
@@ -232,7 +232,7 @@ spec:
     mode: Trunk
     nativeVlan: 1
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-po1
@@ -266,7 +266,7 @@ Establish the vPC domain, enabling virtual port-channel switching for active-act
 > Each vPC peer requires a `VPCDomain` resource to enable virtual port-channel switching. The example below shows leaf1; the tutorial creates 2 resources for the vPC pair (leaf1 and leaf2).
 
 ```yaml
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: VPCDomain
 metadata:
   name: leaf1-vpcdomain
@@ -302,7 +302,7 @@ Configure routed point-to-point links between spine and leaf switches with IP un
 > Each spine-leaf link requires an `Interface` resource on both ends. The example below shows leaf1's uplink to spine1; with 3 leaves and 2 spines in a full mesh, the tutorial creates 12 interfaces total (2 uplinks per leaf, 3 downlinks per spine).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-eth1-1
@@ -332,7 +332,7 @@ Deploy OSPF for IP reachability across the fabric. All interfaces participate in
 > Each switch requires an `OSPF` resource to participate in the underlay routing. The example below shows leaf1; the tutorial creates 5 resources across all switches (3 leaves, 2 spines).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: OSPF
 metadata:
   name: leaf1-underlay
@@ -367,7 +367,7 @@ Enable PIM on fabric interfaces for multicast-based BUM traffic. Spines act as r
 > Each switch requires a `PIM` resource for multicast routing. The example below shows leaf1; the tutorial creates 5 resources across all switches (3 leaves, 2 spines). The spine switches are additionally configured to serve as rendezvous points with their loopback lo1 address used as redundant anycast address.
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: PIM
 metadata:
   name: leaf1-pim
@@ -401,7 +401,7 @@ Configure BGP routing process with ASN 65000 and enable L2VPN EVPN address famil
 > Each switch requires a `BGP` resource to configure its routing process. The example below shows leaf1; the tutorial creates 5 resources across all switches (3 leaves, 2 spines).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGP
 metadata:
   name: leaf1-bgp
@@ -427,7 +427,7 @@ Establish BGP EVPN peering with spine route reflectors using loopback addresses.
 > Each BGP session requires a `BGPPeer` resource. The example below shows leaf1's peering with spine1; the tutorial creates 12 resources total: 3 leaves each peer with both spines (6 sessions), plus the 2 spines peer with each leaf (6 sessions).
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   name: leaf1-spine1
@@ -459,7 +459,7 @@ Create the VXLAN tunnel endpoint (NVE) on leaf switches with BGP host reachabili
 > Each leaf switch requires a `NetworkVirtualizationEdge` resource to act as a VXLAN tunnel endpoint. The example below shows leaf1; the tutorial creates 3 resources for all leaf switches.
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: NetworkVirtualizationEdge
 metadata:
   name: leaf1-nve1
@@ -486,7 +486,7 @@ Create VLAN 10 on all leaf switches for host connectivity.
 > Each leaf switch requires a `VLAN` resource for host connectivity. The example below shows VLAN 10 on leaf1; the tutorial creates this VLAN on all 3 leaf switches.
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: VLAN
 metadata:
   name: leaf1-vlan-10
@@ -513,7 +513,7 @@ Configure access ports to hosts. Leaf1 and leaf2 use vPC port-channel to host1; 
 > Each host connection requires physical `Interface` resources. Multi-homed connections also require port-channel interfaces. The example below shows leaf1's vPC port-channel to host1; the tutorial creates 5 resources total: physical interfaces on each leaf plus vPC port-channels on leaf1 and leaf2.
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-eth1-10
@@ -529,7 +529,7 @@ spec:
     nativeVlan: 1
     allowedVlans: [10]
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf1-po-10
@@ -565,7 +565,7 @@ Map VLAN 10 to VNI 100010, enabling Layer 2 extension across the VXLAN fabric.
 > Each leaf switch requires an `EVPNInstance` resource to map VLANs to VNIs. The example below shows leaf1 mapping VLAN 10 to VNI 100010; the tutorial creates this mapping on all 3 leaf switches.
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: EVPNInstance
 metadata:
   name: leaf1-vxlan-100010

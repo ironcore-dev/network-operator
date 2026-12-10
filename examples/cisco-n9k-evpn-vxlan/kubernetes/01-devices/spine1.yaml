@@ -1,13 +1,13 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   labels:
     topology.kubernetes.io/zone: qa-de-1a
-    networking.metal.ironcore.dev/role: evpn-spine
+    wireapi.dev/role: evpn-spine
   name: spine1
 spec:
   endpoint:
     address: 192.168.5.2:50001
     secretRef:
       name: fabric-credentials
-  provider: nx.cisco.networking.metal.ironcore.dev
+  provider: nx.cisco.wireapi.dev

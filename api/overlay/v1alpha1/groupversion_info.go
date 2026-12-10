@@ -12,7 +12,7 @@ import (
 var (
 	// SchemeGroupVersion is group version used to register these objects.
 	// This name is used by applyconfiguration generators (e.g. controller-gen).
-	SchemeGroupVersion = schema.GroupVersion{Group: "overlay.networking.metal.ironcore.dev", Version: "v1alpha1"}
+	SchemeGroupVersion = schema.GroupVersion{Group: "overlay.wireapi.dev", Version: "v1alpha1"}
 
 	// GroupVersion is an alias for SchemeGroupVersion, for backward compatibility.
 	GroupVersion = SchemeGroupVersion
@@ -29,14 +29,14 @@ var (
 
 const (
 	// FinalizerName is the identifier used by overlay controllers to perform cleanup before a resource is deleted.
-	FinalizerName = "overlay.networking.metal.ironcore.dev/finalizer"
+	FinalizerName = "overlay.wireapi.dev/finalizer"
 
 	// EncapsulationIDLabel records spec.encapsulation.id for efficient lookup
 	// of NetworkAttachments sharing an encapsulation value. It is set by the
 	// overlay controller and is not consumed by controller logic.
-	EncapsulationIDLabel = "overlay.networking.metal.ironcore.dev/encapsulation-id"
+	EncapsulationIDLabel = "overlay.wireapi.dev/encapsulation-id"
 
 	// ExternalPeeringLabel is applied to all sub-resources created by an ExternalPeering controller,
 	// linking them back to the owning ExternalPeering resource.
-	ExternalPeeringLabel = "overlay.networking.metal.ironcore.dev/external-peering"
+	ExternalPeeringLabel = "overlay.wireapi.dev/external-peering"
 )

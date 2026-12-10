@@ -258,7 +258,7 @@ func main() { //nolint:gocyclo
 		WebhookServer:           webhookServer,
 		HealthProbeBindAddress:  probeAddr,
 		LeaderElection:          enableLeaderElection,
-		LeaderElectionID:        "e799737f.ironcore.dev",
+		LeaderElectionID:        "e799737f.wireapi.dev",
 		LeaderElectionNamespace: leaderElectionNamespace,
 		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
 		// when the Manager ends. This requires the binary to immediately end when the

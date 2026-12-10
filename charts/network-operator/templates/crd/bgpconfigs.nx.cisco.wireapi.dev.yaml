@@ -1,0 +1,101 @@
+{{- if .Values.crd.enabled }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: bgpconfigs.nx.cisco.wireapi.dev
+spec:
+  group: nx.cisco.wireapi.dev
+  names:
+    kind: BGPConfig
+    listKind: BGPConfigList
+    plural: bgpconfigs
+    shortNames:
+    - bgpcfg
+    - nxbgp
+    singular: bgpconfig
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: BGPConfig is the Schema for the bgpconfigs API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of BGPConfig
+            properties:
+              addressFamilies:
+                description: AddressFamilies configures supported BGP address families
+                  and their Cisco NX-OS specific settings.
+                properties:
+                  ipv4Unicast:
+                    description: Ipv4Unicast configures specific IPv4 unicast address
+                      family settings.
+                    properties:
+                      advertiseL2vpnEvpn:
+                        description: |-
+                          AdvertiseL2vpnEvpn enables advertising EVPN routes within the VRF
+                          unicast address family. Required on border gateway nodes for cross-site
+                          EVPN Type-5 IP prefix route advertisement.
+                        type: boolean
+                      exportGatewayIP:
+                        description: |-
+                          ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,
+                          required for symmetric IRB in VXLAN BGP EVPN topologies.
+                        type: boolean
+                    type: object
+                  ipv6Unicast:
+                    description: Ipv6Unicast configures specific IPv6 unicast address
+                      family settings.
+                    properties:
+                      advertiseL2vpnEvpn:
+                        description: |-
+                          AdvertiseL2vpnEvpn enables advertising EVPN routes within the VRF
+                          unicast address family. Required on border gateway nodes for cross-site
+                          EVPN Type-5 IP prefix route advertisement.
+                        type: boolean
+                      exportGatewayIP:
+                        description: |-
+                          ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,
+                          required for symmetric IRB in VXLAN BGP EVPN topologies.
+                        type: boolean
+                    type: object
+                  l2vpnEvpn:
+                    description: L2vpnEvpn configures L2VPN EVPN address family support.
+                    properties:
+                      advertisePIP:
+                        default: false
+                        description: |-
+                          AdvertisePIP controls whether the BGP EVPN address-family should advertise the primary IP address (PIP) as the next-hop
+                          when advertising prefix routes or loopback interface routes in BGP on vPC enabled leaf or border leaf switches.
+                        type: boolean
+                    type: object
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+{{- end }}
