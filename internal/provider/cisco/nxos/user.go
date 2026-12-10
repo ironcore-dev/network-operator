@@ -29,7 +29,7 @@ type User struct {
 	AllowExpired   string         `json:"allowExpired"`
 	Expiration     string         `json:"expiration"`
 	Name           string         `json:"name"`
-	Pwd            string         `json:"pwd,omitempty"`
+	Pwd            string         `json:"pwd,omitempty" sensitive:"true"`
 	PwdHash        PwdHashType    `json:"passwordHash,omitempty"`
 	PwdEncryptType PwdEncryptType `json:"pwdEncryptType,omitempty"`
 	SshauthItems   struct {
