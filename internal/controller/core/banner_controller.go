@@ -231,13 +231,13 @@ func (r *BannerReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manage
 		Watches(
 			&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.secretToBanner),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		).
 		// Watches enqueues Banners for referenced ConfigMap resources.
 		Watches(
 			&corev1.ConfigMap{},
 			handler.EnqueueRequestsFromMapFunc(r.configMapToBanner),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		)
 
 	for _, gvk := range v1alpha1.BannerDependencies {

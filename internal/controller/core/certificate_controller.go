@@ -243,7 +243,7 @@ func (r *CertificateReconciler) SetupWithManager(ctx context.Context, mgr ctrl.M
 		Watches(
 			&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.secretToCertificate),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		).
 		// Watches enqueues Certificates for updates in referenced Device resources.
 		// Triggers on create, delete, and update events when the device's effective pause state changes.

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -483,12 +484,14 @@ type DeviceState struct {
 
 	Ports                sets.Set[string]
 	User                 sets.Set[string]
+	UserPasswords        map[string]string
 	PreLoginBanner       *string
 	PostLoginBanner      *string
 	DNS                  *v1alpha1.DNS
 	NTP                  *v1alpha1.NTP
 	ACLs                 sets.Set[string]
 	Certs                sets.Set[string]
+	CertLeaves           map[string][]byte
 	SNMP                 *v1alpha1.SNMP
 	Syslog               *v1alpha1.Syslog
 	Access               *v1alpha1.ManagementAccess
@@ -509,6 +512,8 @@ type DeviceState struct {
 	LLDPOperStatus       bool
 	LLDPNeighbors        map[string]*provider.LLDPAdjacency
 	AAA                  *v1alpha1.AAA
+	AAATACACSKeys        map[string]string
+	AAARADIUSKeys        map[string]string
 	DHCPRelay            *v1alpha1.DHCPRelay
 	DHCPRelayDeleteCalls int
 	EthernetSegments     map[string]string
@@ -737,6 +742,10 @@ func (p *Provider) EnsureUser(_ context.Context, req *provider.EnsureUserRequest
 	s.Lock()
 	defer s.Unlock()
 	s.User.Insert(req.Username)
+	if s.UserPasswords == nil {
+		s.UserPasswords = map[string]string{}
+	}
+	s.UserPasswords[req.Username] = req.Password
 	return nil
 }
 
@@ -745,6 +754,7 @@ func (p *Provider) DeleteUser(_ context.Context, req *provider.DeleteUserRequest
 	s.Lock()
 	defer s.Unlock()
 	s.User.Delete(req.Username)
+	delete(s.UserPasswords, req.Username)
 	return nil
 }
 
@@ -785,6 +795,8 @@ func (p *Provider) EnsureAAA(_ context.Context, req *provider.EnsureAAARequest) 
 	s.Lock()
 	defer s.Unlock()
 	s.AAA = req.AAA
+	s.AAATACACSKeys = maps.Clone(req.TACACSServerKeys)
+	s.AAARADIUSKeys = maps.Clone(req.RADIUSServerKeys)
 	return nil
 }
 
@@ -793,6 +805,8 @@ func (p *Provider) DeleteAAA(_ context.Context, req *provider.DeleteAAARequest) 
 	s.Lock()
 	defer s.Unlock()
 	s.AAA = nil
+	s.AAATACACSKeys = nil
+	s.AAARADIUSKeys = nil
 	return nil
 }
 
@@ -817,6 +831,10 @@ func (p *Provider) EnsureCertificate(_ context.Context, req *provider.EnsureCert
 	s.Lock()
 	defer s.Unlock()
 	s.Certs.Insert(req.ID)
+	if s.CertLeaves == nil {
+		s.CertLeaves = map[string][]byte{}
+	}
+	s.CertLeaves[req.ID] = req.Certificate.Certificate[0]
 	return nil
 }
 
