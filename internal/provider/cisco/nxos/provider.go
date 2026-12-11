@@ -2133,6 +2133,31 @@ func (p *Provider) EnsureInterface(ctx context.Context, req *provider.EnsureInte
 		}
 	}
 
+	// Interface-level EVPN multihoming core-tracking requires nv overlay evpn,
+	// feature nv overlay, and global evpn multihoming to be committed before the
+	// interface update.
+	if physIf != nil && physIf.ESICoreTrackingItems != nil {
+		mh := new(gnmiext.SetBuilder).Limit(maxSetOperations)
+
+		f1 := new(Feature)
+		f1.Name = FeatureEVPN
+		f1.AdminSt = AdminStEnabled
+		mh.Update(f1)
+
+		f2 := new(Feature)
+		f2.Name = FeatureNVO
+		f2.AdminSt = AdminStEnabled
+		mh.Update(f2)
+
+		m := new(MultihomingState)
+		m.State = AdminStEnabled
+		mh.Patch(m)
+
+		if err := p.Do(ctx, mh); err != nil {
+			return err
+		}
+	}
+
 	if err := p.Do(ctx, sb); err != nil {
 		return err
 	}
