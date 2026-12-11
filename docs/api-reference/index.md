@@ -1623,7 +1623,8 @@ _Appears in:_
 
 
 
-CommunitySetSpec defines the desired state of CommunitySet.
+CommunitySetSpec defines the desired state of CommunitySet. Its type is given by the
+condition using it: Standard for matchCommunitySet, Extended for matchExtendedCommunitySet.
 
 
 
@@ -1632,7 +1633,6 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `type` _[CommunitySetType](#communitysettype)_ | Type is the type of the CommunitySet. It can be either "Standard" (a<br />standard BGP community-list) or "Extended" (an extended community-list).<br />Immutable. | Standard | Enum: [Standard Extended] <br />Required: \{\} <br /> |
 | `members` _[CommunityMember](#communitymember) array_ | Members is the ordered list of community-list entries. |  | MaxItems: 100 <br />MinItems: 1 <br />Required: \{\} <br /> |
 
 
@@ -1933,7 +1933,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `matchPrefixSet` _[PrefixSetMatchCondition](#prefixsetmatchcondition)_ | MatchPrefixSet matches routes against a PrefixSet resource. |  | Optional: \{\} <br /> |
-| `matchCommunitySet` _[CommunitySetMatchCondition](#communitysetmatchcondition)_ | MatchCommunitySet matches routes against a CommunitySet resource. |  | Optional: \{\} <br /> |
+| `matchCommunitySet` _[CommunitySetMatchCondition](#communitysetmatchcondition)_ | MatchCommunitySet matches routes against a CommunitySet resource of type Standard. |  | Optional: \{\} <br /> |
 | `matchExtendedCommunitySet` _[CommunitySetMatchCondition](#communitysetmatchcondition)_ | MatchExtendedCommunitySet matches routes against a CommunitySet resource of type Extended. |  | Optional: \{\} <br /> |
 
 
@@ -3850,7 +3850,6 @@ _Validation:_
 - Enum: [Standard Extended]
 
 _Appears in:_
-- [CommunitySetSpec](#communitysetspec)
 - [CommunitySetSpec](#communitysetspec)
 
 | Field | Description |
