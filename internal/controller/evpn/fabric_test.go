@@ -115,7 +115,7 @@ func TestResolveFabric(t *testing.T) {
 				&overlayv1alpha1.RoutingDomain{Name: "rd", Namespace: metav1.NamespaceDefault},
 				&overlayv1alpha1.NetworkAttachment{Name: "attachment", Namespace: metav1.NamespaceDefault},
 			} {
-				current, err := resolveFabric(t.Context(), c, owner, owner.GetNamespace(), devices)
+				current, err := resolveFabric(t.Context(), c, owner, v1alpha1.ReadyCondition, owner.GetNamespace(), devices)
 				if tt.reason == "" {
 					g.Expect(err).NotTo(HaveOccurred())
 					g.Expect(current.Name).To(Equal(fabric.Name))
@@ -197,7 +197,7 @@ func TestReconcileVNIClaim(t *testing.T) {
 	current, err := r.reconcileVNIClaim(t.Context(), rd, fabric)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(current).To(BeNil())
-	g.Expect(conditions.Get(rd, v1alpha1.ReadyCondition)).To(HaveField("Reason", v1alpha1.WaitingForDependenciesReason))
+	g.Expect(conditions.Get(rd, evpnv1alpha1.TransitAllocatedCondition)).To(HaveField("Reason", v1alpha1.WaitingForDependenciesReason))
 	claim := &poolv1alpha1.Claim{}
 	key := client.ObjectKey{Namespace: rd.Namespace, Name: "vni-" + hash(rd)}
 	g.Expect(c.Get(t.Context(), key, claim)).To(Succeed())
@@ -219,13 +219,13 @@ func TestReconcileVNIClaim(t *testing.T) {
 	current, err = r.reconcileVNIClaim(t.Context(), rd, other)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(current).To(BeNil())
-	g.Expect(conditions.Get(rd, v1alpha1.ReadyCondition)).To(HaveField("Reason", evpnv1alpha1.StretchedNetworkNotSupportedReason))
+	g.Expect(conditions.Get(rd, evpnv1alpha1.TransitAllocatedCondition)).To(HaveField("Reason", evpnv1alpha1.StretchedNetworkNotSupportedReason))
 	stored := &poolv1alpha1.Claim{}
 	g.Expect(c.Get(t.Context(), key, stored)).To(Succeed())
 	g.Expect(stored).To(Equal(claim))
 	invalidFabric := fabric.DeepCopy()
 	invalidFabric.Namespace = "other"
-	current, err = resolveVNIClaim(t.Context(), c, rd, invalidFabric, &poolv1alpha1.Claim{Name: key.Name, Namespace: key.Namespace}, map[string]string{
+	current, err = resolveVNIClaim(t.Context(), c, rd, v1alpha1.ReadyCondition, invalidFabric, &poolv1alpha1.Claim{Name: key.Name, Namespace: key.Namespace}, map[string]string{
 		evpnv1alpha1.RoutingDomainLabel: rd.Name,
 	})
 	g.Expect(err).To(MatchError(ContainSubstring("cross-namespace")))
@@ -234,7 +234,7 @@ func TestReconcileVNIClaim(t *testing.T) {
 	g.Expect(stored).To(Equal(claim))
 	network := &overlayv1alpha1.Network{Name: "network", Namespace: fabric.Namespace, UID: "network"}
 	networkClaim := &poolv1alpha1.Claim{Name: "vni-" + hash(network), Namespace: network.Namespace}
-	current, err = resolveVNIClaim(t.Context(), c, network, fabric, networkClaim, map[string]string{
+	current, err = resolveVNIClaim(t.Context(), c, network, v1alpha1.ReadyCondition, fabric, networkClaim, map[string]string{
 		evpnv1alpha1.NetworkLabel: network.Name,
 	})
 	g.Expect(err).NotTo(HaveOccurred())

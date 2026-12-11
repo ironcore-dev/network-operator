@@ -382,7 +382,7 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 		return err
 	}
 
-	fabric, err := resolveFabric(ctx, r.Client, na, na.GetNamespace(), devices)
+	fabric, err := resolveFabric(ctx, r.Client, na, v1alpha1.ReadyCondition, na.GetNamespace(), devices)
 	if err != nil {
 		return err
 	}
@@ -404,7 +404,7 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 	vniLabel, hasVNILabel := network.Labels[evpnv1alpha1.DangerouslySetVNILabel]
 	switch {
 	case hasVNILabel:
-		vni, routeTarget, err = computeVNIRouteTargetFromLabel(na, fabric, vniLabel)
+		vni, routeTarget, err = computeVNIRouteTargetFromLabel(na, v1alpha1.ReadyCondition, fabric, vniLabel)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}
@@ -417,7 +417,7 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 			return nil
 		}
 
-		vni, routeTarget, err = computeVNIRouteTargetFromClaim(na, fabric, claim)
+		vni, routeTarget, err = computeVNIRouteTargetFromClaim(na, v1alpha1.ReadyCondition, fabric, claim)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}

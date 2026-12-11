@@ -2051,7 +2051,26 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
+| `transit` _[RoutingDomainTransit](#routingdomaintransit)_ | transit describes the transit allocated for the RoutingDomain. |  | Optional: \{\} <br /> |
+| `networkCount` _integer_ | networkCount is the number of Networks referencing the RoutingDomain. |  | Optional: \{\} <br /> |
+| `deviceCount` _integer_ | deviceCount is the number of Devices on which the RoutingDomain is realized. |  | Optional: \{\} <br /> |
 | `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the RoutingDomain resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
+
+
+#### RoutingDomainTransit
+
+
+
+RoutingDomainTransit describes the transit allocated for a RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomainStatus](#routingdomainstatus)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `encapsulations` _[TransitEncapsulation](#transitencapsulation) array_ | encapsulations lists the allocated transit encapsulations in a stable order. |  | Required: \{\} <br /> |
 
 
 #### RoutingPolicy
@@ -2170,6 +2189,40 @@ _Appears in:_
 | Field | Description |
 | --- | --- |
 | `Loopback` |  |
+
+
+#### TransitEncapsulation
+
+
+
+TransitEncapsulation describes a single transit encapsulation of a RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomainTransit](#routingdomaintransit)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `type` _[TransitEncapsulationType](#transitencapsulationtype)_ | type is the encapsulation method. |  | Enum: [VXLAN] <br />Required: \{\} <br /> |
+| `id` _integer_ | id is the identifier for the encapsulation method. For VXLAN, this is the VNI. |  | Minimum: 1 <br />Required: \{\} <br /> |
+
+
+#### TransitEncapsulationType
+
+_Underlying type:_ _string_
+
+TransitEncapsulationType is the encapsulation method used for the transit of a RoutingDomain.
+
+_Validation:_
+- Enum: [VXLAN]
+
+_Appears in:_
+- [TransitEncapsulation](#transitencapsulation)
+
+| Field | Description |
+| --- | --- |
+| `VXLAN` | TransitEncapsulationTypeVXLAN uses VXLAN with an L3 VNI.<br /> |
 
 
 

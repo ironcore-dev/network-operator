@@ -65,6 +65,21 @@ const (
 	OverlayConvergedCondition = "OverlayConverged"
 )
 
+// RoutingDomain condition types.
+const (
+	// TransitAllocatedCondition reports whether the transit of a RoutingDomain has been claimed from its pool.
+	TransitAllocatedCondition = "TransitAllocated"
+
+	// RealizedCondition reports whether the VRF and routed EVPNInstance of a RoutingDomain are ready on at least one Device.
+	RealizedCondition = "Realized"
+)
+
+// RoutingDomain condition reasons.
+const (
+	// RealizedReason indicates that the RoutingDomain is realized on at least one Device.
+	RealizedReason = "Realized"
+)
+
 // Fabric condition reasons.
 const (
 	// ConvergedReason indicates all child resources report Operational=True.

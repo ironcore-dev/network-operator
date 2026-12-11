@@ -74,7 +74,7 @@ func selectFabric(devices map[string]*v1alpha1.Device, fabrics []evpnv1alpha1.Fa
 	return fabric, nil
 }
 
-func resolveFabric(ctx context.Context, c client.Reader, owner conditions.Setter, namespace string, devices map[string]*v1alpha1.Device,
+func resolveFabric(ctx context.Context, c client.Reader, owner conditions.Setter, conditionType, namespace string, devices map[string]*v1alpha1.Device,
 ) (*evpnv1alpha1.Fabric, error) {
 	fabrics := &evpnv1alpha1.FabricList{}
 	if err := c.List(ctx, fabrics, client.InNamespace(namespace)); err != nil {
@@ -83,7 +83,7 @@ func resolveFabric(ctx context.Context, c client.Reader, owner conditions.Setter
 	fabric, err := selectFabric(devices, fabrics.Items)
 	if err != nil {
 		conditions.Set(owner, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
+			Type:    conditionType,
 			Status:  metav1.ConditionFalse,
 			Reason:  evpnv1alpha1.FabricResolutionFailedReason,
 			Message: err.Error(),
@@ -92,7 +92,7 @@ func resolveFabric(ctx context.Context, c client.Reader, owner conditions.Setter
 	}
 	if fabric.Spec.Overlay.IBGP == nil {
 		conditions.Set(owner, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
+			Type:    conditionType,
 			Status:  metav1.ConditionFalse,
 			Reason:  evpnv1alpha1.UnsupportedASNumberReason,
 			Message: fmt.Sprintf("Fabric %q has no iBGP configuration", fabric.Name),
@@ -103,7 +103,7 @@ func resolveFabric(ctx context.Context, c client.Reader, owner conditions.Setter
 }
 
 // resolveVNIClaim creates or updates a Fabric-bound Claim and returns it after allocation.
-func resolveVNIClaim(ctx context.Context, c client.Client, owner conditions.Setter, fabric *evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim, labels map[string]string) (*poolv1alpha1.Claim, error) {
+func resolveVNIClaim(ctx context.Context, c client.Client, owner conditions.Setter, conditionType string, fabric *evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim, labels map[string]string) (*poolv1alpha1.Claim, error) {
 	bindingConflict := false
 	_, err := controllerutil.CreateOrPatch(ctx, c, claim, func() error {
 		if controller := metav1.GetControllerOf(claim); controller != nil && (controller.APIVersion != evpnv1alpha1.GroupVersion.String() || controller.Kind != "Fabric" || controller.UID != fabric.UID) {
@@ -128,7 +128,7 @@ func resolveVNIClaim(ctx context.Context, c client.Client, owner conditions.Sett
 			return nil, fmt.Errorf("reconcile VNI claim %q: %w", claim.Name, err)
 		}
 		conditions.Set(owner, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
+			Type:    conditionType,
 			Status:  metav1.ConditionFalse,
 			Reason:  evpnv1alpha1.StretchedNetworkNotSupportedReason,
 			Message: err.Error(),
@@ -138,7 +138,7 @@ func resolveVNIClaim(ctx context.Context, c client.Client, owner conditions.Sett
 	allocated := conditions.Get(claim, poolv1alpha1.AllocatedCondition)
 	if allocated == nil || allocated.Status != metav1.ConditionTrue || claim.Status.Value == "" || !claim.DeletionTimestamp.IsZero() {
 		conditions.Set(owner, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
+			Type:    conditionType,
 			Status:  metav1.ConditionFalse,
 			Reason:  v1alpha1.WaitingForDependenciesReason,
 			Message: fmt.Sprintf("Waiting for VNI claim %q to be allocated", claim.Name),
