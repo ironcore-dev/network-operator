@@ -4,6 +4,7 @@
 package evpn
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -12,6 +13,8 @@ import (
 	. "github.com/onsi/gomega"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -408,8 +411,12 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
-					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+					HaveField("Type", evpnv1alpha1.TransitAllocatedCondition), HaveField("Status", metav1.ConditionTrue),
+					HaveField("Message", fmt.Sprintf("Using VNI 12345 pinned via label %q", evpnv1alpha1.DangerouslySetVNILabel)),
 				)))
+				g.Expect(rd.Status.Transit).To(Equal(&overlayv1alpha1.RoutingDomainTransit{Encapsulations: []overlayv1alpha1.TransitEncapsulation{{
+					Type: overlayv1alpha1.TransitEncapsulationTypeVXLAN, ID: 12345,
+				}}}))
 				evis := &v1alpha1.EVPNInstanceList{}
 				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
 				g.Expect(evis.Items).To(HaveLen(1))
@@ -418,6 +425,14 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
 				g.Expect(vrfs.Items).To(HaveLen(1))
 				g.Expect(vrfs.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}}))
+			}).Should(Succeed())
+			markReady(metav1.ConditionTrue, deviceKey.Name)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				g.Expect(rd.Status.DeviceCount).To(Equal(int32(1)))
 			}).Should(Succeed())
 
 			By("Not allocating any Claim for the pinned RoutingDomain")
@@ -550,6 +565,48 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 				g.Expect(evis.Items).To(BeEmpty())
 			}).Should(Succeed())
+		})
+	})
+
+	Context("When the transit cannot be resolved due to a transient error", func() {
+		It("keeps the last observed transit and realization", func() {
+			rd := &overlayv1alpha1.RoutingDomain{Name: "rd", Namespace: metav1.NamespaceDefault, UID: "rd"}
+			objects := []client.Object{
+				&v1alpha1.Device{Name: "leaf", Namespace: rd.Namespace},
+				&v1alpha1.Interface{Name: "eth1", Namespace: rd.Namespace, Labels: map[string]string{"attach": "rd"}, Spec: v1alpha1.InterfaceSpec{DeviceRef: v1alpha1.LocalObjectReference{Name: "leaf"}}},
+				&overlayv1alpha1.Network{Name: "net", Namespace: rd.Namespace, Spec: overlayv1alpha1.NetworkSpec{RoutingDomainRef: &v1alpha1.LocalObjectReference{Name: rd.Name}}},
+				&overlayv1alpha1.NetworkAttachment{Name: "na", Namespace: rd.Namespace, Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:        v1alpha1.LocalObjectReference{Name: "net"},
+					InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"attach": "rd"}},
+				}},
+			}
+			// Envtest cannot inject transient API errors, so a fake client fails listing Fabrics.
+			c := fake.NewClientBuilder().WithScheme(k8sClient.Scheme()).WithObjects(objects...).
+				WithIndex(&overlayv1alpha1.Network{}, networkRoutingDomainRefIndexKey, func(obj client.Object) []string {
+					return []string{obj.(*overlayv1alpha1.Network).Spec.RoutingDomainRef.Name}
+				}).
+				WithIndex(&overlayv1alpha1.NetworkAttachment{}, networkAttachmentNetworkRefKey, func(obj client.Object) []string {
+					return []string{obj.(*overlayv1alpha1.NetworkAttachment).Spec.NetworkRef.Name}
+				}).
+				WithInterceptorFuncs(interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+					if _, ok := list.(*evpnv1alpha1.FabricList); ok {
+						return apierrors.NewServiceUnavailable("unavailable")
+					}
+					return c.List(ctx, list, opts...)
+				}}).Build()
+			r := &RoutingDomainReconciler{Client: c, Scheme: c.Scheme()}
+
+			rd.Status.Transit = &overlayv1alpha1.RoutingDomainTransit{Encapsulations: []overlayv1alpha1.TransitEncapsulation{{Type: overlayv1alpha1.TransitEncapsulationTypeVXLAN, ID: 50000}}}
+			rd.Status.DeviceCount = 1
+			conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.TransitAllocatedCondition, Status: metav1.ConditionTrue, Reason: poolv1alpha1.AllocatedReason})
+			conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.RealizedCondition, Status: metav1.ConditionTrue, Reason: evpnv1alpha1.RealizedReason})
+			conditions.RecomputeReady(rd)
+			want := rd.Status.DeepCopy()
+			want.NetworkCount = 1
+
+			err := r.reconcile(ctx, rd)
+			Expect(apierrors.IsServiceUnavailable(err)).To(BeTrue())
+			Expect(rd.Status).To(Equal(*want))
 		})
 	})
 })

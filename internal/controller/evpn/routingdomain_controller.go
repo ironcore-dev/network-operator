@@ -109,7 +109,6 @@ func (r *RoutingDomainReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 
 	defer func() {
-		conditions.RecomputeReady(rd)
 		if !equality.Semantic.DeepEqual(orig.Status, rd.Status) {
 			// Pass obj.DeepCopy() to avoid Patch() modifying obj and interfering with metadata update below
 			if err := r.Status().Patch(ctx, rd.DeepCopy(), client.MergeFrom(orig)); err != nil {
@@ -134,9 +133,11 @@ func (r *RoutingDomainReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 }
 
 func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) error {
-	networkCount, devices, err := r.resolveDevices(ctx, rd)
+	defer conditions.RecomputeReady(rd)
+
+	networkCount, devices, err := r.resolveDevicesAndNetworks(ctx, rd)
 	if err != nil {
-		return fmt.Errorf("resolve devices for routing domain %q: %w", rd.Name, err)
+		return fmt.Errorf("resolve devices and networks for routing domain %q: %w", rd.Name, err)
 	}
 	rd.Status.NetworkCount = int32(networkCount) // #nosec G115 -- the number of Networks is bounded by the API server.
 
@@ -258,9 +259,9 @@ func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, wa
 	})
 }
 
-// resolveDevices returns the number of Networks that reference the given RoutingDomain
+// resolveDevicesAndNetworks returns the number of Networks that reference the given RoutingDomain
 // and the deduplicated set of Devices selected by their NetworkAttachments.
-func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (int, map[string]*v1alpha1.Device, error) {
+func (r *RoutingDomainReconciler) resolveDevicesAndNetworks(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (networkCount int, devices map[string]*v1alpha1.Device, err error) {
 	log := ctrl.LoggerFrom(ctx)
 	networks := &overlayv1alpha1.NetworkList{}
 	if err := r.List(
@@ -271,7 +272,7 @@ func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overla
 	); err != nil {
 		return 0, nil, fmt.Errorf("list Networks for routing domain %q: %w", rd.Name, err)
 	}
-	devices := map[string]*v1alpha1.Device{}
+	devices = map[string]*v1alpha1.Device{}
 	for n := range networks.Items {
 		net := &networks.Items[n]
 		attachments := &overlayv1alpha1.NetworkAttachmentList{}

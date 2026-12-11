@@ -4,7 +4,6 @@
 package evpn
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -14,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -246,46 +244,6 @@ func TestReconcileVNIClaim(t *testing.T) {
 	g.Expect(stored.Spec.PoolRef).To(Equal(fabric.Spec.VNIPool))
 	g.Expect(stored.OwnerReferences).To(HaveLen(1))
 	g.Expect(metav1.IsControlledBy(stored, fabric)).To(BeTrue())
-}
-
-func TestReconcileKeepsStatusOnTransientTransitError(t *testing.T) {
-	g := NewWithT(t)
-	rd := &overlayv1alpha1.RoutingDomain{Name: "rd", Namespace: metav1.NamespaceDefault, UID: "rd"}
-	objects := []client.Object{
-		&v1alpha1.Device{Name: "leaf", Namespace: rd.Namespace},
-		&v1alpha1.Interface{Name: "eth1", Namespace: rd.Namespace, Labels: map[string]string{"attach": "rd"}, Spec: v1alpha1.InterfaceSpec{DeviceRef: v1alpha1.LocalObjectReference{Name: "leaf"}}},
-		&overlayv1alpha1.Network{Name: "net", Namespace: rd.Namespace, Spec: overlayv1alpha1.NetworkSpec{RoutingDomainRef: &v1alpha1.LocalObjectReference{Name: rd.Name}}},
-		&overlayv1alpha1.NetworkAttachment{Name: "na", Namespace: rd.Namespace, Spec: overlayv1alpha1.NetworkAttachmentSpec{
-			NetworkRef:        v1alpha1.LocalObjectReference{Name: "net"},
-			InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"attach": "rd"}},
-		}},
-	}
-	scheme := newFabricTestClient(t).Scheme()
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).
-		WithIndex(&overlayv1alpha1.Network{}, networkRoutingDomainRefIndexKey, func(obj client.Object) []string {
-			return []string{obj.(*overlayv1alpha1.Network).Spec.RoutingDomainRef.Name}
-		}).
-		WithIndex(&overlayv1alpha1.NetworkAttachment{}, networkAttachmentNetworkRefKey, func(obj client.Object) []string {
-			return []string{obj.(*overlayv1alpha1.NetworkAttachment).Spec.NetworkRef.Name}
-		}).
-		WithInterceptorFuncs(interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-			if _, ok := list.(*evpnv1alpha1.FabricList); ok {
-				return apierrors.NewServiceUnavailable("unavailable")
-			}
-			return c.List(ctx, list, opts...)
-		}}).Build()
-	r := &RoutingDomainReconciler{Client: c, Scheme: scheme}
-
-	rd.Status.Transit = &overlayv1alpha1.RoutingDomainTransit{Encapsulations: []overlayv1alpha1.TransitEncapsulation{{Type: overlayv1alpha1.TransitEncapsulationTypeVXLAN, ID: 50000}}}
-	rd.Status.DeviceCount = 1
-	conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.TransitAllocatedCondition, Status: metav1.ConditionTrue, Reason: poolv1alpha1.AllocatedReason})
-	conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.RealizedCondition, Status: metav1.ConditionTrue, Reason: evpnv1alpha1.RealizedReason})
-	want := rd.Status.DeepCopy()
-	want.NetworkCount = 1
-
-	err := r.reconcile(t.Context(), rd)
-	g.Expect(apierrors.IsServiceUnavailable(err)).To(BeTrue())
-	g.Expect(rd.Status).To(Equal(*want))
 }
 
 func newFabricTestClient(t *testing.T, objects ...client.Object) client.Client {
