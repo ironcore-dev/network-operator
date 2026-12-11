@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -66,23 +68,27 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 
 	// Redistribution into BGP is realized through table-connections, keyed per source
 	// protocol and address family. Static routes use source-protocol "static", directly
-	// connected routes use "local".
+	// connected routes use "local". Both the sources and the address families are
+	// visited in a fixed order so the SetRequest is identical across reconciles.
 	var desiredConnections []*tableConnection
-	for src, policies := range map[string]map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy{
-		sourceProtocolStatic: req.RedistributeStaticRoutePolicies,
-		sourceProtocolLocal:  req.RedistributeDirectRoutePolicies,
+	for _, r := range []struct {
+		src      string
+		policies map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy
+	}{
+		{sourceProtocolStatic, req.RedistributeStaticRoutePolicies},
+		{sourceProtocolLocal, req.RedistributeDirectRoutePolicies},
 	} {
-		for afType, policy := range policies {
+		for _, afType := range slices.Sorted(maps.Keys(r.policies)) {
 			af, err := toTableConnectionAF(afType)
 			if err != nil {
 				return err
 			}
 			desiredConnections = append(desiredConnections, &tableConnection{
 				NetworkInstance:     ni,
-				SourceProtocol:      src,
+				SourceProtocol:      r.src,
 				DestinationProtocol: destinationProtocolBGP,
 				AddressFamily:       af,
-				ImportPolicy:        []string{policy.Spec.Name},
+				ImportPolicy:        []string{r.policies[afType].Spec.Name},
 			})
 		}
 	}
@@ -258,7 +264,10 @@ func newMultipath(mp *v1alpha1.BGPMultipath) *multipath {
 // per RFC 5396. SR Linux models autonomous-system as a numeric leaf.
 func asnToUint32(asn intstr.IntOrString) (uint32, error) {
 	if asn.Type == intstr.Int {
-		return uint32(asn.IntVal), nil //nolint:gosec
+		if asn.IntVal < 0 {
+			return 0, fmt.Errorf("invalid AS number %d: must not be negative", asn.IntVal)
+		}
+		return uint32(asn.IntVal), nil
 	}
 	s := asn.StrVal
 	if !strings.Contains(s, ".") {

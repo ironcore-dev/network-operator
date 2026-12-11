@@ -5,6 +5,7 @@ package srlinux
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -219,6 +220,39 @@ func findTableConnection(els []gnmiext.DataElement, source string) *tableConnect
 	return nil
 }
 
+func TestEnsureBGPRedistributeOrderIsDeterministic(t *testing.T) {
+	policy := &v1alpha1.RoutingPolicy{}
+	policy.Spec.Name = "redistribute"
+	byAF := map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy{
+		v1alpha1.BGPAddressFamilyIpv4Unicast: policy,
+		v1alpha1.BGPAddressFamilyIpv6Unicast: policy,
+	}
+	req := bgpReq(v1alpha1.BGPSpec{
+		ASNumber: intstr.FromInt32(65000),
+		RouterID: "10.0.0.1",
+		AddressFamilies: &v1alpha1.BGPAddressFamilies{
+			Ipv4Unicast: unicastAF(true, nil),
+			Ipv6Unicast: unicastAF(true, nil),
+		},
+	})
+	req.RedistributeStaticRoutePolicies = byAF
+	req.RedistributeDirectRoutePolicies = byAF
+
+	want := []string{"static|ipv4", "static|ipv6", "local|ipv4", "local|ipv6"}
+	// Map iteration order is random, so repeat to make an unordered implementation fail.
+	for range 20 {
+		var got []string
+		for _, el := range captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) }) {
+			if tc, ok := el.(*tableConnection); ok {
+				got = append(got, tc.SourceProtocol+"|"+tc.AddressFamily)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("table-connections queued as %v, want %v", got, want)
+		}
+	}
+}
+
 func TestEnsureBGPRedistributeStatic(t *testing.T) {
 	policy := &v1alpha1.RoutingPolicy{}
 	policy.Spec.Name = "redistribute-static-ipv4"
@@ -391,6 +425,12 @@ func TestEnsureBGPRemovesStaleTableConnection(t *testing.T) {
 	if deleted.SourceProtocol != sourceProtocolStatic || deleted.DestinationProtocol != destinationProtocolBGP ||
 		deleted.AddressFamily != addressFamilyIPv4 || deleted.NetworkInstance != defaultNetworkInstance {
 		t.Fatalf("unexpected table-connection delete target: %+v", deleted)
+	}
+}
+
+func TestAsnToUint32RejectsNegative(t *testing.T) {
+	if got, err := asnToUint32(intstr.FromInt32(-1)); err == nil {
+		t.Fatalf("expected error for negative AS number, got %d", got)
 	}
 }
 
