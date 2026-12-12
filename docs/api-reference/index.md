@@ -5403,6 +5403,8 @@ _Appears in:_
 - [ProbeSpec](#probespec)
 - [RoutingPolicySpec](#routingpolicyspec)
 - [SNMPSpec](#snmpspec)
+- [SetCommunityAction](#setcommunityaction)
+- [SetExtCommunityAction](#setextcommunityaction)
 - [SourceAddress](#sourceaddress)
 - [StaticRouteSpec](#staticroutespec)
 - [SyslogSpec](#syslogspec)
@@ -6939,7 +6941,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `communities` _string array_ | Communities is the list of BGP standard communities to set.<br />The communities must be in the format defined by [RFC 1997].<br />[RFC 1997]: https://datatracker.ietf.org/doc/html/rfc1997 |  | MinItems: 1 <br />Required: \{\} <br /> |
+| `communities` _string array_ | Communities is the list of BGP standard communities to set.<br />The communities must be in the format defined by [RFC 1997].<br />[RFC 1997]: https://datatracker.ietf.org/doc/html/rfc1997<br />Deprecated: Use CommunitySetRef instead. This field will be removed in a future release. |  | MinItems: 1 <br />Optional: \{\} <br /> |
+| `communitySetRef` _[LocalObjectReference](#localobjectreference)_ | CommunitySetRef references a CommunitySet of type Standard in the same namespace<br />holding the communities to set. The CommunitySet must belong to the same device.<br />All members of the referenced CommunitySet must be literal community values<br />(no regular expressions). |  | Optional: \{\} <br /> |
 | `operation` _[CommunityOperation](#communityoperation)_ | Operation controls whether attributes are added (Add) to the communities or<br />if the communities attributes are replaced (Replace). | Replace | Enum: [Add Replace] <br />Optional: \{\} <br /> |
 
 
@@ -6956,7 +6959,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `communities` _string array_ | Communities is the list of BGP extended communities to set.<br />The communities must be in the format defined by [RFC 4360].<br />[RFC 4360]: https://datatracker.ietf.org/doc/html/rfc4360 |  | MinItems: 1 <br />Required: \{\} <br /> |
+| `communities` _string array_ | Communities is the list of BGP extended communities to set.<br />The communities must be in the format defined by [RFC 4360].<br />[RFC 4360]: https://datatracker.ietf.org/doc/html/rfc4360<br />Deprecated: Use CommunitySetRef instead. This field will be removed in a future release. |  | MinItems: 1 <br />Optional: \{\} <br /> |
+| `communitySetRef` _[LocalObjectReference](#localobjectreference)_ | CommunitySetRef references a CommunitySet of type Extended in the same namespace<br />holding the communities to set. The CommunitySet must belong to the same device.<br />All members of the referenced CommunitySet must be literal community values<br />(no regular expressions). |  | Optional: \{\} <br /> |
 | `operation` _[CommunityOperation](#communityoperation)_ | Operation controls whether the communities are added to the route's existing<br />communities (Add) or replace them (Replace). | Replace | Enum: [Add Replace] <br />Optional: \{\} <br /> |
 
 

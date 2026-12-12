@@ -221,13 +221,23 @@ const (
 )
 
 // SetCommunityAction defines the action to set BGP standard communities.
+// +kubebuilder:validation:XValidation:rule="has(self.communities) != has(self.communitySetRef)",message="exactly one of communities or communitySetRef must be specified"
 type SetCommunityAction struct {
 	// Communities is the list of BGP standard communities to set.
 	// The communities must be in the format defined by [RFC 1997].
 	// [RFC 1997]: https://datatracker.ietf.org/doc/html/rfc1997
-	// +required
+	//
+	// Deprecated: Use CommunitySetRef instead. This field will be removed in a future release.
+	// +optional
 	// +kubebuilder:validation:MinItems=1
-	Communities []string `json:"communities"`
+	Communities []string `json:"communities,omitempty"`
+
+	// CommunitySetRef references a CommunitySet of type Standard in the same namespace
+	// holding the communities to set. The CommunitySet must belong to the same device.
+	// All members of the referenced CommunitySet must be literal community values
+	// (no regular expressions).
+	// +optional
+	CommunitySetRef *LocalObjectReference `json:"communitySetRef,omitempty"`
 
 	// Operation controls whether attributes are added (Add) to the communities or
 	// if the communities attributes are replaced (Replace).
@@ -237,13 +247,23 @@ type SetCommunityAction struct {
 }
 
 // SetExtCommunityAction defines the action to set BGP extended communities.
+// +kubebuilder:validation:XValidation:rule="has(self.communities) != has(self.communitySetRef)",message="exactly one of communities or communitySetRef must be specified"
 type SetExtCommunityAction struct {
 	// Communities is the list of BGP extended communities to set.
 	// The communities must be in the format defined by [RFC 4360].
 	// [RFC 4360]: https://datatracker.ietf.org/doc/html/rfc4360
-	// +required
+	//
+	// Deprecated: Use CommunitySetRef instead. This field will be removed in a future release.
+	// +optional
 	// +kubebuilder:validation:MinItems=1
-	Communities []string `json:"communities"`
+	Communities []string `json:"communities,omitempty"`
+
+	// CommunitySetRef references a CommunitySet of type Extended in the same namespace
+	// holding the communities to set. The CommunitySet must belong to the same device.
+	// All members of the referenced CommunitySet must be literal community values
+	// (no regular expressions).
+	// +optional
+	CommunitySetRef *LocalObjectReference `json:"communitySetRef,omitempty"`
 
 	// Operation controls whether the communities are added to the route's existing
 	// communities (Add) or replace them (Replace).
