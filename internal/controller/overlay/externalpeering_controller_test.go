@@ -586,6 +586,19 @@ var _ = Describe("ExternalPeering Controller", func() {
 				oldPS = prefixSetOf(g, oldRP)
 			}).Should(Succeed())
 
+			By("Marking the initial BGPPeer configured")
+			Eventually(func(g Gomega) {
+				peer := &corev1alpha1.BGPPeer{}
+				g.Expect(k8sClient.Get(ctx, peerKey, peer)).To(Succeed())
+				conditions.Set(peer, metav1.Condition{Type: corev1alpha1.ConfiguredCondition, Status: metav1.ConditionTrue, Reason: corev1alpha1.ConfiguredReason})
+				g.Expect(k8sClient.Status().Update(ctx, peer)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				resource := &overlayv1alpha1.ExternalPeering{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(peering), resource)).To(Succeed())
+				g.Expect(conditions.IsReady(resource)).To(BeTrue())
+			}).Should(Succeed())
+
 			By("Changing the RoutingPolicy template")
 			Eventually(func(g Gomega) {
 				current := &overlayv1alpha1.ExternalPeering{}
@@ -602,9 +615,32 @@ var _ = Describe("ExternalPeering Controller", func() {
 				newPS = prefixSetOf(g, newRP)
 			}).Should(Succeed())
 
-			By("Verifying the old RoutingPolicy is kept until the BGPPeer is configured")
+			By("Verifying the ExternalPeering is pending until the updated BGPPeer is configured")
+			Eventually(func(g Gomega) {
+				resource := &overlayv1alpha1.ExternalPeering{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(peering), resource)).To(Succeed())
+				cond := conditions.Get(resource, corev1alpha1.ReadyCondition)
+				g.Expect(cond).NotTo(BeNil())
+				g.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+				g.Expect(cond.Reason).To(Equal(corev1alpha1.WaitingForDependenciesReason))
+				g.Expect(cond.ObservedGeneration).To(Equal(resource.Generation))
+			}).Should(Succeed())
+
+			By("Simulating a failure to configure the updated BGPPeer")
+			Eventually(func(g Gomega) {
+				peer := &corev1alpha1.BGPPeer{}
+				g.Expect(k8sClient.Get(ctx, peerKey, peer)).To(Succeed())
+				conditions.Set(peer, metav1.Condition{Type: corev1alpha1.ConfiguredCondition, Status: metav1.ConditionFalse, Reason: corev1alpha1.ErrorReason})
+				g.Expect(k8sClient.Status().Update(ctx, peer)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Verifying the peering stays pending and keeps the old policy resources")
 			Consistently(func(g Gomega) {
+				resource := &overlayv1alpha1.ExternalPeering{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(peering), resource)).To(Succeed())
+				g.Expect(conditions.Get(resource, corev1alpha1.ReadyCondition).Status).To(Equal(metav1.ConditionFalse))
 				g.Expect(k8sClient.Get(ctx, oldRP, &corev1alpha1.RoutingPolicy{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, oldPS, &corev1alpha1.PrefixSet{})).To(Succeed())
 			}, "1s").Should(Succeed())
 
 			By("Marking the BGPPeer configured, as the core BGPPeer controller does")
@@ -617,6 +653,9 @@ var _ = Describe("ExternalPeering Controller", func() {
 
 			By("Verifying the old RoutingPolicy and PrefixSet are released")
 			Eventually(func(g Gomega) {
+				resource := &overlayv1alpha1.ExternalPeering{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(peering), resource)).To(Succeed())
+				g.Expect(conditions.IsReady(resource)).To(BeTrue())
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, oldRP, &corev1alpha1.RoutingPolicy{}))).To(BeTrue())
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, oldPS, &corev1alpha1.PrefixSet{}))).To(BeTrue())
 				g.Expect(k8sClient.Get(ctx, newRP, &corev1alpha1.RoutingPolicy{})).To(Succeed())
@@ -758,7 +797,15 @@ var _ = Describe("ExternalPeering Controller", func() {
 				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, bgp))).To(Succeed())
 			})
 
-			By("Verifying the BGPPeer is created and the ExternalPeering becomes Ready")
+			By("Marking the created BGPPeer configured")
+			Eventually(func(g Gomega) {
+				peer := &corev1alpha1.BGPPeer{}
+				g.Expect(k8sClient.Get(ctx, peerKey, peer)).To(Succeed())
+				conditions.Set(peer, metav1.Condition{Type: corev1alpha1.ConfiguredCondition, Status: metav1.ConditionTrue, Reason: corev1alpha1.ConfiguredReason})
+				g.Expect(k8sClient.Status().Update(ctx, peer)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Verifying the ExternalPeering becomes Ready")
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, peerKey, &corev1alpha1.BGPPeer{})).To(Succeed())
 				resource := &overlayv1alpha1.ExternalPeering{}

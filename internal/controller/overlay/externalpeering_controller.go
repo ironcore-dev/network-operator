@@ -399,6 +399,14 @@ func (r *ExternalPeeringReconciler) reconcile(ctx context.Context, peering *over
 		// are ready; until then the device keeps using, and this peering keeps, the previous ones.
 		if conditions.IsConfigured(peer) {
 			k.pending.Delete(device.Name)
+		} else {
+			conditions.Set(peering, metav1.Condition{
+				Type:    v1alpha1.ReadyCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  v1alpha1.WaitingForDependenciesReason,
+				Message: fmt.Sprintf("Waiting for BGPPeer %q to be configured on device %q", peer.Name, device.Name),
+			})
+			pending = true
 		}
 	}
 
