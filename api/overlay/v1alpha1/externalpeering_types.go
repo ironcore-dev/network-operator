@@ -221,7 +221,7 @@ type CommunitySetTemplate struct {
 }
 
 // CommunitySetSpec defines the desired state of CommunitySet. Its type is given by the
-// condition using it: Standard for matchCommunitySet, Extended for matchExtendedCommunitySet.
+// PolicyCondition using it: Standard for matchCommunitySet, Extended for matchExtendedCommunitySet.
 type CommunitySetSpec struct {
 	// Members is the ordered list of community-list entries.
 	// +required

@@ -1624,7 +1624,7 @@ _Appears in:_
 
 
 CommunitySetSpec defines the desired state of CommunitySet. Its type is given by the
-condition using it: Standard for matchCommunitySet, Extended for matchExtendedCommunitySet.
+PolicyCondition using it: Standard for matchCommunitySet, Extended for matchExtendedCommunitySet.
 
 
 
