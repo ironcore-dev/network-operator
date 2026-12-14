@@ -137,7 +137,7 @@ func main() { //nolint:gocyclo
 	flag.DurationVar(&lockerDuration, "locker-duration", 5*time.Second, "The duration of the resource locker lease.")
 	flag.DurationVar(&lockerRenewInterval, "locker-renew-interval", time.Second, "The interval at which the resource locker lease is renewed.")
 	flag.IntVar(&provisioningHTTPPort, "provisioning-http-port", 8080, "The port on which the provisioning HTTP server listens.")
-	flag.BoolVar(&provisioningHTTPValidateSourceIP, "provisioning-http-validate-source-ip", false, "If set, the provisioning HTTP server will validate the source IP of incoming requests against Device.spec.endpoint.address.")
+	flag.BoolVar(&provisioningHTTPValidateSourceIP, "provisioning-http-validate-source-ip", true, "If set, the provisioning HTTP server will validate the source IP of incoming requests against Device.spec.endpoint.address. Enabled by default; set to false to disable. When the server runs behind an ingress, load balancer or other proxy, --provisioning-http-trusted-proxies must also be set, otherwise all provisioning requests are rejected.")
 	flag.Func("provisioning-http-trusted-proxies", "Comma-separated proxy CIDRs trusted to supply X-Forwarded-For and X-Real-IP headers. Defaults to trusting no proxies. Can be repeated.", func(value string) error {
 		for cidr := range strings.SplitSeq(value, ",") {
 			prefix, err := netip.ParsePrefix(strings.TrimSpace(cidr))
