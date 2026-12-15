@@ -149,12 +149,30 @@ func TestEnsureBGPDisabledAddressFamilyWritesDisable(t *testing.T) {
 		RouterID: "10.0.0.1",
 		AddressFamilies: &v1alpha1.BGPAddressFamilies{
 			Ipv4Unicast: unicastAF(false, nil),
+			// SR Linux requires at least one enabled address family.
+			Ipv6Unicast: unicastAF(true, nil),
 		},
 	})
 	c := findContainer(t, captureBGP(t, func(p *Provider) error { return p.EnsureBGP(t.Context(), req) }))
 	v4, ok := c.AfiSafi.Get(afiSafiIPv4Unicast)
 	if !ok || v4.AdminState != AdminStDisable {
 		t.Fatalf("disabled ipv4-unicast must still be written with admin-state disable, got %+v", v4)
+	}
+}
+
+func TestEnsureBGPRequiresEnabledAddressFamily(t *testing.T) {
+	for name, af := range map[string]*v1alpha1.BGPAddressFamilies{
+		"nil":          nil,
+		"none set":     {},
+		"all disabled": {Ipv4Unicast: unicastAF(false, nil), Ipv6Unicast: unicastAF(false, nil)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := bgpReq(v1alpha1.BGPSpec{ASNumber: intstr.FromInt32(65000), RouterID: "10.0.0.1", AddressFamilies: af})
+			se, ok := apistatus.FromError(ensureBGPErr(t, req))
+			if !ok || se.Code != apistatus.CodeInvalidArgument {
+				t.Fatalf("expected InvalidArgument error, got %v", se)
+			}
+		})
 	}
 }
 

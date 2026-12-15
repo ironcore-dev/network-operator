@@ -66,6 +66,19 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 		}
 	}
 
+	// SR Linux rejects a bgp instance without an enabled address family, so fail early
+	// with a terminal error instead of letting the device reject it on every retry.
+	enabled := false
+	for _, a := range desired.AfiSafi {
+		enabled = enabled || a.AdminState == AdminStEnable
+	}
+	if !enabled {
+		return apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+			Field:       "spec.addressFamilies",
+			Description: "srlinux provider requires at least one enabled address family",
+		})
+	}
+
 	// Redistribution into BGP is realized through table-connections, keyed per source
 	// protocol and address family. Static routes use source-protocol "static", directly
 	// connected routes use "local". Both the sources and the address families are
