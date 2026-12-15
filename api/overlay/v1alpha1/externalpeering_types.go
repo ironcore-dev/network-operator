@@ -19,7 +19,7 @@ type ExternalPeeringSpec struct {
 	DeviceSelector metav1.LabelSelector `json:"deviceSelector"`
 
 	// routingDomainRef references the [RoutingDomain] used by this external peering.
-	// ExternalPeerings on the same device and VRF share a BGP instance and must agree on localASNumber.
+	// The BGP sessions of this external peering attach to the BGP instance of the RoutingDomain's VRF on each selected device.
 	// Immutable.
 	// +required
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="routingDomainRef is immutable"
@@ -34,13 +34,6 @@ type Peering struct {
 	// sourceAddress specifies the source address configuration for the BGP session.
 	// +required
 	SourceAddress SourceAddress `json:"sourceAddress"`
-
-	// localASNumber is the autonomous system number (ASN) for the BGP router created for this external peering.
-	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
-	// Immutable.
-	// +required
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="localASNumber is immutable"
-	LocalASNumber intstr.IntOrString `json:"localASNumber"`
 
 	// remoteASNumber is the autonomous system number (ASN) of the external BGP peer.
 	// Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
@@ -63,6 +56,7 @@ type Peering struct {
 	AddressFamilies *BGPPeerAddressFamilies `json:"addressFamilies,omitempty"`
 
 	// LocalAS configures the local AS number and how it factors into BGP announcements for this peer.
+	// When unset, the session uses the AS number of the RoutingDomain's BGP instance.
 	// +optional
 	LocalAS *corev1alpha1.LocalAS `json:"localAS,omitempty"`
 

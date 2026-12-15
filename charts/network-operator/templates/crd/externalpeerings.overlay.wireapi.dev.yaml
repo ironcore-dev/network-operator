@@ -3060,8 +3060,9 @@ spec:
                         not yet supported
                       rule: self.endsWith('/32')
                   localAS:
-                    description: LocalAS configures the local AS number and how it
-                      factors into BGP announcements for this peer.
+                    description: |-
+                      LocalAS configures the local AS number and how it factors into BGP announcements for this peer.
+                      When unset, the session uses the AS number of the RoutingDomain's BGP instance.
                     properties:
                       asNumber:
                         anyOf:
@@ -3083,18 +3084,6 @@ spec:
                     required:
                     - asNumber
                     type: object
-                  localASNumber:
-                    anyOf:
-                    - type: integer
-                    - type: string
-                    description: |-
-                      localASNumber is the autonomous system number (ASN) for the BGP router created for this external peering.
-                      Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.
-                      Immutable.
-                    x-kubernetes-int-or-string: true
-                    x-kubernetes-validations:
-                    - message: localASNumber is immutable
-                      rule: self == oldSelf
                   remoteASNumber:
                     anyOf:
                     - type: integer
@@ -3165,14 +3154,13 @@ spec:
                     type: integer
                 required:
                 - listenRange
-                - localASNumber
                 - remoteASNumber
                 - sourceAddress
                 type: object
               routingDomainRef:
                 description: |-
                   routingDomainRef references the [RoutingDomain] used by this external peering.
-                  ExternalPeerings on the same device and VRF share a BGP instance and must agree on localASNumber.
+                  The BGP sessions of this external peering attach to the BGP instance of the RoutingDomain's VRF on each selected device.
                   Immutable.
                 properties:
                   name:

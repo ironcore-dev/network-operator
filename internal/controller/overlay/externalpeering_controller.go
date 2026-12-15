@@ -61,7 +61,7 @@ type ExternalPeeringReconciler struct {
 // +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=routingdomains,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=devices,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=interfaces,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=bgppeers,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=vrfs,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=prefixsets,verbs=get;list;watch;create;update;patch;delete
@@ -183,7 +183,7 @@ func (r *ExternalPeeringReconciler) SetupWithManager(ctx context.Context, mgr ct
 		return fmt.Errorf("failed to create label selector predicate: %w", err)
 	}
 
-	for _, obj := range []client.Object{&v1alpha1.BGP{}, &v1alpha1.CommunitySet{}, &poolv1alpha1.Claim{}, &v1alpha1.Interface{}, &v1alpha1.PrefixSet{}, &v1alpha1.RoutingPolicy{}} {
+	for _, obj := range []client.Object{&v1alpha1.CommunitySet{}, &poolv1alpha1.Claim{}, &v1alpha1.Interface{}, &v1alpha1.PrefixSet{}, &v1alpha1.RoutingPolicy{}} {
 		if err := mgr.GetFieldIndexer().IndexField(ctx, obj, externalPeeringOwnerUIDKey, externalPeeringOwnerUIDs); err != nil {
 			return err
 		}
@@ -227,13 +227,6 @@ func (r *ExternalPeeringReconciler) SetupWithManager(ctx context.Context, mgr ct
 			handler.EnqueueRequestsFromMapFunc(r.interfaceToExternalPeerings),
 			builder.WithPredicates(changed),
 		).
-		// Watches enqueues ExternalPeerings when their BGP instance, or the default BGP instance
-		// of a selected Device, is created, deleted, or its spec or owner references change.
-		Watches(
-			&v1alpha1.BGP{},
-			handler.EnqueueRequestsFromMapFunc(r.bgpToExternalPeerings),
-			builder.WithPredicates(changed),
-		).
 		Owns(&v1alpha1.BGPPeer{}).
 		// RoutingPolicy/PrefixSet/CommunitySet carry non-controlling owner references
 		// (they may be shared across ExternalPeerings), so Owns() would not re-enqueue.
@@ -271,6 +264,15 @@ func (r *ExternalPeeringReconciler) SetupWithManager(ctx context.Context, mgr ct
 		Watches(
 			&v1alpha1.VRF{},
 			handler.EnqueueRequestsFromMapFunc(r.vrfToExternalPeerings),
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc:  func(event.UpdateEvent) bool { return false },
+				GenericFunc: func(event.GenericEvent) bool { return false },
+			}),
+		).
+		// Watches enqueues ExternalPeerings when a BGP instance controlled by their referenced RoutingDomain is created or deleted.
+		Watches(
+			&v1alpha1.BGP{},
+			handler.EnqueueRequestsFromMapFunc(r.bgpToExternalPeerings),
 			builder.WithPredicates(predicate.Funcs{
 				UpdateFunc:  func(event.UpdateEvent) bool { return false },
 				GenericFunc: func(event.GenericEvent) bool { return false },
@@ -359,6 +361,23 @@ func (r *ExternalPeeringReconciler) reconcile(ctx context.Context, peering *over
 		}
 		vrf := &vrfs.Items[0]
 
+		bgp, err := r.getRoutingDomainBGP(ctx, rd, device)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("device %q: %w", device.Name, err))
+			continue
+		}
+		if bgp == nil {
+			// The BGP watch re-enqueues this ExternalPeering once the BGP instance is created.
+			conditions.Set(peering, metav1.Condition{
+				Type:    v1alpha1.ReadyCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  v1alpha1.WaitingForDependenciesReason,
+				Message: fmt.Sprintf("Waiting for BGP instance of RoutingDomain %q on device %q", rd.Name, device.Name),
+			})
+			pending = true
+			continue
+		}
+
 		claim, err := r.reconcileLoopbackClaim(ctx, peering, claimName)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("device %q: %w", device.Name, err))
@@ -371,16 +390,6 @@ func (r *ExternalPeeringReconciler) reconcile(ctx context.Context, peering *over
 		}
 		if intf == nil {
 			// Interface not yet ready, skip to the next device.
-			pending = true
-			continue
-		}
-
-		bgp, err := r.reconcileBGP(ctx, peering, device, vrf)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("device %q: %w", device.Name, err))
-			continue
-		}
-		if bgp == nil {
 			pending = true
 			continue
 		}
@@ -559,77 +568,20 @@ func (r *ExternalPeeringReconciler) reconcileLoopbackInterface(ctx context.Conte
 	return intf, nil
 }
 
-// reconcileBGP creates or updates the BGP instance for the external peering on the given device.
-func (r *ExternalPeeringReconciler) reconcileBGP(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, device *v1alpha1.Device, vrf *v1alpha1.VRF) (*v1alpha1.BGP, error) {
-	bgps := &v1alpha1.BGPList{}
-	if err := r.List(ctx, bgps, client.InNamespace(peering.Namespace), client.MatchingFields{v1alpha1.DeviceRefIndexKey: device.Name}); err != nil {
-		return nil, fmt.Errorf("list BGP instances on device %q: %w", device.Name, err)
-	}
-
-	// Find the bgp instance in the default vrf (vrfRef == nil).
-	var defaultBGPInstance *v1alpha1.BGP
-	for i := range bgps.Items {
-		if bgps.Items[i].Spec.VrfRef == nil {
-			if defaultBGPInstance != nil {
-				return nil, fmt.Errorf("multiple default BGP routers found on device %q", device.Name)
-			}
-			defaultBGPInstance = &bgps.Items[i]
+// getRoutingDomainBGP returns the BGP instance the RoutingDomain creates for its VRF on the given device,
+// or nil if it does not exist yet or is being deleted.
+// TODO: The name is derived like in the evpn RoutingDomain controller; share the derivation between the two.
+func (r *ExternalPeeringReconciler) getRoutingDomainBGP(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, device *v1alpha1.Device) (*v1alpha1.BGP, error) {
+	bgp := &v1alpha1.BGP{}
+	key := client.ObjectKey{Namespace: rd.Namespace, Name: "routing-" + hash(string(rd.UID), string(device.UID)) + "-bgp"}
+	if err := r.Get(ctx, key, bgp); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil //nolint:nilnil // the RoutingDomain has not created the BGP instance yet; the BGP watch will re-enqueue
 		}
+		return nil, fmt.Errorf("get BGP instance %q of RoutingDomain %q: %w", key.Name, rd.Name, err)
 	}
-	if defaultBGPInstance == nil {
-		conditions.Set(peering, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: fmt.Sprintf("No BGP instance in the default VRF found on device %q", device.Name),
-		})
-		return nil, nil //nolint:nilnil // the condition reports the missing default BGP instance
-	}
-
-	bgp := &v1alpha1.BGP{
-		Name:      "external-peering-" + hash(string(device.UID), string(vrf.UID)) + "-bgp",
-		Namespace: peering.Namespace,
-	}
-
-	res, err := controllerutil.CreateOrUpdate(ctx, r.Client, bgp, func() error {
-		if !bgp.DeletionTimestamp.IsZero() {
-			return fmt.Errorf("BGP instance %q is being deleted", bgp.Name)
-		}
-		// Compare the RoutingDomain and local ASN in the owning ExternalPeering specs.
-		// Report a conflict if they do not match; source interfaces and remote ASNs may differ.
-		for _, ref := range bgp.OwnerReferences {
-			if ref.APIVersion != overlayv1alpha1.GroupVersion.String() || ref.Kind != externalPeeringKind || ref.UID == peering.UID {
-				continue
-			}
-			owner := &overlayv1alpha1.ExternalPeering{}
-			if err := r.Get(ctx, client.ObjectKey{Namespace: bgp.Namespace, Name: ref.Name}, owner); err != nil {
-				if apierrors.IsNotFound(err) {
-					continue
-				}
-				return fmt.Errorf("get ExternalPeering owner %q: %w", ref.Name, err)
-			}
-			if owner.UID != ref.UID {
-				continue
-			}
-			if owner.Spec.RoutingDomainRef != peering.Spec.RoutingDomainRef {
-				return fmt.Errorf("ExternalPeering %q requires RoutingDomain %q for BGP instance %q, incompatible with requested RoutingDomain %q", owner.Name, owner.Spec.RoutingDomainRef.Name, bgp.Name, peering.Spec.RoutingDomainRef.Name)
-			}
-			if owner.Spec.Peering.LocalASNumber != peering.Spec.Peering.LocalASNumber {
-				return fmt.Errorf("ExternalPeering %q requires local ASN %s for BGP instance %q, incompatible with requested local ASN %s", owner.Name, owner.Spec.Peering.LocalASNumber.String(), bgp.Name, peering.Spec.Peering.LocalASNumber.String())
-			}
-		}
-		bgp.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
-		bgp.Spec.VrfRef = &v1alpha1.LocalObjectReference{Name: vrf.Name}
-		bgp.Spec.AdminState = v1alpha1.AdminStateUp
-		bgp.Spec.ASNumber = peering.Spec.Peering.LocalASNumber
-		bgp.Spec.RouterID = defaultBGPInstance.Spec.RouterID
-		return controllerutil.SetOwnerReference(peering, bgp, r.Scheme)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("reconciling BGP instance %s: %w", bgp.Name, err)
-	}
-	if res == controllerutil.OperationResultCreated {
-		r.Recorder.Eventf(peering, nil, "Normal", "BGPCreated", "Reconcile", "Created BGP instance %s", bgp.Name)
+	if !bgp.DeletionTimestamp.IsZero() {
+		return nil, nil //nolint:nilnil // the BGP instance is being deleted; its deletion will re-enqueue
 	}
 	return bgp, nil
 }
@@ -649,7 +601,7 @@ func contentHash(uid types.UID, spec any) (string, error) {
 
 // keep describes the resources release must retain. The zero value releases everything.
 type keep struct {
-	// devices are the selected Devices whose BGPPeers, BGP instances, and Interfaces are kept.
+	// devices are the selected Devices whose BGPPeers and Interfaces are kept.
 	devices sets.Set[string]
 	// claims are the names of the kept loopback address Claims.
 	claims sets.Set[string]
@@ -934,8 +886,8 @@ func hash(parts ...string) string {
 }
 
 // release releases the resources of this ExternalPeering in dependency order: BGPPeers,
-// RoutingPolicies, PrefixSets and CommunitySets, BGP instances, loopback Interfaces, then
-// address Claims. It waits for each stage to finish. Resources described by k are kept;
+// RoutingPolicies, PrefixSets and CommunitySets, loopback Interfaces, then address Claims.
+// It waits for each stage to finish. Resources described by k are kept;
 // the zero keep releases all resources, as done on deletion.
 func (r *ExternalPeeringReconciler) release(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, k keep) (bool, error) {
 	peers := &v1alpha1.BGPPeerList{}
@@ -962,9 +914,6 @@ func (r *ExternalPeeringReconciler) release(ctx context.Context, peering *overla
 		return false, nil
 	}
 	if done, err := r.releasePolicies(ctx, peering, k); err != nil || !done {
-		return done, err
-	}
-	if done, err := r.releaseBGP(ctx, peering, k.devices); err != nil || !done {
 		return done, err
 	}
 	if done, err := r.releaseInterfaces(ctx, peering, k.devices); err != nil || !done {
@@ -1024,28 +973,6 @@ func (r *ExternalPeeringReconciler) releasePolicies(ctx context.Context, peering
 		released, err := release(&communitySets.Items[i], communitySets.Items[i].Spec.DeviceRef.Name)
 		if err != nil {
 			return false, err
-		}
-		done = done && released
-	}
-	return done, nil
-}
-
-// releaseBGP releases BGP instances found through the ExternalPeering owner index,
-// except those on the Devices named in devices.
-func (r *ExternalPeeringReconciler) releaseBGP(ctx context.Context, peering *overlayv1alpha1.ExternalPeering, devices sets.Set[string]) (bool, error) {
-	bgps := &v1alpha1.BGPList{}
-	if err := r.List(ctx, bgps, client.InNamespace(peering.Namespace), client.MatchingFields{externalPeeringOwnerUIDKey: string(peering.UID)}); err != nil {
-		return false, fmt.Errorf("list BGP instances for ExternalPeering %q: %w", peering.Name, err)
-	}
-
-	done := true
-	for i := range bgps.Items {
-		if devices.Has(bgps.Items[i].Spec.DeviceRef.Name) {
-			continue
-		}
-		released, err := r.releaseSharedResource(ctx, peering, &bgps.Items[i])
-		if err != nil {
-			return false, fmt.Errorf("release BGP instance %q: %w", bgps.Items[i].Name, err)
 		}
 		done = done && released
 	}
@@ -1187,40 +1114,6 @@ func (r *ExternalPeeringReconciler) interfaceToExternalPeerings(ctx context.Cont
 	return requests
 }
 
-// bgpToExternalPeerings is a [handler.MapFunc] that enqueues all ExternalPeerings
-// owning the changed BGP instance, including non-controller owners. For a BGP instance
-// in the default VRF, it enqueues the ExternalPeerings selecting its Device instead,
-// as they copy its router ID.
-func (r *ExternalPeeringReconciler) bgpToExternalPeerings(ctx context.Context, obj client.Object) []ctrl.Request {
-	bgp, ok := obj.(*v1alpha1.BGP)
-	if !ok {
-		panic(fmt.Sprintf("Expected a BGP but got a %T", obj))
-	}
-
-	log := ctrl.LoggerFrom(ctx, "BGP", klog.KObj(bgp))
-
-	if bgp.Spec.VrfRef == nil {
-		device := &v1alpha1.Device{}
-		if err := r.Get(ctx, client.ObjectKey{Namespace: bgp.Namespace, Name: bgp.Spec.DeviceRef.Name}, device); err != nil {
-			if !apierrors.IsNotFound(err) {
-				log.Error(err, "Failed to get Device")
-			}
-			return nil
-		}
-		return r.devicesToExternalPeerings(ctx, device)
-	}
-
-	var requests []ctrl.Request
-	for _, owner := range bgp.OwnerReferences {
-		if owner.APIVersion != overlayv1alpha1.GroupVersion.String() || owner.Kind != externalPeeringKind {
-			continue
-		}
-		log.V(2).Info("Enqueuing ExternalPeering for reconciliation", "name", owner.Name, "namespace", bgp.Namespace)
-		requests = append(requests, ctrl.Request{Namespace: bgp.Namespace, Name: owner.Name})
-	}
-	return requests
-}
-
 // devicesToExternalPeerings is a [handler.MapFunc] that enqueues all
 // ExternalPeerings whose spec.deviceSelector matches the changed Device.
 func (r *ExternalPeeringReconciler) devicesToExternalPeerings(ctx context.Context, obj client.Object) []ctrl.Request {
@@ -1281,6 +1174,24 @@ func (r *ExternalPeeringReconciler) vrfToExternalPeerings(ctx context.Context, o
 	return r.routingDomainNameToExternalPeerings(
 		ctrl.LoggerInto(ctx, ctrl.LoggerFrom(ctx, "VRF", klog.KObj(vrf))),
 		vrf.Namespace,
+		owner.Name,
+	)
+}
+
+// bgpToExternalPeerings is a [handler.MapFunc] that enqueues ExternalPeerings
+// referencing the RoutingDomain that controls the changed BGP instance.
+func (r *ExternalPeeringReconciler) bgpToExternalPeerings(ctx context.Context, obj client.Object) []ctrl.Request {
+	bgp, ok := obj.(*v1alpha1.BGP)
+	if !ok {
+		panic(fmt.Sprintf("Expected a BGP but got a %T", obj))
+	}
+	owner := metav1.GetControllerOf(bgp)
+	if owner == nil || owner.APIVersion != overlayv1alpha1.GroupVersion.String() || owner.Kind != "RoutingDomain" {
+		return nil
+	}
+	return r.routingDomainNameToExternalPeerings(
+		ctrl.LoggerInto(ctx, ctrl.LoggerFrom(ctx, "BGP", klog.KObj(bgp))),
+		bgp.Namespace,
 		owner.Name,
 	)
 }
