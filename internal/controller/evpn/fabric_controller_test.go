@@ -669,7 +669,7 @@ var _ = Describe("Fabric Controller", func() {
 					g.Expect(nve.Spec.DeviceRef.Name).To(Equal(leaf.Name))
 					g.Expect(nve.Spec.AdminState).To(Equal(corev1alpha1.AdminStateUp))
 					g.Expect(nve.Spec.HostReachability).To(Equal(corev1alpha1.HostReachabilityTypeBGP))
-					g.Expect(nve.Spec.SuppressARP).To(BeTrue())
+					g.Expect(nve.Spec.SuppressARP).To(BeFalse())
 					g.Expect(nve.Spec.SourceInterfaceRef.Name).To(Equal(fabric.Name + "-" + leaf.Name + "-lo1"))
 					g.Expect(nve.Spec.AnycastSourceInterfaceRef).NotTo(BeNil())
 					g.Expect(nve.Spec.AnycastSourceInterfaceRef.Name).To(Equal(fabric.Name + "-" + leaf.Name + "-lo2"))

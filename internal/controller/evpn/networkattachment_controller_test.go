@@ -57,14 +57,16 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			r := &NetworkAttachmentReconciler{Client: builder.Build(), Scheme: k8sClient.Scheme()}
 
 			By("Creating one SVI gateway per selected Device")
-			Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+			_, err := r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+			Expect(err).NotTo(HaveOccurred())
 			gateways := &v1alpha1.InterfaceList{}
 			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
 			Expect(gateways.Items).To(HaveLen(2))
 
 			By("Preserving both gateways without writes on repeated reconciliation and cleanup")
 			for range 2 {
-				Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+				_, err = r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+				Expect(err).NotTo(HaveOccurred())
 				Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 				for i := range gateways.Items {
 					original := &gateways.Items[i]
@@ -79,7 +81,8 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			By("Replacing gateways when the RoutingDomain is recreated with the same name")
 			rd = rd.DeepCopy()
 			rd.UID = "recreated-routing-domain"
-			Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+			_, err = r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 			for i := range gateways.Items {
 				original := &gateways.Items[i]
@@ -144,7 +147,8 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			r := &NetworkAttachmentReconciler{Client: builder.Build(), Scheme: k8sClient.Scheme()}
 			reconcileRelays := func() {
 				GinkgoHelper()
-				Expect(r.reconcileGateway(ctx, network, na, fabric, rd, devices)).To(Succeed())
+				_, err := r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+				Expect(err).NotTo(HaveOccurred())
 				Expect(r.reconcileDHCPRelay(ctx, network, na, fabric, rd, devices)).To(Succeed())
 				Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 			}
@@ -240,6 +244,152 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			err := k8sClient.Create(ctx, network)
 			Expect(apierrors.IsInvalid(err)).To(BeTrue())
 			Expect(err.Error()).To(ContainSubstring("ipv4.dhcpRelay requires routingDomainRef"))
+		})
+	})
+
+	Context("When reconciling EVPNInstance ARP suppression", func() {
+		It("gates per-VNI suppressARP on configured SVI gateways", func() {
+			network := &overlayv1alpha1.Network{
+				Name: "network", Namespace: metav1.NamespaceDefault,
+				Spec: overlayv1alpha1.NetworkSpec{IPv4: &overlayv1alpha1.IPv4{Address: v1alpha1.MustParsePrefix("192.0.2.1/24")}},
+			}
+			na := &overlayv1alpha1.NetworkAttachment{
+				Name: "attachment", Namespace: network.Namespace, UID: "attachment",
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:    v1alpha1.LocalObjectReference{Name: network.Name},
+					Encapsulation: overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 100},
+				},
+			}
+			rd := &overlayv1alpha1.RoutingDomain{Name: "routing-domain", Namespace: network.Namespace, UID: "original-routing-domain"}
+			fabric := &evpnv1alpha1.Fabric{Name: "fabric", Namespace: network.Namespace}
+			leaf := &v1alpha1.Device{Name: "leaf1", Namespace: network.Namespace, UID: "leaf1"}
+			devices := map[string]*v1alpha1.Device{leaf.Name: leaf}
+
+			builder := fake.NewClientBuilder().WithScheme(k8sClient.Scheme()).WithStatusSubresource(&v1alpha1.Interface{})
+			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.DHCPRelay{}} {
+				builder.WithIndex(obj, controllerOwnerUIDKey, func(obj client.Object) []string {
+					owner := metav1.GetControllerOf(obj)
+					if owner == nil {
+						return nil
+					}
+					return []string{string(owner.UID)}
+				})
+			}
+			r := &NetworkAttachmentReconciler{Client: builder.Build(), Scheme: k8sClient.Scheme()}
+			eviKey := client.ObjectKey{Namespace: network.Namespace, Name: "attachment-" + hash(na, leaf) + "-evi"}
+
+			reconcileEncap := func(currentRD *overlayv1alpha1.RoutingDomain) *v1alpha1.EVPNInstance {
+				GinkgoHelper()
+				Expect(r.reconcileVLAN(ctx, na, devices, fabric)).To(Succeed())
+				gateways, err := r.reconcileGateway(ctx, network, na, fabric, currentRD, devices)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(r.reconcileEVPNInstance(ctx, na, devices, fabric, 10000, "65000:268445456", gateways)).To(Succeed())
+				Expect(r.deleteStaleResources(ctx, na, network, currentRD, devices)).To(Succeed())
+				evi := &v1alpha1.EVPNInstance{}
+				Expect(r.Get(ctx, eviKey, evi)).To(Succeed())
+				return evi
+			}
+
+			By("Leaving suppressARP unset for an L2-only Network")
+			evi := reconcileEncap(nil)
+			Expect(evi.Spec.SuppressARP).To(BeNil())
+
+			By("Leaving suppressARP unset while the L3 SVI gateway is not yet Configured")
+			evi = reconcileEncap(rd)
+			Expect(evi.Spec.SuppressARP).To(BeNil())
+
+			sviKey := client.ObjectKey{Namespace: network.Namespace, Name: sviGatewayName(rd, na, leaf)}
+			svi := &v1alpha1.Interface{}
+			Expect(r.Get(ctx, sviKey, svi)).To(Succeed())
+
+			By("Leaving suppressARP unset when the SVI Configured condition has a stale ObservedGeneration")
+			svi.Generation = 2
+			Expect(r.Update(ctx, svi)).To(Succeed())
+			svi.Status.Conditions = []metav1.Condition{{
+				Type:               v1alpha1.ConfiguredCondition,
+				Status:             metav1.ConditionTrue,
+				Reason:             v1alpha1.ConfiguredReason,
+				Message:            "Configured successfully",
+				ObservedGeneration: 1,
+				LastTransitionTime: metav1.Now(),
+			}}
+			Expect(r.Status().Update(ctx, svi)).To(Succeed())
+			evi = reconcileEncap(rd)
+			Expect(evi.Spec.SuppressARP).To(BeNil())
+
+			By("Enabling suppressARP once the SVI is Configured for its current generation, even when Operational is False")
+			Expect(r.Get(ctx, sviKey, svi)).To(Succeed())
+			svi.Status.Conditions = []metav1.Condition{
+				{
+					Type:               v1alpha1.ConfiguredCondition,
+					Status:             metav1.ConditionTrue,
+					Reason:             v1alpha1.ConfiguredReason,
+					Message:            "Configured successfully",
+					ObservedGeneration: svi.Generation,
+					LastTransitionTime: metav1.Now(),
+				},
+				{
+					Type:               v1alpha1.OperationalCondition,
+					Status:             metav1.ConditionFalse,
+					Reason:             v1alpha1.OperationalReason,
+					Message:            "Interface is operationally down",
+					ObservedGeneration: svi.Generation,
+					LastTransitionTime: metav1.Now(),
+				},
+			}
+			Expect(r.Status().Update(ctx, svi)).To(Succeed())
+			evi = reconcileEncap(rd)
+			Expect(evi.Spec.SuppressARP).To(HaveValue(BeTrue()))
+
+			By("Preserving the EVPNInstance without writes on repeated reconciliation")
+			rv := evi.ResourceVersion
+			for range 2 {
+				evi = reconcileEncap(rd)
+				Expect(evi.ResourceVersion).To(Equal(rv))
+				Expect(evi.Spec.SuppressARP).To(HaveValue(BeTrue()))
+			}
+
+			By("Preserving suppressARP without writes during an in-place SVI update")
+			Expect(r.Get(ctx, sviKey, svi)).To(Succeed())
+			svi.Generation++
+			Expect(r.Update(ctx, svi)).To(Succeed())
+			network.Spec.IPv4.Address = v1alpha1.MustParsePrefix("192.0.2.2/24")
+			evi = reconcileEncap(rd)
+			Expect(evi.ResourceVersion).To(Equal(rv))
+			Expect(evi.Spec.SuppressARP).To(HaveValue(BeTrue()))
+
+			By("Resetting suppressARP to nil when the SVI is being deleted")
+			Expect(r.Get(ctx, sviKey, svi)).To(Succeed())
+			controllerutil.AddFinalizer(svi, v1alpha1.FinalizerName)
+			Expect(r.Update(ctx, svi)).To(Succeed())
+			Expect(r.Delete(ctx, svi)).To(Succeed())
+			evi = reconcileEncap(rd)
+			Expect(evi.Spec.SuppressARP).To(BeNil())
+
+			By("Resetting suppressARP to nil when the RoutingDomain is recreated")
+			rdRecreated := rd.DeepCopy()
+			rdRecreated.UID = "recreated-routing-domain"
+			evi = reconcileEncap(rdRecreated)
+			Expect(evi.Spec.SuppressARP).To(BeNil())
+
+			By("Re-enabling suppressARP once the replacement SVI is Configured, then resetting on L3-to-L2 downgrade")
+			replacementKey := client.ObjectKey{Namespace: network.Namespace, Name: sviGatewayName(rdRecreated, na, leaf)}
+			replacement := &v1alpha1.Interface{}
+			Expect(r.Get(ctx, replacementKey, replacement)).To(Succeed())
+			replacement.Status.Conditions = []metav1.Condition{{
+				Type:               v1alpha1.ConfiguredCondition,
+				Status:             metav1.ConditionTrue,
+				Reason:             v1alpha1.ConfiguredReason,
+				Message:            "Configured successfully",
+				ObservedGeneration: replacement.Generation,
+				LastTransitionTime: metav1.Now(),
+			}}
+			Expect(r.Status().Update(ctx, replacement)).To(Succeed())
+			evi = reconcileEncap(rdRecreated)
+			Expect(evi.Spec.SuppressARP).To(HaveValue(BeTrue()))
+
+			evi = reconcileEncap(nil)
+			Expect(evi.Spec.SuppressARP).To(BeNil())
 		})
 	})
 
@@ -531,6 +681,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				g.Expect(evi.Spec.RouteDistinguisher).To(Equal("Auto"))
 				g.Expect(evi.Spec.RouteTargets).To(Equal([]v1alpha1.EVPNRouteTarget{{Value: "65000:268445456", Action: v1alpha1.RouteTargetActionBoth}}))
 				g.Expect(evi.Spec.VLANRef).To(Equal(&v1alpha1.LocalObjectReference{Name: vlan.Name}))
+				g.Expect(evi.Spec.SuppressARP).To(BeNil())
 				g.Expect(metav1.IsControlledBy(evi, na)).To(BeTrue())
 				g.Expect(evi.Labels).To(SatisfyAll(
 					HaveKeyWithValue(evpnv1alpha1.NetworkLabel, key.Name),
@@ -2041,6 +2192,155 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				fabric := &evpnv1alpha1.Fabric{}
 				g.Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
 				g.Expect(metav1.IsControlledBy(claim, fabric)).To(BeTrue())
+			}).Should(Succeed())
+		})
+
+		It("enables per-VNI suppressARP only after the SVI gateway is configured", func() {
+			By("Creating a matching Physical Exact trunk Interface for an L2-only Network")
+			intf := &v1alpha1.Interface{
+				GenerateName: "attachment-interface-",
+				Namespace:    key.Namespace,
+				Labels:       map[string]string{"pod": "ap101"},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceKey.Name},
+					Name:       "Ethernet1/1",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+					Switchport: &v1alpha1.Switchport{
+						Mode:             v1alpha1.SwitchportModeTrunk,
+						AllowedVlansMode: v1alpha1.AllowedVlansModeExact,
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, intf)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, intf))).To(Succeed())
+			})
+
+			na := &overlayv1alpha1.NetworkAttachment{}
+			Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+
+			By("Waiting for L2 realization with suppressARP unset and recording VLAN/EVI UIDs")
+			var vlanUID, eviUID string
+			Eventually(func(g Gomega) {
+				vlans := &v1alpha1.VLANList{}
+				g.Expect(k8sManager.GetClient().List(ctx, vlans, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(vlans.Items).To(HaveLen(1))
+				vlanUID = string(vlans.Items[0].UID)
+
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(evis.Items[0].Spec.SuppressARP).To(BeNil())
+				eviUID = string(evis.Items[0].UID)
+			}).Should(Succeed())
+
+			By("Upgrading the Network from L2 to L3 via a RoutingDomain")
+			rd := &overlayv1alpha1.RoutingDomain{
+				GenerateName: "test-routing-domain-",
+				Namespace:    key.Namespace,
+				Spec:         overlayv1alpha1.RoutingDomainSpec{Name: "TEST"},
+			}
+			Expect(k8sClient.Create(ctx, rd)).To(Succeed())
+			rdKey := client.ObjectKeyFromObject(rd)
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, rd))).To(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, rdKey, &overlayv1alpha1.RoutingDomain{}))).To(BeTrue())
+				}).Should(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.Interface{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.EVPNInstance{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.VRF{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+			})
+
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				net.Spec.RoutingDomainRef = &v1alpha1.LocalObjectReference{Name: rd.Name}
+				net.Spec.IPv4 = &overlayv1alpha1.IPv4{Address: v1alpha1.MustParsePrefix("192.0.2.1/24")}
+				g.Expect(k8sClient.Update(ctx, net)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Creating the SVI gateway while preserving the existing VLAN/EVI with suppressARP still nil")
+			var sviKey client.ObjectKey
+			Eventually(func(g Gomega) {
+				svis := &v1alpha1.InterfaceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, svis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(svis.Items).To(HaveLen(1))
+				g.Expect(svis.Items[0].Spec.Type).To(Equal(v1alpha1.InterfaceTypeRoutedVLAN))
+				g.Expect(svis.Items[0].Spec.IPv4).NotTo(BeNil())
+				g.Expect(svis.Items[0].Spec.IPv4.AnycastGateway).To(BeTrue())
+				sviKey = client.ObjectKeyFromObject(&svis.Items[0])
+
+				vlans := &v1alpha1.VLANList{}
+				g.Expect(k8sManager.GetClient().List(ctx, vlans, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(vlans.Items).To(HaveLen(1))
+				g.Expect(string(vlans.Items[0].UID)).To(Equal(vlanUID))
+
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(string(evis.Items[0].UID)).To(Equal(eviUID))
+				g.Expect(evis.Items[0].Spec.SuppressARP).To(BeNil())
+			}).Should(Succeed())
+
+			Consistently(func(g Gomega) {
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(evis.Items[0].Spec.SuppressARP).To(BeNil())
+			}).Should(Succeed())
+
+			By("Marking the SVI gateway Configured=True (Operational=False) via status-only update")
+			Eventually(func(g Gomega) {
+				svi := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, sviKey, svi)).To(Succeed())
+				svi.Status.Conditions = []metav1.Condition{
+					{
+						Type:               v1alpha1.ConfiguredCondition,
+						Status:             metav1.ConditionTrue,
+						Reason:             v1alpha1.ConfiguredReason,
+						Message:            "Configured successfully",
+						ObservedGeneration: svi.Generation,
+						LastTransitionTime: metav1.Now(),
+					},
+					{
+						Type:               v1alpha1.OperationalCondition,
+						Status:             metav1.ConditionFalse,
+						Reason:             v1alpha1.OperationalReason,
+						Message:            "Interface is operationally down",
+						ObservedGeneration: svi.Generation,
+						LastTransitionTime: metav1.Now(),
+					},
+				}
+				g.Expect(k8sClient.Status().Update(ctx, svi)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Observing the owned Interface status watch enable per-VNI suppressARP")
+			Eventually(func(g Gomega) {
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(string(evis.Items[0].UID)).To(Equal(eviUID))
+				g.Expect(evis.Items[0].Spec.SuppressARP).To(HaveValue(BeTrue()))
+			}).Should(Succeed())
+
+			By("Downgrading the Network back to L2 and resetting suppressARP to nil")
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				net.Spec.RoutingDomainRef = nil
+				net.Spec.IPv4 = nil
+				g.Expect(k8sClient.Update(ctx, net)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, sviKey, &v1alpha1.Interface{}))).To(BeTrue())
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sManager.GetClient().List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(na.UID)})).To(Succeed())
+				g.Expect(evis.Items).To(HaveLen(1))
+				g.Expect(string(evis.Items[0].UID)).To(Equal(eviUID))
+				g.Expect(evis.Items[0].Spec.SuppressARP).To(BeNil())
 			}).Should(Succeed())
 		})
 	})
