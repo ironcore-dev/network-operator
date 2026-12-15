@@ -1403,7 +1403,7 @@ func (r *FabricReconciler) reconcileNVE(ctx context.Context, device *v1alpha1.De
 		nve.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
 		nve.Spec.AdminState = v1alpha1.AdminStateUp
 		nve.Spec.HostReachability = v1alpha1.HostReachabilityTypeBGP
-		nve.Spec.SuppressARP = true
+		nve.Spec.SuppressARP = false
 		nve.Spec.SourceInterfaceRef = v1alpha1.LocalObjectReference{Name: lo1Name}
 		if fabric.Spec.VTEP.AnycastVTEP {
 			nve.Spec.AnycastSourceInterfaceRef = &v1alpha1.LocalObjectReference{Name: lo2Name}
