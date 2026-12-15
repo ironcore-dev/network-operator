@@ -17,7 +17,6 @@ spec:
       name: Loopback13
       ipAddressPoolRef:
         name: my-pool
-    localASNumber: 65000
     remoteASNumber: 65001
     listenRange: 10.0.0.1/32
     addressFamilies:

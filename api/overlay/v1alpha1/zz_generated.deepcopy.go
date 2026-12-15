@@ -562,7 +562,6 @@ func (in *NetworkStatus) DeepCopy() *NetworkStatus {
 func (in *Peering) DeepCopyInto(out *Peering) {
 	*out = *in
 	out.SourceAddress = in.SourceAddress
-	out.LocalASNumber = in.LocalASNumber
 	out.RemoteASNumber = in.RemoteASNumber
 	in.ListenRange.DeepCopyInto(&out.ListenRange)
 	if in.AddressFamilies != nil {

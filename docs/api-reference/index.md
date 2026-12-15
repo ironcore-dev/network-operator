@@ -1735,7 +1735,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `deviceSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | deviceSelector identifies which devices are members of this external peering.<br />All devices whose labels match this selector will be enrolled. |  | Required: \{\} <br /> |
-| `routingDomainRef` _[LocalObjectReference](#localobjectreference)_ | routingDomainRef references the [RoutingDomain] used by this external peering.<br />ExternalPeerings on the same device and VRF share a BGP instance and must agree on localASNumber.<br />Immutable. |  | Required: \{\} <br /> |
+| `routingDomainRef` _[LocalObjectReference](#localobjectreference)_ | routingDomainRef references the [RoutingDomain] used by this external peering.<br />The BGP sessions of this external peering attach to the BGP instance of the RoutingDomain's VRF on each selected device.<br />Immutable. |  | Required: \{\} <br /> |
 | `peering` _[Peering](#peering)_ | peering is the specification of the bgp session attributes. |  | Required: \{\} <br /> |
 
 
@@ -1910,11 +1910,10 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `sourceAddress` _[SourceAddress](#sourceaddress)_ | sourceAddress specifies the source address configuration for the BGP session. |  | Required: \{\} <br /> |
-| `localASNumber` _[IntOrString](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#intorstring-intstr-util)_ | localASNumber is the autonomous system number (ASN) for the BGP router created for this external peering.<br />Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.<br />Immutable. |  | Required: \{\} <br /> |
 | `remoteASNumber` _[IntOrString](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#intorstring-intstr-util)_ | remoteASNumber is the autonomous system number (ASN) of the external BGP peer.<br />Supports both plain format (1-4294967295) and dotted notation (0-65535.0-65535) as per RFC 5396.<br />Immutable. |  | Required: \{\} <br /> |
 | `listenRange` _[IPPrefix](#ipprefix)_ | listenRange is the IP address (range) of the external BGP peer.<br />If a single IP address is specified, it should be in given with a /32 CIDR notation.<br />Immutable. |  | Format: cidr <br />Type: string <br />Required: \{\} <br /> |
 | `addressFamilies` _[BGPPeerAddressFamilies](#bgppeeraddressfamilies)_ | AddressFamilies configures address family specific settings for this BGP peer.<br />Presence of an address-family field enables its SAFI; use an empty object (\{\}) to enable it with default settings. |  | Optional: \{\} <br /> |
-| `localAS` _[LocalAS](#localas)_ | LocalAS configures the local AS number and how it factors into BGP announcements for this peer. |  | Optional: \{\} <br /> |
+| `localAS` _[LocalAS](#localas)_ | LocalAS configures the local AS number and how it factors into BGP announcements for this peer.<br />When unset, the session uses the AS number of the RoutingDomain's BGP instance. |  | Optional: \{\} <br /> |
 | `ttl` _integer_ | TTL sets the time-to-live for eBGP sessions that span multiple hops.<br />When set, allows establishing eBGP sessions with non-directly-connected peers<br />by setting the IP TTL of outgoing BGP packets to this value.<br />When unset, eBGP multihop is disabled (equivalent to TTL=1 — directly connected peers only). |  | Maximum: 255 <br />Minimum: 2 <br />Optional: \{\} <br /> |
 | `bfd` _[BFD](#bfd)_ | BFD defines the Bidirectional Forwarding Detection configuration for the interface.<br />BFD is only applicable for Layer 3 interfaces. |  | Optional: \{\} <br /> |
 
