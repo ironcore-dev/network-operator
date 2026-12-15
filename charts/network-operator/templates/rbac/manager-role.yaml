@@ -75,7 +75,6 @@ rules:
   - nx.cisco.wireapi.dev
   resources:
   - aaaconfigs
-  - bgpconfigs
   - bgppeerconfigs
   - ethernetsegmentconfigs
   - evpninstanceconfigs
@@ -91,6 +90,7 @@ rules:
 - apiGroups:
   - nx.cisco.wireapi.dev
   resources:
+  - bgpconfigs
   - bordergateways
   - systems
   - vpcdomains
