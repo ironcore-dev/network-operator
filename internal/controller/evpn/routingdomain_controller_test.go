@@ -526,6 +526,38 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(bgp.Spec.RouterID).To(Equal("192.0.2.13"))
 		})
 
+		It("propagates Fabric iBGP multipath to the VRF BGP instance", func() {
+			addAttachment(deviceKey, 100)
+			rd, _ := waitReady()
+			device := &v1alpha1.Device{}
+			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
+			bgpKey := client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-bgp"}
+			setMaximumPaths := func(mp *int8) {
+				Eventually(func(g Gomega) {
+					fabric := &evpnv1alpha1.Fabric{}
+					g.Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
+					fabric.Spec.Overlay.IBGP.MaximumPaths = mp
+					g.Expect(k8sClient.Update(ctx, fabric)).To(Succeed())
+				}).Should(Succeed())
+			}
+			By("Enabling iBGP multipath through the Fabric watch")
+			setMaximumPaths(new(int8(4)))
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				g.Expect(bgp.Spec.AddressFamilies.Ipv4Unicast.Multipath).To(Equal(&v1alpha1.BGPMultipath{
+					Enabled: true, Ibgp: &v1alpha1.BGPMultipathIbgp{MaximumPaths: 4},
+				}))
+			}).Should(Succeed())
+			By("Removing iBGP multipath when the Fabric no longer sets it")
+			setMaximumPaths(nil)
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				g.Expect(bgp.Spec.AddressFamilies.Ipv4Unicast.Multipath).To(BeNil())
+			}).Should(Succeed())
+		})
+
 		It("rejects ambiguous Fabric selection and recovers after deletion", func() {
 			fabric := &evpnv1alpha1.Fabric{}
 			Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())

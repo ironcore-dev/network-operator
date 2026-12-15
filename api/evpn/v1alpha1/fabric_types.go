@@ -191,8 +191,10 @@ type FabricIBGPSpec struct {
 	RouteReflectors []RouteReflectorGroup `json:"routeReflectors"`
 
 	// maximumPaths sets the maximum number of equal-cost iBGP paths used for
-	// L2VPN EVPN multipath load balancing on every device in the fabric. When
-	// omitted, the platform default (single best path) applies.
+	// multipath load balancing on every device in the fabric. It applies to the
+	// L2VPN EVPN address family of the overlay BGP instance and to the IPv4
+	// unicast address family of the VRF-scoped BGP instances of RoutingDomains.
+	// When omitted, the platform default (single best path) applies.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=64
