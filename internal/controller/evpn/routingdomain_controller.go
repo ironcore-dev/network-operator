@@ -85,9 +85,14 @@ func (r *RoutingDomainReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if !rd.DeletionTimestamp.IsZero() {
 		log.Info("Resource is being deleted, skipping reconciliation")
 		if controllerutil.ContainsFinalizer(rd, evpnv1alpha1.FinalizerName) {
-			if err := r.finalize(ctx, rd); err != nil {
+			done, err := r.finalize(ctx, rd)
+			if err != nil {
 				log.Error(err, "Failed to finalize resource")
 				return ctrl.Result{}, err
+			}
+			if !done {
+				// Deletion events of the owned resources re-enqueue the RoutingDomain until they are gone.
+				return ctrl.Result{}, nil
 			}
 			controllerutil.RemoveFinalizer(rd, evpnv1alpha1.FinalizerName)
 			if err := r.Update(ctx, rd); err != nil {
@@ -203,7 +208,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 			Type:    v1alpha1.ReadyCondition,
 			Status:  metav1.ConditionFalse,
 			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: "Waiting for router ID loopback on Devices: " + strings.Join(pendingDeps, ", "),
+			Message: "Waiting for default BGP instance on Devices: " + strings.Join(pendingDeps, ", "),
 		})
 		return nil
 	}
@@ -295,7 +300,7 @@ func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *ove
 
 // reconcileRoutingContext realizes the per-Device VRF, routed EVPNInstance and VRF-scoped BGP instance. The BGP
 // instance redistributes the VRF's connected routes and, on Cisco NX-OS, advertises them as EVPN Type-5 routes.
-// It returns the sorted names of Devices whose BGP instance waits for the Fabric router ID loopback.
+// It returns the sorted names of Devices whose BGP instance waits for the default BGP instance providing the router ID.
 func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (pendingDeps []string, err error) {
 	for _, device := range devices {
 		prefix := "routing-" + hash(rd, device)
@@ -340,13 +345,12 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			return nil, fmt.Errorf("reconcile EVPN instance %q for routing domain %q: %w", evi.Name, rd.Name, err)
 		}
 
-		// The VRF BGP instance shares the router ID of the Fabric overlay BGP instance, sourced from lo0.
-		lo0 := &v1alpha1.Interface{}
-		lo0Key := client.ObjectKey{Namespace: rd.Namespace, Name: fmt.Sprintf("%s-%s-lo%d", fabric.Name, device.Name, LoopbackRouterID)}
-		if err := client.IgnoreNotFound(r.Get(ctx, lo0Key, lo0)); err != nil {
-			return nil, fmt.Errorf("get router ID loopback for Device %q: %w", device.Name, err)
+		// The VRF BGP instance shares the router ID of the BGP instance in the default VRF.
+		defaultBGP, err := r.getDefaultBGP(ctx, device)
+		if err != nil {
+			return nil, err
 		}
-		if lo0.Spec.IPv4 == nil || len(lo0.Spec.IPv4.Addresses) == 0 {
+		if defaultBGP == nil {
 			pendingDeps = append(pendingDeps, device.Name)
 			continue
 		}
@@ -407,7 +411,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			bgp.Spec.ProviderConfigRef = providerConfigRef
 			bgp.Spec.AdminState = v1alpha1.AdminStateUp
 			bgp.Spec.ASNumber = fabric.Spec.Overlay.IBGP.ASNumber
-			bgp.Spec.RouterID = lo0.Spec.IPv4.Addresses[0].Addr().String()
+			bgp.Spec.RouterID = defaultBGP.Spec.RouterID
 			ipv4 := &v1alpha1.BGPUnicastAddressFamily{
 				Enabled: true,
 				RedistributeDirectRoutes: &v1alpha1.BGPRedistributeDirectRoutes{
@@ -428,6 +432,25 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 	}
 	slices.Sort(pendingDeps)
 	return pendingDeps, nil
+}
+
+// getDefaultBGP returns the BGP instance in the default VRF of the given Device, or nil if there is none.
+func (r *RoutingDomainReconciler) getDefaultBGP(ctx context.Context, device *v1alpha1.Device) (*v1alpha1.BGP, error) {
+	bgps := &v1alpha1.BGPList{}
+	if err := r.List(ctx, bgps, client.InNamespace(device.Namespace), client.MatchingFields{v1alpha1.DeviceRefIndexKey: device.Name}); err != nil {
+		return nil, fmt.Errorf("list BGP instances on Device %q: %w", device.Name, err)
+	}
+	var defaultBGP *v1alpha1.BGP
+	for i := range bgps.Items {
+		if bgps.Items[i].Spec.VrfRef != nil {
+			continue
+		}
+		if defaultBGP != nil {
+			return nil, fmt.Errorf("multiple default BGP instances found on Device %q", device.Name)
+		}
+		defaultBGP = &bgps.Items[i]
+	}
+	return defaultBGP, nil
 }
 
 // deleteStaleResources deletes the routing resources controlled by the RoutingDomain that belong to no selected Device.
@@ -502,13 +525,28 @@ func (r *RoutingDomainReconciler) deleteStale(ctx context.Context, rd *overlayv1
 	return nil
 }
 
-func (r *RoutingDomainReconciler) finalize(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) error {
+// finalize deletes the routing resources in dependency order and reports whether the finalizer can be removed.
+// Garbage collection would delete them all at once, so a BGP instance could lose its VRF before
+// BGP finalization resolved the VRF name to remove the device config.
+func (r *RoutingDomainReconciler) finalize(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (bool, error) {
+	if err := r.deleteStaleResources(ctx, rd, nil); err != nil {
+		return false, err
+	}
+	// The VRFs are only deleted once the BGP instances and EVPNInstances referencing them are gone.
+	for _, list := range []client.ObjectList{&v1alpha1.BGPList{}, &v1alpha1.EVPNInstanceList{}} {
+		if err := r.List(ctx, list, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
+			return false, fmt.Errorf("list %T controlled by RoutingDomain %q: %w", list, rd.Name, err)
+		}
+		if apimeta.LenList(list) > 0 {
+			return false, nil
+		}
+	}
 	claim := &poolv1alpha1.Claim{Name: "vni-" + hash(rd), Namespace: rd.Namespace}
 	// Claim finalization releases the allocation asynchronously after deletion is requested.
 	if err := client.IgnoreNotFound(r.Delete(ctx, claim)); err != nil {
-		return fmt.Errorf("delete VNI claim %q: %w", claim.Name, err)
+		return false, fmt.Errorf("delete VNI claim %q: %w", claim.Name, err)
 	}
-	return nil
+	return true, nil
 }
 
 // networkRoutingDomainRefIndexKey is the index key used to index Network resources by their RoutingDomainRef name.
@@ -621,14 +659,15 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 				GenericFunc: func(event.GenericEvent) bool { return false },
 			}),
 		).
-		// Watches enqueues RoutingDomains when a Fabric loopback Interface providing the VRF BGP router ID changes.
+		// Watches enqueues RoutingDomains when the default BGP instance of a Device, providing the VRF BGP router ID,
+		// is created, deleted, or its spec changes.
 		Watches(
-			&v1alpha1.Interface{},
-			handler.EnqueueRequestsFromMapFunc(r.loopbackToRoutingDomain),
-			builder.WithPredicates(predicate.NewPredicateFuncs(func(obj client.Object) bool {
-				_, ok := obj.GetLabels()[evpnv1alpha1.FabricLabel]
-				return ok && obj.(*v1alpha1.Interface).Spec.Type == v1alpha1.InterfaceTypeLoopback
-			})),
+			&v1alpha1.BGP{},
+			handler.EnqueueRequestsFromMapFunc(r.defaultBGPToRoutingDomain),
+			builder.WithPredicates(
+				predicate.GenerationChangedPredicate{},
+				predicate.NewPredicateFuncs(func(obj client.Object) bool { return obj.(*v1alpha1.BGP).Spec.VrfRef == nil }),
+			),
 		).
 		// Watches enqueues RoutingDomains when the Device's labels change, which may affect the Fabric selection.
 		Watches(
@@ -681,16 +720,16 @@ func (r *RoutingDomainReconciler) deviceToRoutingDomain(ctx context.Context, obj
 	return requests
 }
 
-// loopbackToRoutingDomain enqueues RoutingDomains using the Device of the changed Fabric loopback Interface.
-func (r *RoutingDomainReconciler) loopbackToRoutingDomain(ctx context.Context, obj client.Object) []ctrl.Request {
-	intf, ok := obj.(*v1alpha1.Interface)
+// defaultBGPToRoutingDomain enqueues RoutingDomains using the Device of the changed default BGP instance.
+func (r *RoutingDomainReconciler) defaultBGPToRoutingDomain(ctx context.Context, obj client.Object) []ctrl.Request {
+	bgp, ok := obj.(*v1alpha1.BGP)
 	if !ok {
-		panic(fmt.Sprintf("Expected an Interface but got a %T", obj))
+		panic(fmt.Sprintf("Expected a BGP but got a %T", obj))
 	}
 	device := &v1alpha1.Device{}
-	if err := r.Get(ctx, client.ObjectKey{Namespace: intf.Namespace, Name: intf.Spec.DeviceRef.Name}, device); err != nil {
+	if err := r.Get(ctx, client.ObjectKey{Namespace: bgp.Namespace, Name: bgp.Spec.DeviceRef.Name}, device); err != nil {
 		if !apierrors.IsNotFound(err) {
-			ctrl.LoggerFrom(ctx, "Interface", klog.KObj(intf)).Error(err, "Failed to get Device for Interface")
+			ctrl.LoggerFrom(ctx, "BGP", klog.KObj(bgp)).Error(err, "Failed to get Device for BGP")
 		}
 		return nil
 	}

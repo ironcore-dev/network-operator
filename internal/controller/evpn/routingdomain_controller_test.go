@@ -28,6 +28,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 		var (
 			key, deviceKey, fabricKey, poolKey                                 client.ObjectKey
 			networkKeys, attachmentKeys, interfaceKeys, deviceKeys, fabricKeys []client.ObjectKey
+			defaultBGPKeys                                                     []client.ObjectKey
 		)
 
 		addAttachment := func(deviceKey client.ObjectKey, vlan int32) {
@@ -61,18 +62,20 @@ var _ = Describe("RoutingDomain Controller", func() {
 			attachmentKeys = append(attachmentKeys, client.ObjectKeyFromObject(na))
 		}
 
-		addLoopback := func(deviceKey client.ObjectKey, addr string) {
-			intf := &v1alpha1.Interface{
-				Name: fmt.Sprintf("%s-%s-lo%d", fabricKey.Name, deviceKey.Name, LoopbackRouterID), Namespace: key.Namespace,
+		// addDefaultBGP creates the default-VRF BGP instance of a Device, as the Fabric controller does once lo0 is allocated.
+		addDefaultBGP := func(deviceKey client.ObjectKey, routerID string) {
+			bgp := &v1alpha1.BGP{
+				Name: fmt.Sprintf("%s-%s-overlay", fabricKey.Name, deviceKey.Name), Namespace: key.Namespace,
 				Labels: map[string]string{evpnv1alpha1.FabricLabel: fabricKey.Name},
-				Spec: v1alpha1.InterfaceSpec{
-					DeviceRef: v1alpha1.LocalObjectReference{Name: deviceKey.Name},
-					Name:      "loopback0", Type: v1alpha1.InterfaceTypeLoopback, AdminState: v1alpha1.AdminStateUp,
-					IPv4: &v1alpha1.InterfaceIPv4{Addresses: []v1alpha1.IPPrefix{v1alpha1.MustParsePrefix(addr + "/32")}},
+				Spec: v1alpha1.BGPSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceKey.Name},
+					AdminState: v1alpha1.AdminStateUp,
+					ASNumber:   intstr.FromInt(65000),
+					RouterID:   routerID,
 				},
 			}
-			Expect(k8sClient.Create(ctx, intf)).To(Succeed())
-			interfaceKeys = append(interfaceKeys, client.ObjectKeyFromObject(intf))
+			Expect(k8sClient.Create(ctx, bgp)).To(Succeed())
+			defaultBGPKeys = append(defaultBGPKeys, client.ObjectKeyFromObject(bgp))
 		}
 
 		waitReady := func() (*overlayv1alpha1.RoutingDomain, *poolv1alpha1.Claim) {
@@ -108,7 +111,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 		}
 
 		BeforeEach(func() {
-			networkKeys, attachmentKeys, interfaceKeys = nil, nil, nil
+			networkKeys, attachmentKeys, interfaceKeys, defaultBGPKeys = nil, nil, nil, nil
 			deviceKeys = make([]client.ObjectKey, 0, 2)
 			fabricKeys = make([]client.ObjectKey, 0, 2)
 			rd := &overlayv1alpha1.RoutingDomain{
@@ -170,7 +173,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
 			fabricKey = client.ObjectKeyFromObject(fabric)
 			fabricKeys = append(fabricKeys, fabricKey)
-			addLoopback(deviceKey, "192.0.2.10")
+			addDefaultBGP(deviceKey, "192.0.2.10")
 		})
 
 		AfterEach(func() {
@@ -202,6 +205,9 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(k8sClient.DeleteAllOf(ctx, &nxv1alpha1.BGPConfig{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 			for _, interfaceKey := range interfaceKeys {
 				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.Interface{Name: interfaceKey.Name, Namespace: interfaceKey.Namespace}))).To(Succeed())
+			}
+			for _, bgpKey := range defaultBGPKeys {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.BGP{Name: bgpKey.Name, Namespace: bgpKey.Namespace}))).To(Succeed())
 			}
 			for _, fabricKey := range fabricKeys {
 				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &evpnv1alpha1.Fabric{Name: fabricKey.Name, Namespace: fabricKey.Namespace}))).To(Succeed())
@@ -251,7 +257,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}
 			Expect(k8sClient.Create(ctx, other)).To(Succeed())
 			deviceKeys = append(deviceKeys, client.ObjectKeyFromObject(other))
-			addLoopback(client.ObjectKeyFromObject(other), "192.0.2.11")
+			addDefaultBGP(client.ObjectKeyFromObject(other), "192.0.2.11")
 			addAttachment(client.ObjectKeyFromObject(other), 102)
 			rd, claim := waitReady()
 			fabric := &evpnv1alpha1.Fabric{}
@@ -332,7 +338,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}
 
 			By("Leaving Claim and routing resources untouched on repeated reconciliation")
-			r := &RoutingDomainReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+			r := &RoutingDomainReconciler{Client: k8sManager.GetClient(), Scheme: k8sClient.Scheme()}
 			resources := make([]client.Object, 0, 1+len(vrfs.Items)+len(evis.Items)+len(bgps.Items)+len(rps.Items))
 			resources = append(resources, claim)
 			for i := range vrfs.Items {
@@ -478,7 +484,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(k8sClient.Create(ctx, nx)).To(Succeed())
 			nxKey := client.ObjectKeyFromObject(nx)
 			deviceKeys = append(deviceKeys, nxKey)
-			addLoopback(nxKey, "192.0.2.12")
+			addDefaultBGP(nxKey, "192.0.2.12")
 			addAttachment(nxKey, 100)
 			rd, _ := waitReady()
 			name := "routing-" + hash(rd, nx) + "-bgp"
@@ -495,7 +501,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}).Should(Succeed())
 		})
 
-		It("waits for the router ID loopback before creating the BGP instance", func() {
+		It("waits for the default BGP instance and follows its router ID", func() {
 			device := &v1alpha1.Device{}
 			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
 			pending := &v1alpha1.Device{
@@ -518,12 +524,67 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-vrf"}, &v1alpha1.VRF{})).To(Succeed())
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-bgp"}, &v1alpha1.BGP{}))).To(BeTrue())
 			}).Should(Succeed())
-			By("Creating the BGP instance through the loopback Interface watch")
-			addLoopback(pendingKey, "192.0.2.13")
+			By("Creating the VRF BGP instance through the default BGP instance watch")
+			addDefaultBGP(pendingKey, "192.0.2.13")
 			waitReady()
+			bgpKey := client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-bgp"}
 			bgp := &v1alpha1.BGP{}
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-bgp"}, bgp)).To(Succeed())
+			Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
 			Expect(bgp.Spec.RouterID).To(Equal("192.0.2.13"))
+			By("Updating the VRF BGP router ID when the default BGP router ID changes")
+			Eventually(func(g Gomega) {
+				def := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, defaultBGPKeys[len(defaultBGPKeys)-1], def)).To(Succeed())
+				def.Spec.RouterID = "192.0.2.14"
+				g.Expect(k8sClient.Update(ctx, def)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				g.Expect(bgp.Spec.RouterID).To(Equal("192.0.2.14"))
+			}).Should(Succeed())
+		})
+
+		It("deletes the VRF BGP instance before the VRF on deletion", func() {
+			addAttachment(deviceKey, 100)
+			rd, _ := waitReady()
+			device := &v1alpha1.Device{}
+			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
+			prefix := "routing-" + hash(rd, device)
+			bgpKey := client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-bgp"}
+			vrfKey := client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-vrf"}
+			By("Holding the BGP instance with a finalizer, as the BGP controller does")
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				controllerutil.AddFinalizer(bgp, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, bgp)).To(Succeed())
+			}).Should(Succeed())
+			By("Deleting the RoutingDomain")
+			Expect(k8sClient.Delete(ctx, rd)).To(Succeed())
+			By("Deleting the BGP instance and keeping the VRF and the RoutingDomain while it is terminating")
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				g.Expect(bgp.DeletionTimestamp.IsZero()).To(BeFalse())
+			}).Should(Succeed())
+			Consistently(func(g Gomega) {
+				vrf := &v1alpha1.VRF{}
+				g.Expect(k8sClient.Get(ctx, vrfKey, vrf)).To(Succeed())
+				g.Expect(vrf.DeletionTimestamp.IsZero()).To(BeTrue())
+				g.Expect(k8sClient.Get(ctx, key, &overlayv1alpha1.RoutingDomain{})).To(Succeed())
+			}, "2s").Should(Succeed())
+			By("Deleting the VRF and the RoutingDomain once the BGP instance is gone")
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				controllerutil.RemoveFinalizer(bgp, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, bgp)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, bgpKey, &v1alpha1.BGP{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, vrfKey, &v1alpha1.VRF{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &overlayv1alpha1.RoutingDomain{}))).To(BeTrue())
+			}).Should(Succeed())
 		})
 
 		It("propagates Fabric iBGP multipath to the VRF BGP instance", func() {
