@@ -31,9 +31,13 @@ var (
 	_ gnmiext.DataElement = (*FirmwareVersion)(nil)
 	_ gnmiext.DataElement = (*DHCPRelayServerIDOverrideDisable)(nil)
 	_ gnmiext.DataElement = (*DHCPRelayInformationOption)(nil)
+	_ gnmiext.Defaultable = (*DHCPRelayInformationOption)(nil)
 	_ gnmiext.DataElement = (*DHCPRelayInformationOptionVpn)(nil)
+	_ gnmiext.Defaultable = (*DHCPRelayInformationOptionVpn)(nil)
 	_ gnmiext.DataElement = (*DHCPv4Relay)(nil)
+	_ gnmiext.Defaultable = (*DHCPv4Relay)(nil)
 	_ gnmiext.DataElement = (*DHCPv6Relay)(nil)
+	_ gnmiext.Defaultable = (*DHCPv6Relay)(nil)
 )
 
 // SystemJumboMTU represents the jumbo MTU size configured on the system.
@@ -71,12 +75,16 @@ func (*DHCPRelayInformationOption) XPath() string {
 	return "System/dhcp-items/inst-items/RelayInformationOptionEnabled"
 }
 
+func (v *DHCPRelayInformationOption) Default() { *v = false }
+
 // DHCPRelayInformationOptionVpn toggles the global "ip dhcp relay information option vpn" command.
 type DHCPRelayInformationOptionVpn bool
 
 func (*DHCPRelayInformationOptionVpn) XPath() string {
 	return "System/dhcp-items/inst-items/RelayInformationOptionVpnEnabled"
 }
+
+func (v *DHCPRelayInformationOptionVpn) Default() { *v = false }
 
 // DHCPv4Relay toggles the global IPv4 DHCP relay ("ip dhcp relay").
 type DHCPv4Relay bool
@@ -85,6 +93,8 @@ func (*DHCPv4Relay) XPath() string {
 	return "System/dhcp-items/inst-items/v4RelayEnabled"
 }
 
+func (v *DHCPv4Relay) Default() { *v = true }
+
 // DHCPv6Relay toggles the global IPv6 DHCP relay ("ipv6 dhcp relay"), which is on by default.
 type DHCPv6Relay bool
 
@@ -92,33 +102,29 @@ func (*DHCPv6Relay) XPath() string {
 	return "System/dhcp-items/inst-items/v6RelayEnabled"
 }
 
-// dhcpRelayFlags returns the leaves of the global relay flags that are set in d; unset flags
-// are not managed. With reset, each leaf carries its NX-OS default instead of the spec value.
-func dhcpRelayFlags(d nxv1alpha1.DHCP, reset bool) []gnmiext.DataElement {
-	value := func(v *bool, def bool) bool {
-		if reset {
-			return def
-		}
-		return *v
-	}
-	var leaves []gnmiext.DataElement
+func (v *DHCPv6Relay) Default() { *v = true }
+
+// dhcpRelayFlags returns the leaves of the global relay flags: the value from d when set,
+// the NX-OS default otherwise.
+func dhcpRelayFlags(d nxv1alpha1.DHCP) []gnmiext.DataElement {
+	v4, v6, opt, vpn := new(DHCPv4Relay), new(DHCPv6Relay), new(DHCPRelayInformationOption), new(DHCPRelayInformationOptionVpn)
+	v4.Default()
+	v6.Default()
+	opt.Default()
+	vpn.Default()
 	if d.RelayIPv4Enabled != nil {
-		v := DHCPv4Relay(value(d.RelayIPv4Enabled, true))
-		leaves = append(leaves, &v)
+		*v4 = DHCPv4Relay(*d.RelayIPv4Enabled)
 	}
 	if d.RelayIPv6Enabled != nil {
-		v := DHCPv6Relay(value(d.RelayIPv6Enabled, true))
-		leaves = append(leaves, &v)
+		*v6 = DHCPv6Relay(*d.RelayIPv6Enabled)
 	}
 	if d.RelayInformationOption != nil {
-		v := DHCPRelayInformationOption(value(d.RelayInformationOption, false))
-		leaves = append(leaves, &v)
+		*opt = DHCPRelayInformationOption(*d.RelayInformationOption)
 	}
 	if d.RelayInformationOptionVpn != nil {
-		v := DHCPRelayInformationOptionVpn(value(d.RelayInformationOptionVpn, false))
-		leaves = append(leaves, &v)
+		*vpn = DHCPRelayInformationOptionVpn(*d.RelayInformationOptionVpn)
 	}
-	return leaves
+	return []gnmiext.DataElement{v4, v6, opt, vpn}
 }
 
 // Hostname is the configured hostname of the device.

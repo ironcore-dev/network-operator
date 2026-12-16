@@ -730,8 +730,8 @@ _Appears in:_
 
 DHCP groups DHCP-related system settings. They only exist while the dhcp feature is
 enabled; the operator enables it when any setting here is active or explicitly set.
-The relay flags below are only managed when set: an unset flag is left untouched on
-the device, and deleting the System resets only the flags it set to the NX-OS default.
+An unset relay flag below is applied as its NX-OS default, and deleting the System
+resets all of them to the NX-OS default.
 
 
 
@@ -741,10 +741,10 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />It prevents the DHCP relay agent from overriding the Server-ID (Option 54) in<br />relayed requests, which otherwise causes DHCP servers to drop the request.<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
-| `relayInformationOption` _boolean_ | RelayInformationOption controls the global command<br />"ip dhcp relay information option", which inserts DHCP option 82<br />(relay agent information) into relayed requests. NX-OS default: disabled.<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
-| `relayInformationOptionVpn` _boolean_ | RelayInformationOptionVpn controls the global command<br />"ip dhcp relay information option vpn", which includes the VRF name in<br />DHCP option 82. NX-OS default: disabled.<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
-| `relayIPv4Enabled` _boolean_ | RelayIPv4Enabled controls the global IPv4 DHCP relay ("ip dhcp relay").<br />NX-OS default: enabled; false issues "no ip dhcp relay".<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
-| `relayIPv6Enabled` _boolean_ | RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").<br />NX-OS default: enabled; false issues "no ipv6 dhcp relay".<br />If unset, the device setting is not managed. |  | Optional: \{\} <br /> |
+| `relayInformationOption` _boolean_ | RelayInformationOption controls the global command<br />"ip dhcp relay information option", which inserts DHCP option 82<br />(relay agent information) into relayed requests. NX-OS default: disabled.<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
+| `relayInformationOptionVpn` _boolean_ | RelayInformationOptionVpn controls the global command<br />"ip dhcp relay information option vpn", which includes the VRF name in<br />DHCP option 82. NX-OS default: disabled.<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
+| `relayIPv4Enabled` _boolean_ | RelayIPv4Enabled controls the global IPv4 DHCP relay ("ip dhcp relay").<br />NX-OS default: enabled; false issues "no ip dhcp relay".<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
+| `relayIPv6Enabled` _boolean_ | RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").<br />NX-OS default: enabled; false issues "no ipv6 dhcp relay".<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
 
 
 #### DHCPRelayConfig

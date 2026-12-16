@@ -10,11 +10,6 @@ spec:
   jumboMtu: 9214
   reservedVlan: 3968
   vlanLongName: false
-  dhcp:
-    relayInformationOption: false
-    relayInformationOptionVpn: false
-    relayIPv4Enabled: true
-    relayIPv6Enabled: true
 
 -- state/preload --
 {

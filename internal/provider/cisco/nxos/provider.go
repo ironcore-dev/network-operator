@@ -3661,12 +3661,14 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 		*sidod = 1
 	}
 
-	relayFlags := dhcpRelayFlags(s.Spec.DHCP, false)
+	relayFlags := dhcpRelayFlags(s.Spec.DHCP)
+	d := s.Spec.DHCP
+	flagSet := d.RelayIPv4Enabled != nil || d.RelayIPv6Enabled != nil || d.RelayInformationOption != nil || d.RelayInformationOptionVpn != nil
 
 	// Enable the dhcp feature when DHCP is explicitly configured: the server-id override or any relay
 	// flag set, even to false, so the flag is applied now rather than on a later resync. A System CR
 	// without any of them must not enable the feature.
-	if (overrideRequested || len(relayFlags) > 0) && dhcp.AdminSt != AdminStEnabled {
+	if overrideRequested || flagSet {
 		dhcp.AdminSt = AdminStEnabled
 		sb.Patch(dhcp)
 	}
@@ -3698,15 +3700,13 @@ func (p *Provider) ResetSystemSettings(ctx context.Context, s *nxv1alpha1.System
 	}
 	sb := new(gnmiext.SetBuilder).Delete(elems...)
 
-	// Reset only the relay flags this System managed. A gNMI delete sets these boolean leaves to
-	// false, but IPv4 and IPv6 relay default to on, so write the NX-OS defaults explicitly.
-	// The leaves only exist while the dhcp feature is enabled.
+	// The relay flag leaves only exist while the dhcp feature is enabled.
 	dhcp := &Feature{Name: FeatureDHCP}
 	if err := p.client.GetConfig(ctx, dhcp); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 		return err
 	}
 	if dhcp.AdminSt == AdminStEnabled {
-		sb.Patch(dhcpRelayFlags(s.Spec.DHCP, true)...)
+		sb.Delete(dhcpRelayFlags(s.Spec.DHCP)...)
 	}
 	return p.Do(ctx, sb)
 }
