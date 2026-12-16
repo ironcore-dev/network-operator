@@ -194,13 +194,23 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		}
 	}
 
-	pendingDeps, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, vni, routeTarget)
+	pendingDeps, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, vni, routeTarget)
 	if err != nil {
 		return fmt.Errorf("reconcile routing context for routing domain %q: %w", rd.Name, err)
 	}
 
 	if err := r.deleteStaleResources(ctx, rd, devices); err != nil {
 		return fmt.Errorf("delete stale resources for routing domain %q: %w", rd.Name, err)
+	}
+
+	if len(conflicts) > 0 {
+		conditions.Set(rd, metav1.Condition{
+			Type:    v1alpha1.ReadyCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.ErrorReason,
+			Message: "Multiple default BGP instances on Devices: " + strings.Join(conflicts, ", "),
+		})
+		return nil
 	}
 
 	if len(pendingDeps) > 0 {
@@ -300,8 +310,9 @@ func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *ove
 
 // reconcileRoutingContext realizes the per-Device VRF, routed EVPNInstance and VRF-scoped BGP instance. The BGP
 // instance redistributes the VRF's connected routes and, on Cisco NX-OS, advertises them as EVPN Type-5 routes.
-// It returns the sorted names of Devices whose BGP instance waits for the default BGP instance providing the router ID.
-func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (pendingDeps []string, err error) {
+// It returns the sorted names of Devices whose BGP instance waits for the default BGP instance providing the AS number
+// and router ID, and of Devices whose BGP instance is not reconciled because they have multiple default BGP instances.
+func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (pendingDeps, conflicts []string, err error) {
 	for _, device := range devices {
 		prefix := "routing-" + hash(rd, device)
 		vrf := &v1alpha1.VRF{Name: prefix + "-vrf", Namespace: rd.Namespace}
@@ -325,7 +336,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			}
 			return controllerutil.SetControllerReference(rd, vrf, r.Scheme)
 		}); err != nil {
-			return nil, fmt.Errorf("reconcile VRF %q for routing domain %q: %w", vrf.Name, rd.Name, err)
+			return nil, nil, fmt.Errorf("reconcile VRF %q for routing domain %q: %w", vrf.Name, rd.Name, err)
 		}
 
 		evi := &v1alpha1.EVPNInstance{Name: prefix + "-evi", Namespace: rd.Namespace}
@@ -342,18 +353,24 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			evi.Spec.VRFRef = &v1alpha1.LocalObjectReference{Name: vrf.Name}
 			return controllerutil.SetControllerReference(rd, evi, r.Scheme)
 		}); err != nil {
-			return nil, fmt.Errorf("reconcile EVPN instance %q for routing domain %q: %w", evi.Name, rd.Name, err)
+			return nil, nil, fmt.Errorf("reconcile EVPN instance %q for routing domain %q: %w", evi.Name, rd.Name, err)
 		}
 
-		// The VRF BGP instance shares the router ID of the BGP instance in the default VRF.
-		defaultBGP, err := r.getDefaultBGP(ctx, device)
+		// The VRF BGP instance shares the AS number and router ID of the BGP instance in the default VRF.
+		defaultBGPs, err := r.listDefaultBGPs(ctx, device)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if defaultBGP == nil {
+		switch len(defaultBGPs) {
+		case 0:
 			pendingDeps = append(pendingDeps, device.Name)
 			continue
+		case 1:
+		default:
+			conflicts = append(conflicts, device.Name)
+			continue
 		}
+		defaultBGP := defaultBGPs[0]
 
 		rp := &v1alpha1.RoutingPolicy{Name: prefix + "-direct", Namespace: rd.Namespace}
 		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, rp, func() error {
@@ -371,7 +388,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			}}
 			return controllerutil.SetControllerReference(rd, rp, r.Scheme)
 		}); err != nil {
-			return nil, fmt.Errorf("reconcile RoutingPolicy %q for routing domain %q: %w", rp.Name, rd.Name, err)
+			return nil, nil, fmt.Errorf("reconcile RoutingPolicy %q for routing domain %q: %w", rp.Name, rd.Name, err)
 		}
 
 		var providerConfigRef *v1alpha1.TypedLocalObjectReference
@@ -389,7 +406,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 				}
 				return controllerutil.SetControllerReference(rd, cfg, r.Scheme)
 			}); err != nil {
-				return nil, fmt.Errorf("reconcile BGPConfig %q for routing domain %q: %w", cfg.Name, rd.Name, err)
+				return nil, nil, fmt.Errorf("reconcile BGPConfig %q for routing domain %q: %w", cfg.Name, rd.Name, err)
 			}
 			providerConfigRef = &v1alpha1.TypedLocalObjectReference{
 				APIVersion: nxv1alpha1.GroupVersion.String(),
@@ -410,7 +427,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			bgp.Spec.VrfRef = &v1alpha1.LocalObjectReference{Name: vrf.Name}
 			bgp.Spec.ProviderConfigRef = providerConfigRef
 			bgp.Spec.AdminState = v1alpha1.AdminStateUp
-			bgp.Spec.ASNumber = fabric.Spec.Overlay.IBGP.ASNumber
+			bgp.Spec.ASNumber = defaultBGP.Spec.ASNumber
 			bgp.Spec.RouterID = defaultBGP.Spec.RouterID
 			ipv4 := &v1alpha1.BGPUnicastAddressFamily{
 				Enabled: true,
@@ -427,30 +444,27 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			bgp.Spec.AddressFamilies = &v1alpha1.BGPAddressFamilies{Ipv4Unicast: ipv4}
 			return controllerutil.SetControllerReference(rd, bgp, r.Scheme)
 		}); err != nil {
-			return nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)
+			return nil, nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)
 		}
 	}
 	slices.Sort(pendingDeps)
-	return pendingDeps, nil
+	slices.Sort(conflicts)
+	return pendingDeps, conflicts, nil
 }
 
-// getDefaultBGP returns the BGP instance in the default VRF of the given Device, or nil if there is none.
-func (r *RoutingDomainReconciler) getDefaultBGP(ctx context.Context, device *v1alpha1.Device) (*v1alpha1.BGP, error) {
-	bgps := &v1alpha1.BGPList{}
-	if err := r.List(ctx, bgps, client.InNamespace(device.Namespace), client.MatchingFields{v1alpha1.DeviceRefIndexKey: device.Name}); err != nil {
+// listDefaultBGPs returns the BGP instances in the default VRF of the given Device.
+func (r *RoutingDomainReconciler) listDefaultBGPs(ctx context.Context, device *v1alpha1.Device) ([]*v1alpha1.BGP, error) {
+	list := &v1alpha1.BGPList{}
+	if err := r.List(ctx, list, client.InNamespace(device.Namespace), client.MatchingFields{v1alpha1.DeviceRefIndexKey: device.Name}); err != nil {
 		return nil, fmt.Errorf("list BGP instances on Device %q: %w", device.Name, err)
 	}
-	var defaultBGP *v1alpha1.BGP
-	for i := range bgps.Items {
-		if bgps.Items[i].Spec.VrfRef != nil {
-			continue
+	var bgps []*v1alpha1.BGP
+	for i := range list.Items {
+		if list.Items[i].Spec.VrfRef == nil {
+			bgps = append(bgps, &list.Items[i])
 		}
-		if defaultBGP != nil {
-			return nil, fmt.Errorf("multiple default BGP instances found on Device %q", device.Name)
-		}
-		defaultBGP = &bgps.Items[i]
 	}
-	return defaultBGP, nil
+	return bgps, nil
 }
 
 // deleteStaleResources deletes the routing resources controlled by the RoutingDomain that belong to no selected Device.

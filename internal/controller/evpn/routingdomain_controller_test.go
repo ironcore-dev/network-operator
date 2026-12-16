@@ -63,14 +63,14 @@ var _ = Describe("RoutingDomain Controller", func() {
 		}
 
 		// addDefaultBGP creates the default-VRF BGP instance of a Device, as the Fabric controller does once lo0 is allocated.
-		addDefaultBGP := func(deviceKey client.ObjectKey, routerID string) {
+		addDefaultBGP := func(deviceKey client.ObjectKey, routerID string, asNumber int) {
 			bgp := &v1alpha1.BGP{
-				Name: fmt.Sprintf("%s-%s-overlay", fabricKey.Name, deviceKey.Name), Namespace: key.Namespace,
+				GenerateName: fmt.Sprintf("%s-%s-overlay-", fabricKey.Name, deviceKey.Name), Namespace: key.Namespace,
 				Labels: map[string]string{evpnv1alpha1.FabricLabel: fabricKey.Name},
 				Spec: v1alpha1.BGPSpec{
 					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceKey.Name},
 					AdminState: v1alpha1.AdminStateUp,
-					ASNumber:   intstr.FromInt(65000),
+					ASNumber:   intstr.FromInt(asNumber),
 					RouterID:   routerID,
 				},
 			}
@@ -173,7 +173,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
 			fabricKey = client.ObjectKeyFromObject(fabric)
 			fabricKeys = append(fabricKeys, fabricKey)
-			addDefaultBGP(deviceKey, "192.0.2.10")
+			addDefaultBGP(deviceKey, "192.0.2.10", 65000)
 		})
 
 		AfterEach(func() {
@@ -257,7 +257,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}
 			Expect(k8sClient.Create(ctx, other)).To(Succeed())
 			deviceKeys = append(deviceKeys, client.ObjectKeyFromObject(other))
-			addDefaultBGP(client.ObjectKeyFromObject(other), "192.0.2.11")
+			addDefaultBGP(client.ObjectKeyFromObject(other), "192.0.2.11", 65000)
 			addAttachment(client.ObjectKeyFromObject(other), 102)
 			rd, claim := waitReady()
 			fabric := &evpnv1alpha1.Fabric{}
@@ -361,9 +361,10 @@ var _ = Describe("RoutingDomain Controller", func() {
 			current, err := r.reconcileVNIClaim(ctx, rd, fabric)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(current).NotTo(BeNil())
-			waiting, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, uint64(vni), routeTarget)
+			waiting, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, uint64(vni), routeTarget)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(waiting).To(BeEmpty())
+			Expect(conflicts).To(BeEmpty())
 			for i, resource := range resources {
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(resource), resource)).To(Succeed())
 				Expect(resource.GetResourceVersion()).To(Equal(versions[i]))
@@ -484,7 +485,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(k8sClient.Create(ctx, nx)).To(Succeed())
 			nxKey := client.ObjectKeyFromObject(nx)
 			deviceKeys = append(deviceKeys, nxKey)
-			addDefaultBGP(nxKey, "192.0.2.12")
+			addDefaultBGP(nxKey, "192.0.2.12", 65000)
 			addAttachment(nxKey, 100)
 			rd, _ := waitReady()
 			name := "routing-" + hash(rd, nx) + "-bgp"
@@ -525,12 +526,13 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-bgp"}, &v1alpha1.BGP{}))).To(BeTrue())
 			}).Should(Succeed())
 			By("Creating the VRF BGP instance through the default BGP instance watch")
-			addDefaultBGP(pendingKey, "192.0.2.13")
+			addDefaultBGP(pendingKey, "192.0.2.13", 65001)
 			waitReady()
 			bgpKey := client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-bgp"}
 			bgp := &v1alpha1.BGP{}
 			Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
 			Expect(bgp.Spec.RouterID).To(Equal("192.0.2.13"))
+			Expect(bgp.Spec.ASNumber).To(Equal(intstr.FromInt(65001)))
 			By("Updating the VRF BGP router ID when the default BGP router ID changes")
 			Eventually(func(g Gomega) {
 				def := &v1alpha1.BGP{}
@@ -541,6 +543,32 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
 				g.Expect(bgp.Spec.RouterID).To(Equal("192.0.2.14"))
+			}).Should(Succeed())
+		})
+
+		It("keeps a Device with multiple default BGP instances pending and realizes the others", func() {
+			device := &v1alpha1.Device{}
+			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
+			conflicting := &v1alpha1.Device{
+				GenerateName: "conflicting-routing-device-", Namespace: key.Namespace, Labels: device.Labels,
+				Spec: device.Spec,
+			}
+			Expect(k8sClient.Create(ctx, conflicting)).To(Succeed())
+			conflictingKey := client.ObjectKeyFromObject(conflicting)
+			deviceKeys = append(deviceKeys, conflictingKey)
+			addDefaultBGP(conflictingKey, "192.0.2.15", 65000)
+			addDefaultBGP(conflictingKey, "192.0.2.16", 65000)
+			addAttachment(deviceKey, 100)
+			addAttachment(conflictingKey, 101)
+			rd := &overlayv1alpha1.RoutingDomain{}
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", v1alpha1.ErrorReason), HaveField("Message", ContainSubstring(conflicting.Name)),
+				)))
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-bgp"}, &v1alpha1.BGP{})).To(Succeed())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, conflicting) + "-bgp"}, &v1alpha1.BGP{}))).To(BeTrue())
 			}).Should(Succeed())
 		})
 
