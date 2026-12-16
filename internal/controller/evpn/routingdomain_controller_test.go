@@ -615,6 +615,47 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}).Should(Succeed())
 		})
 
+		It("releases the VNI only after the VRF is gone on deletion", func() {
+			addAttachment(deviceKey, 100)
+			rd, claim := waitReady()
+			device := &v1alpha1.Device{}
+			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
+			vrfKey := client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-vrf"}
+			By("Holding the VRF with a finalizer, as the VRF controller does")
+			Eventually(func(g Gomega) {
+				vrf := &v1alpha1.VRF{}
+				g.Expect(k8sClient.Get(ctx, vrfKey, vrf)).To(Succeed())
+				controllerutil.AddFinalizer(vrf, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, vrf)).To(Succeed())
+			}).Should(Succeed())
+			By("Deleting the RoutingDomain")
+			Expect(k8sClient.Delete(ctx, rd)).To(Succeed())
+			By("Keeping the Claim and the RoutingDomain while the VRF is terminating")
+			Eventually(func(g Gomega) {
+				vrf := &v1alpha1.VRF{}
+				g.Expect(k8sClient.Get(ctx, vrfKey, vrf)).To(Succeed())
+				g.Expect(vrf.DeletionTimestamp.IsZero()).To(BeFalse())
+			}).Should(Succeed())
+			Consistently(func(g Gomega) {
+				current := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), current)).To(Succeed())
+				g.Expect(current.DeletionTimestamp.IsZero()).To(BeTrue())
+				g.Expect(k8sClient.Get(ctx, key, &overlayv1alpha1.RoutingDomain{})).To(Succeed())
+			}, "2s").Should(Succeed())
+			By("Releasing the Claim and the RoutingDomain once the VRF is gone")
+			Eventually(func(g Gomega) {
+				vrf := &v1alpha1.VRF{}
+				g.Expect(k8sClient.Get(ctx, vrfKey, vrf)).To(Succeed())
+				controllerutil.RemoveFinalizer(vrf, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, vrf)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, vrfKey, &v1alpha1.VRF{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &poolv1alpha1.Claim{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &overlayv1alpha1.RoutingDomain{}))).To(BeTrue())
+			}).Should(Succeed())
+		})
+
 		It("propagates Fabric iBGP multipath to the VRF BGP instance", func() {
 			addAttachment(deviceKey, 100)
 			rd, _ := waitReady()

@@ -546,8 +546,9 @@ func (r *RoutingDomainReconciler) finalize(ctx context.Context, rd *overlayv1alp
 	if err := r.deleteStaleResources(ctx, rd, nil); err != nil {
 		return false, err
 	}
-	// The VRFs are only deleted once the BGP instances and EVPNInstances referencing them are gone.
-	for _, list := range []client.ObjectList{&v1alpha1.BGPList{}, &v1alpha1.EVPNInstanceList{}} {
+	// The VRFs are only deleted once the BGP instances and EVPNInstances referencing them are gone. The VNI is only
+	// released once the VRFs are gone, as a recycled VNI derives the same route target the VRFs still hold on the Device.
+	for _, list := range []client.ObjectList{&v1alpha1.BGPList{}, &v1alpha1.EVPNInstanceList{}, &v1alpha1.VRFList{}} {
 		if err := r.List(ctx, list, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
 			return false, fmt.Errorf("list %T controlled by RoutingDomain %q: %w", list, rd.Name, err)
 		}
