@@ -26,15 +26,17 @@ func SetupRoutingDomainWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-overlay-wireapi-dev-v1alpha1-routingdomain,mutating=false,failurePolicy=fail,sideEffects=None,groups=overlay.wireapi.dev,resources=routingdomains,verbs=create;update,versions=v1alpha1,name=routingdomain-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-overlay-wireapi-dev-v1alpha1-routingdomain,mutating=false,failurePolicy=fail,sideEffects=None,groups=overlay.wireapi.dev,resources=routingdomains,verbs=create;update;delete,versions=v1alpha1,name=routingdomain-v1alpha1.kb.io,admissionReviewVersions=v1
 // +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=routingdomains,verbs=get;list;watch
 // +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks,verbs=get;list;watch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=externalpeerings,verbs=get;list;watch
 // +kubebuilder:rbac:groups=evpn.wireapi.dev,resources=fabrics,verbs=get;list;watch
 // +kubebuilder:rbac:groups=pool.wireapi.dev,resources=indexpools,verbs=get;list;watch
 
 // RoutingDomainCustomValidator validates the RoutingDomain resource, enforcing that a VNI
 // pinned via the DangerouslySetVNILabel is well-formed and immutable, and rejecting
 // pinned-VNI conflicts visible at validation time. Duplicate detection is best-effort.
+// It also rejects deletion while a Network or ExternalPeering still references the RoutingDomain.
 type RoutingDomainCustomValidator struct {
 	Client client.Reader
 }
@@ -77,6 +79,26 @@ func (v *RoutingDomainCustomValidator) ValidateUpdate(ctx context.Context, oldRD
 }
 
 // ValidateDelete implements admission.Validator so a webhook will be registered for the type RoutingDomain.
-func (v *RoutingDomainCustomValidator) ValidateDelete(_ context.Context, _ *overlayv1alpha1.RoutingDomain) (admission.Warnings, error) {
+func (v *RoutingDomainCustomValidator) ValidateDelete(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (admission.Warnings, error) {
+	routingdomainlog.Info("Validation for RoutingDomain upon deletion", "name", rd.GetName())
+	// The API reader does not support field selectors on custom resources, so filter client-side.
+	networks := &overlayv1alpha1.NetworkList{}
+	if err := v.Client.List(ctx, networks, client.InNamespace(rd.Namespace)); err != nil {
+		return nil, fmt.Errorf("list Networks: %w", err)
+	}
+	for i := range networks.Items {
+		if ref := networks.Items[i].Spec.RoutingDomainRef; ref != nil && ref.Name == rd.Name {
+			return nil, fmt.Errorf("RoutingDomain %q is still referenced by Network %q", rd.Name, networks.Items[i].Name)
+		}
+	}
+	peerings := &overlayv1alpha1.ExternalPeeringList{}
+	if err := v.Client.List(ctx, peerings, client.InNamespace(rd.Namespace)); err != nil {
+		return nil, fmt.Errorf("list ExternalPeerings: %w", err)
+	}
+	for i := range peerings.Items {
+		if peerings.Items[i].Spec.RoutingDomainRef.Name == rd.Name {
+			return nil, fmt.Errorf("RoutingDomain %q is still referenced by ExternalPeering %q", rd.Name, peerings.Items[i].Name)
+		}
+	}
 	return nil, nil
 }

@@ -261,6 +261,7 @@ webhooks:
     operations:
     - CREATE
     - UPDATE
+    - DELETE
     resources:
     - routingdomains
   sideEffects: None
