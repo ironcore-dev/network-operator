@@ -137,7 +137,7 @@ func (r *NetworkReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-func (r *NetworkReconciler) reconcile(_ context.Context, net *overlayv1alpha1.Network) (ctrl.Result, error) {
+func (r *NetworkReconciler) reconcile(_ context.Context, _ *overlayv1alpha1.Network) (ctrl.Result, error) {
 	return ctrl.Result{}, nil
 }
 
