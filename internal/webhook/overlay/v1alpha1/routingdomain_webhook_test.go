@@ -204,9 +204,44 @@ var _ = Describe("RoutingDomain Webhook", func() {
 	})
 
 	Context("ValidateDelete", func() {
-		It("always admits deletion", func() {
+		It("admits deletion when nothing references the RoutingDomain", func() {
 			rd := newRoutingDomain("rd-del", "5000")
 			Expect(validator.ValidateDelete(ctx, rd)).Error().NotTo(HaveOccurred())
+		})
+
+		It("rejects deletion while a Network references the RoutingDomain", func() {
+			net := newNetwork("net-ref-rd", "")
+			net.Spec.RoutingDomainRef = &corev1alpha1.LocalObjectReference{Name: "rd-del-net"}
+			Expect(k8sClient.Create(ctx, net)).To(Succeed())
+			created = append(created, net)
+
+			_, err := validator.ValidateDelete(ctx, newRoutingDomain("rd-del-net", ""))
+			Expect(err).To(MatchError(ContainSubstring(`still referenced by Network "net-ref-rd"`)))
+			Expect(validator.ValidateDelete(ctx, newRoutingDomain("rd-other", ""))).Error().NotTo(HaveOccurred())
+		})
+
+		It("rejects deletion while an ExternalPeering references the RoutingDomain", func() {
+			peering := &overlayv1alpha1.ExternalPeering{
+				Spec: overlayv1alpha1.ExternalPeeringSpec{
+					DeviceSelector:   metav1.LabelSelector{MatchLabels: map[string]string{"role": "border-leaf"}},
+					RoutingDomainRef: corev1alpha1.LocalObjectReference{Name: "rd-del-peering"},
+					Peering: overlayv1alpha1.Peering{
+						SourceAddress: overlayv1alpha1.SourceAddress{
+							Type:             overlayv1alpha1.SourceAddressTypeLoopback,
+							Name:             "Loopback10",
+							IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: "loopbacks"},
+						},
+						RemoteASNumber: intstr.FromInt(65200),
+						ListenRange:    corev1alpha1.MustParsePrefix("10.69.69.69/32"),
+					},
+				},
+			}
+			peering.Name, peering.Namespace = "peering-ref-rd", metav1.NamespaceDefault
+			Expect(k8sClient.Create(ctx, peering)).To(Succeed())
+			created = append(created, peering)
+
+			_, err := validator.ValidateDelete(ctx, newRoutingDomain("rd-del-peering", ""))
+			Expect(err).To(MatchError(ContainSubstring(`still referenced by ExternalPeering "peering-ref-rd"`)))
 		})
 	})
 })
