@@ -3682,7 +3682,7 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 	return p.Do(ctx, sb)
 }
 
-func (p *Provider) ResetSystemSettings(ctx context.Context, s *nxv1alpha1.System) error {
+func (p *Provider) ResetSystemSettings(ctx context.Context) error {
 	elems := []gnmiext.DataElement{
 		new(VLANSystem),
 		new(VLANReservation),
@@ -3706,7 +3706,7 @@ func (p *Provider) ResetSystemSettings(ctx context.Context, s *nxv1alpha1.System
 		return err
 	}
 	if dhcp.AdminSt == AdminStEnabled {
-		sb.Delete(dhcpRelayFlags(s.Spec.DHCP)...)
+		sb.Delete(dhcpRelayFlags(nxv1alpha1.DHCP{})...)
 	}
 	return p.Do(ctx, sb)
 }
