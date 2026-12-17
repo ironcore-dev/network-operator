@@ -4,13 +4,17 @@
 package evpn
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -21,6 +25,7 @@ import (
 	evpnv1alpha1 "github.com/ironcore-dev/network-operator/api/evpn/v1alpha1"
 	overlayv1alpha1 "github.com/ironcore-dev/network-operator/api/overlay/v1alpha1"
 	poolv1alpha1 "github.com/ironcore-dev/network-operator/api/pool/v1alpha1"
+	"github.com/ironcore-dev/network-operator/internal/conditions"
 )
 
 var _ = Describe("RoutingDomain Controller", func() {
@@ -78,14 +83,14 @@ var _ = Describe("RoutingDomain Controller", func() {
 			defaultBGPKeys = append(defaultBGPKeys, client.ObjectKeyFromObject(bgp))
 		}
 
-		waitReady := func() (*overlayv1alpha1.RoutingDomain, *poolv1alpha1.Claim) {
+		waitEncapsulation := func() (*overlayv1alpha1.RoutingDomain, *poolv1alpha1.Claim) {
 			rd := &overlayv1alpha1.RoutingDomain{}
 			claim := &poolv1alpha1.Claim{}
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
-					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue),
-					HaveField("Reason", v1alpha1.ReadyReason), HaveField("ObservedGeneration", rd.Generation),
+					HaveField("Type", evpnv1alpha1.EncapsulationAllocatedCondition), HaveField("Status", metav1.ConditionTrue),
+					HaveField("Reason", poolv1alpha1.AllocatedReason), HaveField("ObservedGeneration", rd.Generation),
 				)))
 				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "vni-" + hash(rd)}, claim)).To(Succeed())
 				g.Expect(claim.Status.Conditions).To(ContainElement(SatisfyAll(
@@ -93,6 +98,54 @@ var _ = Describe("RoutingDomain Controller", func() {
 				)))
 				g.Expect(claim.Status.Value).NotTo(BeEmpty())
 				g.Expect(claim.Status.AllocationRef).NotTo(BeNil())
+				vni, err := strconv.ParseInt(claim.Status.Value, 10, 32)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(rd.Status.Encapsulations).To(Equal([]overlayv1alpha1.RoutingDomainEncapsulation{{
+					Type: overlayv1alpha1.RoutingDomainEncapsulationTypeVXLAN, ID: int32(vni),
+				}}))
+			}).Should(Succeed())
+			return rd, claim
+		}
+
+		// markReady emulates the core controllers by reporting the readiness of the VRFs and EVPNInstances on the given Devices.
+		markReady := func(status metav1.ConditionStatus, deviceNames ...string) {
+			Eventually(func(g Gomega) {
+				vrfs := &v1alpha1.VRFList{}
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				var objs []interface {
+					client.Object
+					conditions.Setter
+				}
+				for i := range vrfs.Items {
+					if slices.Contains(deviceNames, vrfs.Items[i].Spec.DeviceRef.Name) {
+						objs = append(objs, &vrfs.Items[i])
+					}
+				}
+				for i := range evis.Items {
+					if slices.Contains(deviceNames, evis.Items[i].Spec.DeviceRef.Name) {
+						objs = append(objs, &evis.Items[i])
+					}
+				}
+				g.Expect(objs).To(HaveLen(2 * len(deviceNames)))
+				for _, obj := range objs {
+					conditions.Set(obj, metav1.Condition{Type: v1alpha1.ReadyCondition, Status: status, Reason: v1alpha1.ReadyReason})
+					g.Expect(k8sClient.Status().Update(ctx, obj)).To(Succeed())
+				}
+			}).Should(Succeed())
+		}
+
+		waitReady := func(deviceNames ...string) (*overlayv1alpha1.RoutingDomain, *poolv1alpha1.Claim) {
+			rd, claim := waitEncapsulation()
+			markReady(metav1.ConditionTrue, deviceNames...)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue),
+					HaveField("Reason", v1alpha1.ReadyReason), HaveField("ObservedGeneration", rd.Generation),
+				)))
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: int32(len(deviceNames)), Total: int32(len(deviceNames))}))
 			}).Should(Succeed())
 			return rd, claim
 		}
@@ -238,9 +291,14 @@ var _ = Describe("RoutingDomain Controller", func() {
 				rd := &overlayv1alpha1.RoutingDomain{}
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 				g.Expect(controllerutil.ContainsFinalizer(rd, evpnv1alpha1.FinalizerName)).To(BeTrue())
-				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
-					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.NoResourcesReason),
-				)))
+				g.Expect(rd.Status.Conditions).To(ContainElements(
+					SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse)),
+					SatisfyAll(HaveField("Type", evpnv1alpha1.EncapsulationAllocatedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.NoResourcesReason)),
+					SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.NoResourcesReason)),
+				))
+				g.Expect(rd.Status.Encapsulations).To(BeNil())
+				g.Expect(rd.Status.NetworkCount).To(BeZero())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{}))
 				claims := &poolv1alpha1.ClaimList{}
 				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 				g.Expect(claims.Items).To(BeEmpty())
@@ -259,7 +317,27 @@ var _ = Describe("RoutingDomain Controller", func() {
 			deviceKeys = append(deviceKeys, client.ObjectKeyFromObject(other))
 			addDefaultBGP(client.ObjectKeyFromObject(other), "192.0.2.11", 65000)
 			addAttachment(client.ObjectKeyFromObject(other), 102)
-			rd, claim := waitReady()
+
+			By("Waiting for the VRFs and EVPNInstances to become ready after the encapsulation is allocated")
+			rd, _ := waitEncapsulation()
+			Expect(rd.Status.NetworkCount).To(Equal(int32(3)))
+			Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 0, Total: 2}))
+			Expect(rd.Status.Conditions).To(ContainElements(
+				SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse)),
+				SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", v1alpha1.WaitingForDependenciesReason)),
+			))
+
+			By("Reporting partial realization once one Device is ready")
+			markReady(metav1.ConditionTrue, device.Name)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 1, Total: 2}))
+				g.Expect(rd.Status.Conditions).To(ContainElements(
+					SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue)),
+					SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Message", "Realized on 1 of 2 Devices")),
+				))
+			}).Should(Succeed())
+			rd, claim := waitReady(device.Name, other.Name)
 			fabric := &evpnv1alpha1.Fabric{}
 			Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
 			vni, err := strconv.ParseInt(claim.Status.Value, 10, 32)
@@ -361,14 +439,25 @@ var _ = Describe("RoutingDomain Controller", func() {
 			current, err := r.reconcileVNIClaim(ctx, rd, fabric)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(current).NotTo(BeNil())
-			waiting, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, uint64(vni), routeTarget)
+			realized, waiting, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, uint64(vni), routeTarget)
 			Expect(err).NotTo(HaveOccurred())
+			Expect(realized).To(Equal(2))
 			Expect(waiting).To(BeEmpty())
 			Expect(conflicts).To(BeEmpty())
 			for i, resource := range resources {
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(resource), resource)).To(Succeed())
 				Expect(resource.GetResourceVersion()).To(Equal(versions[i]))
 			}
+
+			By("Decrementing the Device count once a Device is no longer ready")
+			markReady(metav1.ConditionFalse, other.Name)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 1, Total: 2}))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Message", "Realized on 1 of 2 Devices"),
+				)))
+			}).Should(Succeed())
 		})
 
 		It("pins the VNI from the dangerously-set-vni label without allocating a Claim", func() {
@@ -393,8 +482,12 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
-					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+					HaveField("Type", evpnv1alpha1.EncapsulationAllocatedCondition), HaveField("Status", metav1.ConditionTrue),
+					HaveField("Message", fmt.Sprintf("Using VNI 12345 pinned via label %q", evpnv1alpha1.DangerouslySetVNILabel)),
 				)))
+				g.Expect(rd.Status.Encapsulations).To(Equal([]overlayv1alpha1.RoutingDomainEncapsulation{{
+					Type: overlayv1alpha1.RoutingDomainEncapsulationTypeVXLAN, ID: 12345,
+				}}))
 				evis := &v1alpha1.EVPNInstanceList{}
 				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
 				g.Expect(evis.Items).To(HaveLen(1))
@@ -403,6 +496,14 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
 				g.Expect(vrfs.Items).To(HaveLen(1))
 				g.Expect(vrfs.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}}))
+			}).Should(Succeed())
+			markReady(metav1.ConditionTrue, deviceKey.Name)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 1, Total: 1}))
 			}).Should(Succeed())
 
 			By("Not allocating any Claim for the pinned RoutingDomain")
@@ -413,7 +514,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 
 		It("cleans up unused routing resources and releases the VNI on deletion", func() {
 			addAttachment(deviceKey, 100)
-			rd, claim := waitReady()
+			rd, claim := waitReady(deviceKey.Name)
 			allocationKey := client.ObjectKey{Namespace: key.Namespace, Name: claim.Status.AllocationRef.Name}
 			device := &v1alpha1.Device{}
 			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
@@ -451,7 +552,10 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}).Should(Succeed())
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
-				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.NoResourcesReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.NoResourcesReason))))
+				g.Expect(rd.Status.Encapsulations).To(BeNil())
+				g.Expect(rd.Status.NetworkCount).To(Equal(int32(1)))
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{}))
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, bgpKey, &v1alpha1.BGP{}))).To(BeTrue())
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-direct"}, &v1alpha1.RoutingPolicy{}))).To(BeTrue())
 				vrfs := &v1alpha1.VRFList{}
@@ -487,7 +591,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			deviceKeys = append(deviceKeys, nxKey)
 			addDefaultBGP(nxKey, "192.0.2.12", 65000)
 			addAttachment(nxKey, 100)
-			rd, _ := waitReady()
+			rd, _ := waitReady(nxKey.Name)
 			name := "routing-" + hash(rd, nx) + "-bgp"
 			Eventually(func(g Gomega) {
 				cfg := &nxv1alpha1.BGPConfig{}
@@ -518,7 +622,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
-					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse),
+					HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse),
 					HaveField("Reason", v1alpha1.WaitingForDependenciesReason), HaveField("Message", ContainSubstring(pending.Name)),
 				)))
 				prefix = "routing-" + hash(rd, pending)
@@ -527,7 +631,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}).Should(Succeed())
 			By("Creating the VRF BGP instance through the default BGP instance watch")
 			addDefaultBGP(pendingKey, "192.0.2.13", 65001)
-			waitReady()
+			waitReady(pendingKey.Name)
 			bgpKey := client.ObjectKey{Namespace: key.Namespace, Name: prefix + "-bgp"}
 			bgp := &v1alpha1.BGP{}
 			Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
@@ -564,7 +668,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
-					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse),
+					HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse),
 					HaveField("Reason", v1alpha1.ErrorReason), HaveField("Message", ContainSubstring(conflicting.Name)),
 				)))
 				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-bgp"}, &v1alpha1.BGP{})).To(Succeed())
@@ -574,7 +678,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 
 		It("deletes the VRF BGP instance before the VRF on deletion", func() {
 			addAttachment(deviceKey, 100)
-			rd, _ := waitReady()
+			rd, _ := waitReady(deviceKey.Name)
 			device := &v1alpha1.Device{}
 			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
 			prefix := "routing-" + hash(rd, device)
@@ -617,7 +721,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 
 		It("releases the VNI only after the VRF is gone on deletion", func() {
 			addAttachment(deviceKey, 100)
-			rd, claim := waitReady()
+			rd, claim := waitReady(deviceKey.Name)
 			device := &v1alpha1.Device{}
 			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
 			vrfKey := client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-vrf"}
@@ -658,7 +762,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 
 		It("propagates Fabric iBGP multipath to the VRF BGP instance", func() {
 			addAttachment(deviceKey, 100)
-			rd, _ := waitReady()
+			rd, _ := waitReady(deviceKey.Name)
 			device := &v1alpha1.Device{}
 			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
 			bgpKey := client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-bgp"}
@@ -696,19 +800,21 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				rd := &overlayv1alpha1.RoutingDomain{}
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
-				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.FabricResolutionFailedReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.EncapsulationAllocatedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.FabricResolutionFailedReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Message", "Waiting for encapsulation allocation"))))
+				g.Expect(rd.Status.Encapsulations).To(BeNil())
 				claims := &poolv1alpha1.ClaimList{}
 				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 				g.Expect(claims.Items).To(BeEmpty())
 			}).Should(Succeed())
 			By("Recovering through the Fabric deletion watch")
 			Expect(k8sClient.Delete(ctx, other)).To(Succeed())
-			waitReady()
+			waitReady(deviceKey.Name)
 		})
 
 		It("preserves its VNI when selected Devices move to another Fabric", func() {
 			addAttachment(deviceKey, 100)
-			_, claim := waitReady()
+			_, claim := waitReady(deviceKey.Name)
 			other := addFabric(metav1.LabelSelector{MatchLabels: map[string]string{"other-routing-fabric": key.Name}})
 			By("Moving the Device without rebinding the existing Claim")
 			Eventually(func(g Gomega) {
@@ -720,7 +826,14 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				rd := &overlayv1alpha1.RoutingDomain{}
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
-				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.StretchedNetworkNotSupportedReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElements(
+					SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse)),
+					SatisfyAll(HaveField("Type", evpnv1alpha1.EncapsulationAllocatedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.StretchedNetworkNotSupportedReason)),
+					// The routing context remains on the Device, so the RoutingDomain stays realized.
+					SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionTrue)),
+				))
+				g.Expect(rd.Status.Encapsulations).To(BeNil())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 1, Total: 1}))
 				current := &poolv1alpha1.Claim{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), current)).To(Succeed())
 				g.Expect(current.UID).To(Equal(claim.UID))
@@ -741,7 +854,9 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				rd := &overlayv1alpha1.RoutingDomain{}
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
-				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.UnsupportedASNumberReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.EncapsulationAllocatedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.UnsupportedASNumberReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Message", "Waiting for encapsulation allocation"))))
+				g.Expect(rd.Status.Encapsulations).To(BeNil())
 			}).Should(Succeed())
 		})
 
@@ -756,11 +871,55 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Eventually(func(g Gomega) {
 				rd := &overlayv1alpha1.RoutingDomain{}
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
-				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.InvalidVNIReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.EncapsulationAllocatedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.InvalidVNIReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Message", "Waiting for encapsulation allocation"))))
+				g.Expect(rd.Status.Encapsulations).To(BeNil())
 				evis := &v1alpha1.EVPNInstanceList{}
 				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 				g.Expect(evis.Items).To(BeEmpty())
 			}).Should(Succeed())
+		})
+	})
+
+	Context("When the encapsulation cannot be resolved due to a transient error", func() {
+		It("keeps the last observed encapsulation and realization", func() {
+			rd := &overlayv1alpha1.RoutingDomain{Name: "rd", Namespace: metav1.NamespaceDefault, UID: "rd"}
+			objects := []client.Object{
+				&v1alpha1.Device{Name: "leaf", Namespace: rd.Namespace},
+				&v1alpha1.Interface{Name: "eth1", Namespace: rd.Namespace, Labels: map[string]string{"attach": "rd"}, Spec: v1alpha1.InterfaceSpec{DeviceRef: v1alpha1.LocalObjectReference{Name: "leaf"}}},
+				&overlayv1alpha1.Network{Name: "net", Namespace: rd.Namespace, Spec: overlayv1alpha1.NetworkSpec{RoutingDomainRef: &v1alpha1.LocalObjectReference{Name: rd.Name}}},
+				&overlayv1alpha1.NetworkAttachment{Name: "na", Namespace: rd.Namespace, Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:        v1alpha1.LocalObjectReference{Name: "net"},
+					InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"attach": "rd"}},
+				}},
+			}
+			// Envtest cannot inject transient API errors, so a fake client fails listing Fabrics.
+			c := fake.NewClientBuilder().WithScheme(k8sClient.Scheme()).WithObjects(objects...).
+				WithIndex(&overlayv1alpha1.Network{}, networkRoutingDomainRefIndexKey, func(obj client.Object) []string {
+					return []string{obj.(*overlayv1alpha1.Network).Spec.RoutingDomainRef.Name}
+				}).
+				WithIndex(&overlayv1alpha1.NetworkAttachment{}, networkAttachmentNetworkRefKey, func(obj client.Object) []string {
+					return []string{obj.(*overlayv1alpha1.NetworkAttachment).Spec.NetworkRef.Name}
+				}).
+				WithInterceptorFuncs(interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+					if _, ok := list.(*evpnv1alpha1.FabricList); ok {
+						return apierrors.NewServiceUnavailable("unavailable")
+					}
+					return c.List(ctx, list, opts...)
+				}}).Build()
+			r := &RoutingDomainReconciler{Client: c, Scheme: c.Scheme()}
+
+			rd.Status.Encapsulations = []overlayv1alpha1.RoutingDomainEncapsulation{{Type: overlayv1alpha1.RoutingDomainEncapsulationTypeVXLAN, ID: 50000}}
+			rd.Status.DeviceCount = &overlayv1alpha1.DeviceCounts{Realized: 1, Total: 1}
+			conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.EncapsulationAllocatedCondition, Status: metav1.ConditionTrue, Reason: poolv1alpha1.AllocatedReason})
+			conditions.Set(rd, metav1.Condition{Type: evpnv1alpha1.RealizedCondition, Status: metav1.ConditionTrue, Reason: evpnv1alpha1.RealizedReason})
+			conditions.RecomputeReady(rd)
+			want := rd.Status.DeepCopy()
+			want.NetworkCount = 1
+
+			err := r.reconcile(ctx, rd)
+			Expect(apierrors.IsServiceUnavailable(err)).To(BeTrue())
+			Expect(rd.Status).To(Equal(*want))
 		})
 	})
 })
