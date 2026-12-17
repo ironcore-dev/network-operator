@@ -5,6 +5,7 @@ package v1alpha1
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -36,6 +37,9 @@ func SetupRoutingDomainWebhookWithManager(mgr ctrl.Manager) error {
 // RoutingDomainCustomValidator validates the RoutingDomain resource, enforcing that a VNI
 // pinned via the DangerouslySetVNILabel is well-formed and immutable, and rejecting
 // pinned-VNI conflicts visible at validation time. Duplicate detection is best-effort.
+// DangerouslySetRouteTargetStrategyLabel values that name an unsupported strategy or a fixed
+// Global Administrator strategy the namespace Fabric cannot satisfy are rejected; unlike the
+// VNI label, the strategy label may be added, changed and removed.
 // It also rejects deletion while a Network or ExternalPeering still references the RoutingDomain.
 type RoutingDomainCustomValidator struct {
 	Client client.Reader
@@ -46,11 +50,14 @@ var _ admission.Validator[*overlayv1alpha1.RoutingDomain] = &RoutingDomainCustom
 // ValidateCreate implements admission.Validator so a webhook will be registered for the type RoutingDomain.
 func (v *RoutingDomainCustomValidator) ValidateCreate(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (admission.Warnings, error) {
 	routingdomainlog.Info("Validation for RoutingDomain upon creation", "name", rd.GetName())
-	value, ok := rd.Labels[evpnv1alpha1.DangerouslySetVNILabel]
-	if !ok {
-		return nil, nil
+	var vniErr, strategyErr error
+	if value, ok := rd.Labels[evpnv1alpha1.DangerouslySetVNILabel]; ok {
+		vniErr = validatePinnedVNI(ctx, v.Client, rd, value)
 	}
-	return nil, validatePinnedVNI(ctx, v.Client, rd, value)
+	if value, ok := rd.Labels[evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel]; ok {
+		strategyErr = validateRouteTargetStrategy(ctx, v.Client, rd.GetNamespace(), value)
+	}
+	return nil, errors.Join(vniErr, strategyErr)
 }
 
 // ValidateUpdate implements admission.Validator so a webhook will be registered for the type RoutingDomain.
@@ -65,17 +72,21 @@ func (v *RoutingDomainCustomValidator) ValidateUpdate(ctx context.Context, oldRD
 	oldValue, hadLabel := oldRD.Labels[evpnv1alpha1.DangerouslySetVNILabel]
 	newValue, hasLabel := newRD.Labels[evpnv1alpha1.DangerouslySetVNILabel]
 
+	var vniErr, strategyErr error
 	switch {
 	case hadLabel && !hasLabel:
-		return nil, fmt.Errorf("label %q is immutable and must not be removed", evpnv1alpha1.DangerouslySetVNILabel)
+		vniErr = fmt.Errorf("label %q is immutable and must not be removed", evpnv1alpha1.DangerouslySetVNILabel)
 	case hadLabel && hasLabel && oldValue != newValue:
-		return nil, fmt.Errorf("label %q is immutable and must not be changed", evpnv1alpha1.DangerouslySetVNILabel)
+		vniErr = fmt.Errorf("label %q is immutable and must not be changed", evpnv1alpha1.DangerouslySetVNILabel)
 	case !hadLabel && hasLabel:
-		return nil, fmt.Errorf("label %q must not be added to an existing RoutingDomain; recreate the RoutingDomain to pin a VNI", evpnv1alpha1.DangerouslySetVNILabel)
-	case !hasLabel:
-		return nil, nil
+		vniErr = fmt.Errorf("label %q must not be added to an existing RoutingDomain; recreate the RoutingDomain to pin a VNI", evpnv1alpha1.DangerouslySetVNILabel)
+	case hasLabel:
+		vniErr = validatePinnedVNI(ctx, v.Client, newRD, newValue)
 	}
-	return nil, validatePinnedVNI(ctx, v.Client, newRD, newValue)
+	if value, ok := newRD.Labels[evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel]; ok {
+		strategyErr = validateRouteTargetStrategy(ctx, v.Client, newRD.GetNamespace(), value)
+	}
+	return nil, errors.Join(vniErr, strategyErr)
 }
 
 // ValidateDelete implements admission.Validator so a webhook will be registered for the type RoutingDomain.

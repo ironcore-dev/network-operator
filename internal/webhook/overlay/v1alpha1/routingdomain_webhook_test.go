@@ -27,6 +27,15 @@ func newRoutingDomain(name, vniLabel string) *overlayv1alpha1.RoutingDomain {
 	return rd
 }
 
+// withRouteTargetStrategy sets the DangerouslySetRouteTargetStrategyLabel on rd.
+func withRouteTargetStrategy(rd *overlayv1alpha1.RoutingDomain, value string) *overlayv1alpha1.RoutingDomain {
+	if rd.Labels == nil {
+		rd.Labels = map[string]string{}
+	}
+	rd.Labels[evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel] = value
+	return rd
+}
+
 // newIndexPool builds an IndexPool with the given inclusive ranges, e.g. newIndexPool("vni", "10000..20000").
 func newIndexPool(name string, ranges ...string) *poolv1alpha1.IndexPool {
 	pool := &poolv1alpha1.IndexPool{Spec: poolv1alpha1.IndexPoolSpec{}}
@@ -199,6 +208,93 @@ var _ = Describe("RoutingDomain Webhook", func() {
 		It("admits an update that keeps the label unchanged", func() {
 			oldRD := newRoutingDomain("rd-same", "5000")
 			newRD := newRoutingDomain("rd-same", "5000")
+			Expect(validator.ValidateUpdate(ctx, oldRD, newRD)).Error().NotTo(HaveOccurred())
+		})
+	})
+
+	Context("route target strategy label", func() {
+		asnAllocation := evpnv1alpha1.FabricRouteTargetAllocationSpec{Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived}
+		rawVNIAllocation := evpnv1alpha1.FabricRouteTargetAllocationSpec{
+			Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+			FixedGlobalAdministrator: new(int32(1)),
+		}
+		fixedStrategies := []evpnv1alpha1.RouteTargetAllocationStrategy{
+			evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator,
+			evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+		}
+
+		createFabric := func(name string, allocation evpnv1alpha1.FabricRouteTargetAllocationSpec) {
+			fabric := newFabric(name, "missing-pool")
+			fabric.Spec.Overlay.RouteTargetAllocation = allocation
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+			created = append(created, fabric)
+		}
+
+		It("admits ASNDerived with an ASNDerived Fabric", func() {
+			createFabric("fabric-rt-asn", asnAllocation)
+			rd := withRouteTargetStrategy(newRoutingDomain("rd-rt-asn", ""), string(evpnv1alpha1.RouteTargetAllocationStrategyASNDerived))
+			Expect(validator.ValidateCreate(ctx, rd)).Error().NotTo(HaveOccurred())
+		})
+
+		It("admits FixedGlobalAdministratorRawVNI with a Fabric that has fixedGlobalAdministrator", func() {
+			createFabric("fabric-rt-raw", rawVNIAllocation)
+			rd := withRouteTargetStrategy(newRoutingDomain("rd-rt-raw", ""), string(evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI))
+			Expect(validator.ValidateCreate(ctx, rd)).Error().NotTo(HaveOccurred())
+		})
+
+		It("rejects an unknown strategy", func() {
+			rd := withRouteTargetStrategy(newRoutingDomain("rd-rt-unknown", ""), "Bogus")
+			Expect(validator.ValidateCreate(ctx, rd)).Error().To(MatchError(ContainSubstring("unsupported route target allocation strategy")))
+			created = append(created, rd)
+			Expect(k8sClient.Create(ctx, rd)).To(MatchError(ContainSubstring("unsupported route target allocation strategy")))
+		})
+
+		It("rejects fixed Global Administrator strategies when the Fabric is ASNDerived", func() {
+			createFabric("fabric-rt-asn-only", asnAllocation)
+			for _, strategy := range fixedStrategies {
+				rd := withRouteTargetStrategy(newRoutingDomain("rd-rt-mismatch", ""), string(strategy))
+				Expect(validator.ValidateCreate(ctx, rd)).Error().To(MatchError(ContainSubstring("has no fixedGlobalAdministrator")))
+			}
+		})
+
+		It("admits fixed Global Administrator strategies when no Fabric exists", func() {
+			fabrics := &evpnv1alpha1.FabricList{}
+			Expect(k8sClient.List(ctx, fabrics, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+			Expect(fabrics.Items).To(BeEmpty())
+			for _, strategy := range fixedStrategies {
+				rd := withRouteTargetStrategy(newRoutingDomain("rd-rt-no-fabric", ""), string(strategy))
+				Expect(validator.ValidateCreate(ctx, rd)).Error().NotTo(HaveOccurred())
+			}
+		})
+
+		It("reports both invalid labels on create", func() {
+			rd := withRouteTargetStrategy(newRoutingDomain("rd-rt-both", "abc"), "Bogus")
+			_, err := validator.ValidateCreate(ctx, rd)
+			Expect(err).To(MatchError(ContainSubstring("has invalid VNI")))
+			Expect(err).To(MatchError(ContainSubstring("unsupported route target allocation strategy")))
+		})
+
+		It("admits adding, changing and removing the label on update", func() {
+			createFabric("fabric-rt-update", rawVNIAllocation)
+			none := newRoutingDomain("rd-rt-update", "")
+			raw := withRouteTargetStrategy(newRoutingDomain("rd-rt-update", ""), string(evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI))
+			fixed := withRouteTargetStrategy(newRoutingDomain("rd-rt-update", ""), string(evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator))
+			Expect(validator.ValidateUpdate(ctx, none, raw)).Error().NotTo(HaveOccurred())
+			Expect(validator.ValidateUpdate(ctx, raw, fixed)).Error().NotTo(HaveOccurred())
+			Expect(validator.ValidateUpdate(ctx, fixed, none)).Error().NotTo(HaveOccurred())
+		})
+
+		It("rejects changing the label to an unknown strategy on update", func() {
+			oldRD := withRouteTargetStrategy(newRoutingDomain("rd-rt-upd-bad", ""), string(evpnv1alpha1.RouteTargetAllocationStrategyASNDerived))
+			newRD := withRouteTargetStrategy(newRoutingDomain("rd-rt-upd-bad", ""), "Bogus")
+			Expect(validator.ValidateUpdate(ctx, oldRD, newRD)).Error().To(MatchError(ContainSubstring("unsupported route target allocation strategy")))
+		})
+
+		It("admits an invalid label once deletion has started", func() {
+			oldRD := withRouteTargetStrategy(newRoutingDomain("rd-rt-deleting", ""), "Bogus")
+			newRD := withRouteTargetStrategy(newRoutingDomain("rd-rt-deleting", ""), "Bogus")
+			now := metav1.Now()
+			newRD.DeletionTimestamp = &now
 			Expect(validator.ValidateUpdate(ctx, oldRD, newRD)).Error().NotTo(HaveOccurred())
 		})
 	})

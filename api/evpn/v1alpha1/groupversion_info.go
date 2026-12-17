@@ -54,6 +54,18 @@ const (
 	// be added to an existing resource — recreate the resource to pin or unpin a VNI. When the
 	// label is absent, the VNI is allocated from the pool as usual.
 	DangerouslySetVNILabel = "evpn.wireapi.dev/dangerously-set-vni"
+
+	// DangerouslySetRouteTargetStrategyLabel overrides the Fabric's route target allocation strategy
+	// for a RoutingDomain's VRF route target. The value must be one of ASNDerived,
+	// FixedGlobalAdministrator or FixedGlobalAdministratorRawVNI. The Global Administrator inputs
+	// (fixedGlobalAdministrator, iBGP AS number) still come from the Fabric. The label applies to
+	// RoutingDomains only and is ignored on Networks. It is independent of DangerouslySetVNILabel.
+	//
+	// Dangerous because the label is mutable: adding, changing or removing it rewrites the VRF route
+	// target in place, which withdraws and re-advertises the VRF's EVPN type-5 routes and disrupts
+	// traffic until all peers converge on the new route target. Apply the override consistently on
+	// every fabric that shares the VRF, otherwise the route targets diverge and no routes are exchanged.
+	DangerouslySetRouteTargetStrategyLabel = "evpn.wireapi.dev/dangerously-set-route-target-strategy"
 )
 
 // Fabric condition types.
@@ -103,7 +115,8 @@ const (
 	// UnsupportedASNumberReason indicates that the Fabric AS number cannot be used for route-target derivation.
 	UnsupportedASNumberReason = "UnsupportedASNumber"
 
-	// UnsupportedRouteTargetAllocationStrategyReason indicates that the Fabric's route target allocation strategy is unsupported.
+	// UnsupportedRouteTargetAllocationStrategyReason indicates that the route target allocation strategy of the Fabric
+	// or of the DangerouslySetRouteTargetStrategyLabel is unsupported or cannot be realized with the Fabric.
 	UnsupportedRouteTargetAllocationStrategyReason = "UnsupportedRouteTargetAllocationStrategy"
 
 	// ResourceConflictReason indicates that an existing resource prevents attachment realization.

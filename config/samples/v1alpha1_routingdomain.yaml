@@ -23,3 +23,21 @@ metadata:
   name: routingdomain-static-vni-sample
 spec:
   name: routingdomain-static-vni-sample
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: RoutingDomain
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+    evpn.wireapi.dev/dangerously-set-vni: "501"
+    # Overrides the Fabric's route target allocation strategy for this
+    # RoutingDomain's VRF. FixedGlobalAdministratorRawVNI yields the VRF route
+    # target <fixedGlobalAdministrator>:501 and requires a Fabric with
+    # fixedGlobalAdministrator set. The label is mutable, but adding, changing
+    # or removing it rewrites the VRF route target in place and disrupts
+    # traffic until all peers use the new route target.
+    evpn.wireapi.dev/dangerously-set-route-target-strategy: FixedGlobalAdministratorRawVNI
+  name: routingdomain-raw-vni-route-target-sample
+spec:
+  name: routingdomain-raw-vni-route-target-sample

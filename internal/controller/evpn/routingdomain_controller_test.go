@@ -822,5 +822,48 @@ var _ = Describe("RoutingDomain Controller", func() {
 			addAttachment(deviceKey, 100)
 			expectVRFRouteTarget("1:501")
 		})
+
+		It("overrides the Fabric strategy with the route target strategy label and follows label changes", func() {
+			recreateFabric(evpnv1alpha1.FabricRouteTargetAllocationSpec{
+				Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator,
+				FixedGlobalAdministrator: new(int32(1)),
+			})
+			recreateRoutingDomain(map[string]string{
+				evpnv1alpha1.DangerouslySetVNILabel:                 "501",
+				evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel: string(evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI),
+			})
+			addAttachment(deviceKey, 100)
+			expectVRFRouteTarget("1:501")
+
+			setStrategyLabel := func(value string) {
+				Eventually(func(g Gomega) {
+					rd := &overlayv1alpha1.RoutingDomain{}
+					g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+					rd.Labels[evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel] = value
+					g.Expect(k8sClient.Update(ctx, rd)).To(Succeed())
+				}).Should(Succeed())
+			}
+
+			By("Rewriting the VRF route target when only the label changes")
+			setStrategyLabel(string(evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator))
+			// 268435957 = 1<<28 | 501.
+			expectVRFRouteTarget("1:268435957")
+
+			By("Rejecting an unsupported label value without touching the VRF")
+			setStrategyLabel("Unsupported")
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason),
+					HaveField("Message", ContainSubstring(evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel)),
+				)))
+			}).Should(Succeed())
+			vrfs := &v1alpha1.VRFList{}
+			Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+			Expect(vrfs.Items).To(HaveLen(1))
+			Expect(vrfs.Items[0].Spec.RouteTargets).To(ConsistOf(HaveField("Value", "1:268435957")))
+		})
 	})
 })
