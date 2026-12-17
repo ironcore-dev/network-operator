@@ -801,6 +801,9 @@ func (r *NetworkAttachmentReconciler) reconcileEVPNInstance(ctx context.Context,
 	return nil
 }
 
+// reconcileGateway creates or updates a routed VLAN interface on each selected Device to serve as the anycast gateway for the NetworkAttachment within a RoutingDomain.
+// The Fabric sets the underlay MTU to 9216 to accommodate VXLAN encapsulation overhead.
+// The MTU of the SVI is set to 9000.
 func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, network *overlayv1alpha1.Network, na *overlayv1alpha1.NetworkAttachment, fabric *evpnv1alpha1.Fabric, routingDomain *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (map[string]*v1alpha1.Interface, error) {
 	if routingDomain == nil {
 		return map[string]*v1alpha1.Interface{}, nil
@@ -823,6 +826,7 @@ func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, netw
 			sviGW.Spec.VrfRef = &v1alpha1.LocalObjectReference{Name: routingVRFName(routingDomain, device)}
 			sviGW.Spec.Type = v1alpha1.InterfaceTypeRoutedVLAN
 			sviGW.Spec.AdminState = v1alpha1.AdminStateUp
+			sviGW.Spec.MTU = 9000
 			sviGW.Spec.IPv4 = &v1alpha1.InterfaceIPv4{AnycastGateway: true}
 			if network.Spec.IPv4 != nil {
 				sviGW.Spec.IPv4.Addresses = []v1alpha1.IPPrefix{network.Spec.IPv4.Address}
