@@ -1563,6 +1563,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
+| `sendCommunity` _[BGPCommunityType](#bgpcommunitytype)_ | SendCommunity specifies which community attributes should be sent to this BGP peer<br />for this address family. If not specified, no community attributes are sent. |  | Enum: [Standard Extended Both] <br />Optional: \{\} <br /> |
 | `inboundRoutingPolicy` _[RoutingPolicy](#routingpolicy)_ | InboundRoutingPolicy defines a RoutingPolicy applied to routes received from this peer<br />for this address family. |  | Optional: \{\} <br /> |
 | `outboundRoutingPolicy` _[RoutingPolicy](#routingpolicy)_ | OutboundRoutingPolicy defines a RoutingPolicy applied to routes advertised to this peer<br />for this address family. |  | Optional: \{\} <br /> |
 
@@ -3206,6 +3207,7 @@ _Validation:_
 - Enum: [Standard Extended Both]
 
 _Appears in:_
+- [BGPPeerAddressFamily](#bgppeeraddressfamily)
 - [BGPPeerAddressFamily](#bgppeeraddressfamily)
 
 | Field | Description |

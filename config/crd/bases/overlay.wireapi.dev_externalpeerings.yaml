@@ -1070,6 +1070,15 @@ spec:
                             required:
                             - template
                             type: object
+                          sendCommunity:
+                            description: |-
+                              SendCommunity specifies which community attributes should be sent to this BGP peer
+                              for this address family. If not specified, no community attributes are sent.
+                            enum:
+                            - Standard
+                            - Extended
+                            - Both
+                            type: string
                         type: object
                       ipv6Unicast:
                         description: Ipv6Unicast enables IPv6 unicast and configures
@@ -2037,6 +2046,15 @@ spec:
                             required:
                             - template
                             type: object
+                          sendCommunity:
+                            description: |-
+                              SendCommunity specifies which community attributes should be sent to this BGP peer
+                              for this address family. If not specified, no community attributes are sent.
+                            enum:
+                            - Standard
+                            - Extended
+                            - Both
+                            type: string
                         type: object
                       l2vpnEvpn:
                         description: L2vpnEvpn enables L2VPN EVPN and configures its
@@ -3004,6 +3022,15 @@ spec:
                             required:
                             - template
                             type: object
+                          sendCommunity:
+                            description: |-
+                              SendCommunity specifies which community attributes should be sent to this BGP peer
+                              for this address family. If not specified, no community attributes are sent.
+                            enum:
+                            - Standard
+                            - Extended
+                            - Both
+                            type: string
                         type: object
                     type: object
                   bfd:
