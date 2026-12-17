@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	"github.com/ironcore-dev/network-operator/internal/apistatus"
 	"github.com/ironcore-dev/network-operator/internal/provider"
 )
 
@@ -36,10 +37,10 @@ func init() {
 					},
 				},
 			},
-			Actions: v1alpha1.PolicyActions{
+			Actions: provider.PolicyActions{
 				RouteDisposition: v1alpha1.AcceptRoute,
-				BgpActions: &v1alpha1.BgpActions{
-					SetCommunity: &v1alpha1.SetCommunityAction{
+				BgpActions: &provider.BgpActions{
+					SetCommunity: &provider.SetCommunityAction{
 						Communities: []string{"65000:100"},
 					},
 				},
@@ -99,10 +100,10 @@ func TestRoutePolicyString(t *testing.T) {
 							},
 						},
 					},
-					Actions: v1alpha1.PolicyActions{
+					Actions: provider.PolicyActions{
 						RouteDisposition: v1alpha1.AcceptRoute,
-						BgpActions: &v1alpha1.BgpActions{
-							SetCommunity: &v1alpha1.SetCommunityAction{
+						BgpActions: &provider.BgpActions{
+							SetCommunity: &provider.SetCommunityAction{
 								Communities: []string{"65000:100"},
 							},
 						},
@@ -133,7 +134,7 @@ func TestRoutePolicyString(t *testing.T) {
 							},
 						},
 					},
-					Actions: v1alpha1.PolicyActions{
+					Actions: provider.PolicyActions{
 						RouteDisposition: v1alpha1.RejectRoute,
 					},
 				},
@@ -154,7 +155,7 @@ func TestRoutePolicyString(t *testing.T) {
 							},
 						},
 					},
-					Actions: v1alpha1.PolicyActions{
+					Actions: provider.PolicyActions{
 						RouteDisposition: v1alpha1.AcceptRoute,
 					},
 				},
@@ -183,13 +184,13 @@ func TestRoutePolicyString(t *testing.T) {
 							},
 						},
 					},
-					Actions: v1alpha1.PolicyActions{
+					Actions: provider.PolicyActions{
 						RouteDisposition: v1alpha1.AcceptRoute,
-						BgpActions: &v1alpha1.BgpActions{
-							SetCommunity: &v1alpha1.SetCommunityAction{
+						BgpActions: &provider.BgpActions{
+							SetCommunity: &provider.SetCommunityAction{
 								Communities: []string{"65000:100", "65000:200"},
 							},
-							SetExtCommunity: &v1alpha1.SetExtCommunityAction{
+							SetExtCommunity: &provider.SetCommunityAction{
 								Communities: []string{"65000:100"},
 							},
 						},
@@ -220,13 +221,13 @@ func TestRoutePolicyString(t *testing.T) {
 							},
 						},
 					},
-					Actions: v1alpha1.PolicyActions{
+					Actions: provider.PolicyActions{
 						RouteDisposition: v1alpha1.AcceptRoute,
-						BgpActions: &v1alpha1.BgpActions{
-							SetCommunity: &v1alpha1.SetCommunityAction{
+						BgpActions: &provider.BgpActions{
+							SetCommunity: &provider.SetCommunityAction{
 								Communities: []string{"65000:100", "65000:200", "65000:300"},
 							},
-							SetExtCommunity: &v1alpha1.SetExtCommunityAction{
+							SetExtCommunity: &provider.SetCommunityAction{
 								Communities: []string{"rt:65000:100", "rt:65000:200"},
 							},
 							SetASPath: &v1alpha1.SetASPathAction{
@@ -260,6 +261,68 @@ func TestRoutePolicyString(t *testing.T) {
 			got := policy.String()
 
 			assert.Equal(t, expected, got, "policy configuration mismatch")
+		})
+	}
+}
+
+// TestNewActionsCommunitySetRef covers set-community actions referencing a CommunitySet. A unit test is used
+// because IOS XR has no gNMI txtar coverage and the rejection of regular-expression members is an error path.
+func TestNewActionsCommunitySetRef(t *testing.T) {
+	communitySet := func(typ v1alpha1.CommunitySetType, members ...v1alpha1.CommunityMember) *v1alpha1.CommunitySet {
+		return &v1alpha1.CommunitySet{
+			Name: "tag",
+			Spec: v1alpha1.CommunitySetSpec{Name: "TAG", Type: typ, Members: members},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		actions provider.BgpActions
+		want    string
+		wantErr bool
+	}{
+		{
+			name: "standard members ordered by sequence",
+			actions: provider.BgpActions{
+				SetCommunity: &provider.SetCommunityAction{CommunitySet: communitySet(v1alpha1.CommunitySetTypeStandard,
+					v1alpha1.CommunityMember{Sequence: 20, Regex: "65001:200"},
+					v1alpha1.CommunityMember{Sequence: 10, Regex: "65001:100"})},
+			},
+			want: "set community (65001:100, 65001:200)\n",
+		},
+		{
+			name: "extended members",
+			actions: provider.BgpActions{
+				SetExtCommunity: &provider.SetCommunityAction{CommunitySet: communitySet(v1alpha1.CommunitySetTypeExtended,
+					v1alpha1.CommunityMember{Sequence: 10, Regex: "65001:300"})},
+			},
+			want: "set extcommunity rt (65001:300)\n",
+		},
+		{
+			name: "regular expression member is rejected",
+			actions: provider.BgpActions{
+				SetCommunity: &provider.SetCommunityAction{CommunitySet: communitySet(v1alpha1.CommunitySetTypeStandard,
+					v1alpha1.CommunityMember{Sequence: 10, Regex: "65001:[0-9]+"})},
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := NewActions(provider.PolicyActions{BgpActions: &tt.actions})
+			if tt.wantErr {
+				se, ok := apistatus.FromError(err)
+				require.True(t, ok, "got %v, want an apistatus error", err)
+				assert.Equal(t, apistatus.CodeInvalidArgument, se.Code)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, got.Actions, 1)
+			assert.Equal(t, tt.want, got.Actions[0].String())
 		})
 	}
 }
