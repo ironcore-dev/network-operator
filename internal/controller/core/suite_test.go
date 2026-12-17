@@ -964,7 +964,11 @@ func (p *Provider) EnsureBGPPeer(_ context.Context, req *provider.EnsureBGPPeerR
 	s := p.devices.StateFor(p.deviceName)
 	s.Lock()
 	defer s.Unlock()
-	s.BGPPeers.Insert(cmp.Or(req.PeerInterface, req.BGPPeer.Spec.Address))
+	key := cmp.Or(req.PeerInterface, req.BGPPeer.Spec.Address)
+	if pfx := req.BGPPeer.Spec.Prefix; pfx != nil {
+		key = pfx.String()
+	}
+	s.BGPPeers.Insert(key)
 	return nil
 }
 
@@ -972,7 +976,11 @@ func (p *Provider) DeleteBGPPeer(_ context.Context, req *provider.DeleteBGPPeerR
 	s := p.devices.StateFor(p.deviceName)
 	s.Lock()
 	defer s.Unlock()
-	s.BGPPeers.Delete(cmp.Or(req.PeerInterface, req.BGPPeer.Spec.Address))
+	key := cmp.Or(req.PeerInterface, req.BGPPeer.Spec.Address)
+	if pfx := req.BGPPeer.Spec.Prefix; pfx != nil {
+		key = pfx.String()
+	}
+	s.BGPPeers.Delete(key)
 	return nil
 }
 

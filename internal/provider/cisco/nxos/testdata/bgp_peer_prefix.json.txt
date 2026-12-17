@@ -1,0 +1,8 @@
+router bgp 65000
+  vrf TENANT
+    neighbor 10.20.0.0/24
+      remote-as 65000
+      update-source loopback1
+      address-family ipv4 unicast
+        route-map ROUTE_MAP_IN in
+        route-map ROUTE_MAP_OUT out

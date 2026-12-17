@@ -180,6 +180,7 @@ spec:
                           "ctrl": "DME_UNSET_PROPERTY_MARKER",
                           "sendComExt": "disabled",
                           "sendComStd": "disabled",
+                          "rewriteRtAsn": "disabled",
                           "type": "ipv4-ucast"
                         }
                       ]

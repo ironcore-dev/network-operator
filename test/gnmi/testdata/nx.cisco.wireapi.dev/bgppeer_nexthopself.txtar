@@ -233,12 +233,14 @@ spec:
                           "ctrl": "nh-self,rr-client",
                           "sendComExt": "disabled",
                           "sendComStd": "disabled",
+                          "rewriteRtAsn": "disabled",
                           "type": "ipv4-ucast"
                         },
                         {
                           "ctrl": "nh-self,rr-client",
                           "sendComExt": "disabled",
                           "sendComStd": "disabled",
+                          "rewriteRtAsn": "disabled",
                           "type": "ipv6-ucast"
                         }
                       ]
@@ -260,12 +262,14 @@ spec:
                           "ctrl": "DME_UNSET_PROPERTY_MARKER",
                           "sendComExt": "disabled",
                           "sendComStd": "disabled",
+                          "rewriteRtAsn": "disabled",
                           "type": "ipv4-ucast"
                         },
                         {
                           "ctrl": "DME_UNSET_PROPERTY_MARKER",
                           "sendComExt": "disabled",
                           "sendComStd": "disabled",
+                          "rewriteRtAsn": "disabled",
                           "type": "ipv6-ucast"
                         }
                       ]

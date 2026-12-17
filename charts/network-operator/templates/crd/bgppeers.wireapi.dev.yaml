@@ -96,7 +96,7 @@ spec:
               address:
                 description: |-
                   Address is the IPv4 address of the BGP peer.
-                  Mutually exclusive with InterfaceRef: exactly one of both must be specified.
+                  Mutually exclusive with Prefix and InterfaceRef: exactly one of them must be specified.
                   Immutable.
                 format: ipv4
                 type: string
@@ -402,7 +402,7 @@ spec:
                   their IPv6 link-local addresses, so the link needs no addressing of its own.
                   The referenced Interface must belong to the same Device, exist in the same namespace,
                   and be configured for link-local operation (spec.ipv6.useLinkLocalOnly).
-                  Mutually exclusive with Address: exactly one of both must be specified.
+                  Mutually exclusive with Address and Prefix: exactly one of them must be specified.
                   Immutable.
                 properties:
                   name:
@@ -465,6 +465,17 @@ spec:
                 required:
                 - interfaceRef
                 type: object
+              prefix:
+                description: |-
+                  Prefix is an IPv4 prefix in CIDR notation from which BGP sessions are accepted
+                  dynamically, so a single peer configuration serves every peer in that range.
+                  Mutually exclusive with Address and InterfaceRef: exactly one of them must be specified.
+                  Immutable.
+                format: cidr
+                type: string
+                x-kubernetes-validations:
+                - message: prefix must be an IPv4 prefix
+                  rule: isCIDR(self) && cidr(self).ip().family() == 4
               providerConfigRef:
                 description: |-
                   ProviderConfigRef is a reference to a resource holding the provider-specific configuration of this interface.
@@ -515,8 +526,9 @@ spec:
             - deviceRef
             type: object
             x-kubernetes-validations:
-            - message: exactly one of address or interfaceRef must be specified
-              rule: has(self.address) != has(self.interfaceRef)
+            - message: exactly one of address, prefix or interfaceRef must be specified
+              rule: '[has(self.address), has(self.prefix), has(self.interfaceRef)].filter(x,
+                x).size() == 1'
             - message: localAddress must not be specified for interface-based peers
               rule: '!has(self.interfaceRef) || !has(self.localAddress)'
             - message: asNumber external requires interfaceRef
@@ -525,6 +537,9 @@ spec:
             - message: Address is immutable
               rule: (!has(self.address) && !has(oldSelf.address)) || (has(self.address)
                 && has(oldSelf.address) && self.address == oldSelf.address)
+            - message: Prefix is immutable
+              rule: has(self.prefix) == has(oldSelf.prefix) && (!has(self.prefix)
+                || self.prefix == oldSelf.prefix)
             - message: InterfaceRef is immutable
               rule: (!has(self.interfaceRef) && !has(oldSelf.interfaceRef)) || (has(self.interfaceRef)
                 && has(oldSelf.interfaceRef) && self.interfaceRef == oldSelf.interfaceRef)

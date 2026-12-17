@@ -189,6 +189,7 @@ var _ = Describe("ExternalPeering Controller", func() {
 				g.Expect(peer.Spec.DeviceRef.Name).To(Equal(device.Name))
 				g.Expect(peer.Spec.BgpRef.Name).To(Equal(rdBGP.Name))
 				g.Expect(peer.Spec.Address).To(Equal("10.69.69.69"))
+				g.Expect(peer.Spec.Prefix).To(BeNil())
 				g.Expect(peer.Spec.ASNumber).To(Equal(intstr.FromInt(65200)))
 				g.Expect(peer.Spec.AdminState).To(Equal(corev1alpha1.AdminStateUp))
 				g.Expect(peer.Spec.LocalAddress).NotTo(BeNil())
@@ -214,6 +215,65 @@ var _ = Describe("ExternalPeering Controller", func() {
 			bgp := &corev1alpha1.BGP{}
 			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(rdBGP), bgp)).To(Succeed())
 			Expect(bgp.DeletionTimestamp.IsZero()).To(BeTrue())
+		})
+
+		It("Should set a non /32 range as the BGPPeer prefix", func() {
+			peering := &overlayv1alpha1.ExternalPeering{
+				GenerateName: "ext-peer-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: overlayv1alpha1.ExternalPeeringSpec{
+					DeviceSelector:   metav1.LabelSelector{MatchLabels: map[string]string{"role": "border-leaf"}},
+					RoutingDomainRef: corev1alpha1.LocalObjectReference{Name: rd.Name},
+					Peering: overlayv1alpha1.Peering{
+						SourceAddress: overlayv1alpha1.SourceAddress{
+							Type:             overlayv1alpha1.SourceAddressTypeLoopback,
+							Name:             "Loopback10",
+							IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: loopbackPool.Name},
+						},
+						RemoteASNumber: intstr.FromInt(65200),
+						ListenRange:    corev1alpha1.MustParsePrefix("10.20.0.0/24"),
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, peering)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, peering))).To(Succeed())
+				Eventually(func(g Gomega) {
+					err := k8sClient.Get(ctx, client.ObjectKeyFromObject(peering), &overlayv1alpha1.ExternalPeering{})
+					g.Expect(apierrors.IsNotFound(err)).To(BeTrue())
+				}).Should(Succeed())
+			})
+
+			peerKey := client.ObjectKey{Name: "external-peering-" + hash(string(peering.UID), string(device.UID)) + "-peer", Namespace: metav1.NamespaceDefault}
+			Eventually(func(g Gomega) {
+				peer := &corev1alpha1.BGPPeer{}
+				g.Expect(k8sClient.Get(ctx, peerKey, peer)).To(Succeed())
+				g.Expect(peer.Spec.Prefix).To(HaveValue(Equal(corev1alpha1.MustParsePrefix("10.20.0.0/24"))))
+				g.Expect(peer.Spec.Address).To(BeEmpty())
+			}).Should(Succeed())
+		})
+
+		It("Should reject an IPv6 listen range", func() {
+			peering := &overlayv1alpha1.ExternalPeering{
+				GenerateName: "ext-peer-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: overlayv1alpha1.ExternalPeeringSpec{
+					DeviceSelector:   metav1.LabelSelector{MatchLabels: map[string]string{"role": "border-leaf"}},
+					RoutingDomainRef: corev1alpha1.LocalObjectReference{Name: rd.Name},
+					Peering: overlayv1alpha1.Peering{
+						SourceAddress: overlayv1alpha1.SourceAddress{
+							Type:             overlayv1alpha1.SourceAddressTypeLoopback,
+							Name:             "Loopback10",
+							IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: loopbackPool.Name},
+						},
+						RemoteASNumber: intstr.FromInt(65200),
+						ListenRange:    corev1alpha1.MustParsePrefix("2001:db8::/64"),
+					},
+				},
+			}
+			err := k8sClient.Create(ctx, peering)
+			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected an invalid error, got %v", err)
+			Expect(err.Error()).To(ContainSubstring("listenRange must be an IPv4 prefix"))
 		})
 
 		It("Should share the Claim and Interface until the last ExternalPeering is deleted", func() {

@@ -870,6 +870,10 @@ func (in *BGPPeerSpec) DeepCopyInto(out *BGPPeerSpec) {
 		**out = **in
 	}
 	out.BgpRef = in.BgpRef
+	if in.Prefix != nil {
+		in, out := &in.Prefix, &out.Prefix
+		*out = (*in).DeepCopy()
+	}
 	if in.InterfaceRef != nil {
 		in, out := &in.InterfaceRef, &out.InterfaceRef
 		*out = new(LocalObjectReference)

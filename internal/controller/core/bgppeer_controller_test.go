@@ -686,5 +686,52 @@ var _ = Describe("BGPPeer Controller", func() {
 				g.Expect(resource.Status.Conditions[2].Status).To(Equal(metav1.ConditionUnknown))
 			}).Should(Succeed())
 		})
+
+		It("Should validate the prefix of a dynamic BGP peer", func() {
+			var created *v1alpha1.BGPPeer
+			for _, tc := range []struct {
+				name    string
+				address string
+				prefix  string
+				valid   bool
+			}{
+				{name: "range", prefix: "10.0.0.0/24", valid: true},
+				{name: "single host", prefix: "10.0.0.2/32", valid: true},
+				{name: "IPv6", prefix: "2001:db8::/64", valid: false},
+				{name: "address and prefix", address: "10.0.0.1", prefix: "10.0.0.0/24", valid: false},
+			} {
+				By("Creating a BGPPeer with " + tc.name)
+				prefix := v1alpha1.MustParsePrefix(tc.prefix)
+				bgppeer := &v1alpha1.BGPPeer{
+					GenerateName: "test-bgppeer-",
+					Namespace:    metav1.NamespaceDefault,
+					Spec: v1alpha1.BGPPeerSpec{
+						DeviceRef: v1alpha1.LocalObjectReference{Name: device.Name},
+						BgpRef:    v1alpha1.LocalObjectReference{Name: "bgp"},
+						Address:   tc.address,
+						Prefix:    &prefix,
+						ASNumber:  intstr.FromInt(65000),
+					},
+				}
+				err := k8sClient.Create(ctx, bgppeer)
+				if !tc.valid {
+					Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected an invalid error, got %v", err)
+					continue
+				}
+				Expect(err).NotTo(HaveOccurred())
+				created = bgppeer
+			}
+
+			By("Attempting to change the prefix")
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.BGPPeer{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(created), resource)).To(Succeed())
+				prefix := v1alpha1.MustParsePrefix("10.1.0.0/24")
+				resource.Spec.Prefix = &prefix
+				err := k8sClient.Update(ctx, resource)
+				g.Expect(err).To(HaveOccurred())
+				g.Expect(err.Error()).To(ContainSubstring("Prefix is immutable"))
+			}).Should(Succeed())
+		})
 	})
 })

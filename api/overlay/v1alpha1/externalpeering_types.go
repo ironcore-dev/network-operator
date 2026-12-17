@@ -42,12 +42,13 @@ type Peering struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="remoteASNumber is immutable"
 	RemoteASNumber intstr.IntOrString `json:"remoteASNumber"`
 
-	// listenRange is the IP address (range) of the external BGP peer.
-	// If a single IP address is specified, it should be in given with a /32 CIDR notation.
+	// listenRange is the IPv4 address (range) of the external BGP peer in CIDR notation.
+	// A /32 peers with a single address; a shorter prefix accepts sessions from any
+	// address in the range.
 	// Immutable.
 	// +required
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="listenRange is immutable"
-	// +kubebuilder:validation:XValidation:rule="self.endsWith('/32')",message="listenRange must be a /32; dynamic listen ranges are not yet supported"
+	// +kubebuilder:validation:XValidation:rule="isCIDR(self) && cidr(self).ip().family() == 4",message="listenRange must be an IPv4 prefix"
 	ListenRange corev1alpha1.IPPrefix `json:"listenRange"`
 
 	// AddressFamilies configures address family specific settings for this BGP peer.

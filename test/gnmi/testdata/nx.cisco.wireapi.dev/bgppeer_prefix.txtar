@@ -1,0 +1,399 @@
+-- vrfs/tenant --
+apiVersion: wireapi.dev/v1alpha1
+kind: VRF
+metadata:
+  name: tenant
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: TENANT
+
+-- interfaces/loopback-tenant --
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: loopback-tenant
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: lo1
+  adminState: Up
+  type: Loopback
+  vrfRef:
+    name: tenant
+  ipv4:
+    addresses:
+      - 10.0.0.1/32
+
+-- routingpolicies/rm-in --
+apiVersion: wireapi.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: rm-in
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: RM-IN
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+
+-- routingpolicies/rm-out --
+apiVersion: wireapi.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: rm-out
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: RM-OUT
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+
+-- bgps/tenant-bgp --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGP
+metadata:
+  name: tenant-bgp
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  asNumber: 65000
+  routerId: "10.0.0.1"
+  vrfRef:
+    name: tenant
+  addressFamilies:
+    ipv4Unicast:
+      enabled: true
+
+-- bgppeers/servers --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGPPeer
+metadata:
+  name: servers
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  bgpRef:
+    name: tenant-bgp
+  prefix: "10.20.0.5/24"
+  asNumber: 65100
+  localAddress:
+    interfaceRef:
+      name: loopback-tenant
+  addressFamilies:
+    ipv4Unicast:
+      enabled: true
+      inboundRoutingPolicyRef:
+        name: rm-in
+      outboundRoutingPolicyRef:
+        name: rm-out
+  ttl: 2
+
+-- state/preload --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "bgp-items": {
+      "inst-items": {
+        "adminSt": "enabled",
+        "asn": "65000",
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "TENANT",
+              "peer-items": {
+                "Peer-list": [
+                  {
+                    "addr": "10.30.0.1",
+                    "adminSt": "enabled",
+                    "asn": "65200",
+                    "asnType": "none",
+                    "name": "Unrelated neighbor"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+-- state/expect --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "inst-items": {
+      "Inst-list": [
+        {
+          "name": "TENANT",
+          "descr": "DME_UNSET_PROPERTY_MARKER",
+          "dom-items": {
+            "Dom-list": [
+              {
+                "name": "TENANT",
+                "rd": "DME_UNSET_PROPERTY_MARKER"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "intf-items": {
+      "lb-items": {
+        "LbRtdIf-list": [
+          {
+            "id": "lo1",
+            "adminSt": "up",
+            "descr": "DME_UNSET_PROPERTY_MARKER",
+            "rtvrfMbr-items": {
+              "tDn": "/System/inst-items/Inst-list[name='TENANT']"
+            }
+          }
+        ]
+      }
+    },
+    "ipv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "TENANT",
+              "if-items": {
+                "If-list": [
+                  {
+                    "id": "lo1",
+                    "addr-items": {
+                      "Addr-list": [
+                        {
+                          "addr": "10.0.0.1/32",
+                          "tag": 0,
+                          "type": "primary",
+                          "pref": 0
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "icmpv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": [
+                  {
+                    "id": "lo1",
+                    "ctrl": "port-unreachable,redirect"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rpm-items": {
+      "rtmap-items": {
+        "Rule-list": [
+          {
+            "name": "RM-IN",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "action": "permit",
+                  "order": 10
+                }
+              ]
+            }
+          },
+          {
+            "name": "RM-OUT",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "action": "permit",
+                  "order": 10
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "fm-items": {
+      "bgp-items": {
+        "adminSt": "enabled"
+      },
+      "evpn-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "bgp-items": {
+      "inst-items": {
+        "adminSt": "enabled",
+        "asn": "65000",
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "TENANT",
+              "rtrId": "10.0.0.1",
+              "rtrIdAuto": "disabled",
+              "af-items": {
+                "DomAf-list": [
+                  {
+                    "type": "ipv4-ucast",
+                    "exportGwIp": "disabled",
+                    "advertL2vpnEvpn": "disabled",
+                    "maxEcmp": 1,
+                    "maxExtEcmp": 1
+                  }
+                ]
+              },
+              "peer-items": {
+                "Peer-list": [
+                  {
+                    "addr": "10.30.0.1",
+                    "adminSt": "enabled",
+                    "asn": "65200",
+                    "asnType": "none",
+                    "name": "Unrelated neighbor"
+                  },
+                  {
+                    "adminSt": "enabled",
+                    "asn": "65100",
+                    "asnType": "none",
+                    "af-items": {
+                      "PeerAf-list": [
+                        {
+                          "ctrl": "DME_UNSET_PROPERTY_MARKER",
+                          "sendComExt": "disabled",
+                          "sendComStd": "disabled",
+                          "rewriteRtAsn": "disabled",
+                          "type": "ipv4-ucast",
+                          "rtctrl-items": {
+                            "RtCtrlP-list": [
+                              {
+                                "direction": "in",
+                                "rtMap": "RM-IN"
+                              },
+                              {
+                                "direction": "out",
+                                "rtMap": "RM-OUT"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    "ctrl": "DME_UNSET_PROPERTY_MARKER",
+                    "bfdType": "none",
+                    "addr": "10.20.0.0/24",
+                    "srcIf": "lo1",
+                    "ttl": 2
+                  }
+                ]
+              }
+            },
+            {
+              "name": "default",
+              "peercont-items": {
+                "PeerCont-list": [
+                  {
+                    "name": "__operator-managed--TENANT__"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "bgp-items": {},
+    "inst-items": {
+      "Inst-list": []
+    },
+    "intf-items": {
+      "lb-items": {
+        "LbRtdIf-list": []
+      }
+    },
+    "ipv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "TENANT",
+              "if-items": {
+                "If-list": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    "icmpv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": [
+                  {
+                    "id": "lo1",
+                    "ctrl": "port-unreachable,redirect"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rpm-items": {
+      "rtmap-items": {
+        "Rule-list": []
+      }
+    },
+    "fm-items": {
+      "bgp-items": {
+        "adminSt": "enabled"
+      },
+      "evpn-items": {
+        "adminSt": "enabled"
+      }
+    }
+  }
+}
