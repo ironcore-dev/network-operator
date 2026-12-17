@@ -1,8 +1,15 @@
-apiVersion: overlay.networking.metal.ironcore.dev/v1alpha1
+apiVersion: overlay.wireapi.dev/v1alpha1
 kind: Network
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
   name: network-sample
-spec: {}
+spec: 
+  routingDomainRef:
+    name: routingdomain-sample
+  ipv4:
+    address: 192.0.2.1/24
+    dhcpRelay:
+      servers:
+        - 198.51.100.10

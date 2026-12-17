@@ -59,9 +59,9 @@ type DeviceReconciler struct {
 	HeartbeatInterval time.Duration
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=devices,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=devices/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=devices/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=devices,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=devices/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=devices/finalizers,verbs=update
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;update;list;watch
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch
@@ -289,7 +289,7 @@ func (r *DeviceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(
 			&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.secretToDevices),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		).
 		// Watches enqueues Devices when an Interface is created or deleted,
 		// since Interface.Spec.Name is immutable and only create/delete events
@@ -674,7 +674,7 @@ func (r *DeviceReconciler) secretToDevices(ctx context.Context, obj client.Objec
 	requests := []ctrl.Request{}
 	for _, dev := range devices.Items {
 		if slices.ContainsFunc(dev.GetSecretRefs(), func(ref v1alpha1.SecretReference) bool {
-			return ref.Name == secret.Name && ref.Namespace == secret.Namespace
+			return ref.Name == secret.Name && dev.Namespace == secret.Namespace
 		}) {
 			log.V(2).Info("Enqueuing Device for reconciliation", "Device", klog.KObj(&dev))
 			requests = append(requests, ctrl.Request{

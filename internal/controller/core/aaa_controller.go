@@ -51,9 +51,9 @@ type AAAReconciler struct {
 	Locker *resourcelock.ResourceLocker
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=aaa,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=aaa/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=aaa/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=aaa,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=aaa/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=aaa/finalizers,verbs=update
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch
 
@@ -228,7 +228,7 @@ func (r *AAAReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager) 
 		Watches(
 			&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.secretToAAA),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		).
 		// Watches enqueues AAAs for updates in referenced Device resources.
 		// Triggers on create, delete, and update events when the device's effective pause state changes.

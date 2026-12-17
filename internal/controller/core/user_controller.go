@@ -54,9 +54,9 @@ type UserReconciler struct {
 	Locker *resourcelock.ResourceLocker
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=users,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=users/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=users/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=users,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=users/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=users/finalizers,verbs=update
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch
 
@@ -243,7 +243,7 @@ func (r *UserReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager)
 		Watches(
 			&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.secretToUser),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		).
 		// Watches enqueues Users for updates in referenced Device resources.
 		// Triggers on create, delete, and update events when the device's effective pause state changes.

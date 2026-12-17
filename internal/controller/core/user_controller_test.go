@@ -137,5 +137,23 @@ var _ = Describe("User Controller", func() {
 				g.Expect(testDevices.StateFor(name).User.Has(username)).To(BeTrue(), "User should exist")
 			}).Should(Succeed())
 		})
+
+		It("Should apply a changed password from the Secret", func() {
+			By("Ensuring the initial password is applied")
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).UserPasswords).To(HaveKeyWithValue(username, "P@ssw0rd!"))
+			}).Should(Succeed())
+
+			By("Updating the password in the Secret")
+			secret := &corev1.Secret{}
+			Expect(k8sClient.Get(ctx, key, secret)).To(Succeed())
+			secret.StringData = map[string]string{corev1.BasicAuthPasswordKey: "N3wP@ssw0rd!"}
+			Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+
+			By("Ensuring the new password is applied")
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).UserPasswords).To(HaveKeyWithValue(username, "N3wP@ssw0rd!"))
+			}).Should(Succeed())
+		})
 	})
 })

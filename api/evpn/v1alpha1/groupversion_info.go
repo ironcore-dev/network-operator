@@ -11,7 +11,7 @@ import (
 
 var (
 	// GroupVersion is group version used to register these objects.
-	GroupVersion = schema.GroupVersion{Group: "evpn.networking.metal.ironcore.dev", Version: "v1alpha1"}
+	GroupVersion = schema.GroupVersion{Group: "evpn.wireapi.dev", Version: "v1alpha1"}
 
 	// SchemeBuilder is used to add go types to the GroupVersionKind scheme.
 	SchemeBuilder = runtime.NewSchemeBuilder(func(s *runtime.Scheme) error {
@@ -25,17 +25,35 @@ var (
 
 const (
 	// FinalizerName is the identifier used by evpn controllers to perform cleanup before a resource is deleted.
-	FinalizerName = "evpn.networking.metal.ironcore.dev/finalizer"
+	FinalizerName = "evpn.wireapi.dev/finalizer"
 
 	// FabricLabel is applied to all sub-resources created by a Fabric controller,
 	// with the value set to the owning Fabric's name.
-	FabricLabel = "evpn.networking.metal.ironcore.dev/fabric"
+	FabricLabel = "evpn.wireapi.dev/fabric"
 
 	// NetworkLabel identifies the Network associated with an EVPN resource.
-	NetworkLabel = "evpn.networking.metal.ironcore.dev/network"
+	NetworkLabel = "evpn.wireapi.dev/network"
 
 	// NetworkAttachmentLabel identifies the NetworkAttachment that realizes an EVPN resource.
-	NetworkAttachmentLabel = "evpn.networking.metal.ironcore.dev/network-attachment"
+	NetworkAttachmentLabel = "evpn.wireapi.dev/network-attachment"
+
+	// RoutingDomainLabel identifies the RoutingDomain associated with an EVPN resource.
+	RoutingDomainLabel = "evpn.wireapi.dev/routing-domain"
+
+	// DangerouslySetVNILabel pins a resource's VNI to the label value verbatim instead of
+	// allocating one from the fabric's VNI pool. It applies to RoutingDomains and
+	// Networks, which share a single VNI namespace.
+	//
+	// Dangerous because it bypasses pool allocation: the operator cannot guarantee the chosen
+	// VNI is free, so a bad value risks a collision. The caller must ensure uniqueness across
+	// RoutingDomains and Networks in the namespace. The webhook uses uncached API reads to
+	// reject conflicts visible at validation time, but concurrent creates can admit duplicates;
+	// duplicate detection is best-effort, not an atomic uniqueness guarantee.
+	//
+	// The pinned VNI is immutable: once set it cannot be changed or removed, and the label cannot
+	// be added to an existing resource — recreate the resource to pin or unpin a VNI. When the
+	// label is absent, the VNI is allocated from the pool as usual.
+	DangerouslySetVNILabel = "evpn.wireapi.dev/dangerously-set-vni"
 )
 
 // Fabric condition types.
@@ -76,16 +94,23 @@ const (
 	// NetworkNotFoundReason indicates that the referenced Network does not exist.
 	NetworkNotFoundReason = "NetworkNotFound"
 
+	// RoutingDomainNotFoundReason indicates that the referenced RoutingDomain does not exist.
+	RoutingDomainNotFoundReason = "RoutingDomainNotFound"
+
 	// InvalidVNIReason indicates that an allocated VNI is invalid.
 	InvalidVNIReason = "InvalidVNI"
 
 	// UnsupportedASNumberReason indicates that the Fabric AS number cannot be used for route-target derivation.
 	UnsupportedASNumberReason = "UnsupportedASNumber"
 
+	// UnsupportedRouteTargetAllocationStrategyReason indicates that the Fabric's route target allocation strategy is unsupported.
+	UnsupportedRouteTargetAllocationStrategyReason = "UnsupportedRouteTargetAllocationStrategy"
+
 	// ResourceConflictReason indicates that an existing resource prevents attachment realization.
 	ResourceConflictReason = "ResourceConflict"
 
-	// StretchedNetworkNotSupportedReason indicates that a Network resolves to multiple Fabrics.
+	// StretchedNetworkNotSupportedReason indicates that a Network
+	// resolves to multiple Fabrics or a Fabric other than the one owning its VNI Claim.
 	StretchedNetworkNotSupportedReason = "StretchedNetworkNotSupported"
 )
 
@@ -93,7 +118,7 @@ const (
 const (
 	// VTEPGroupLabel groups VTEP devices that share one anycast VTEP (lo2) address.
 	// Devices with the same value (typically an MLAG/vPC pair) form one anycast group.
-	VTEPGroupLabel = "evpn.networking.metal.ironcore.dev/vtep-group"
+	VTEPGroupLabel = "evpn.wireapi.dev/vtep-group"
 
 	// MissingVTEPGroupLabelReason indicates a selected VTEP device lacks the required
 	// vtep-group label while anycastVTEP is enabled.

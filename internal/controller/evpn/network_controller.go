@@ -42,13 +42,13 @@ type NetworkReconciler struct {
 	Recorder events.EventRecorder
 }
 
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networks/finalizers,verbs=update
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=get;list;watch
-// +kubebuilder:rbac:groups=evpn.networking.metal.ironcore.dev,resources=fabrics,verbs=get;list;watch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=evpninstances,verbs=get;list;watch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networks/finalizers,verbs=update
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments,verbs=get;list;watch
+// +kubebuilder:rbac:groups=evpn.wireapi.dev,resources=fabrics,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=evpninstances,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -222,40 +222,49 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 		forwardingContextRef = ref
 	}
 
+	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
+	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
+	// auto-derived from the VNI in both cases. The webhook enforces label immutability
+	// and rejects pinned-VNI conflicts visible at validation time.
+	_, hasVNILabel := net.Labels[evpnv1alpha1.DangerouslySetVNILabel]
+
 	claim := &poolv1alpha1.Claim{
 		Name:      "vni-" + hash(net),
 		Namespace: net.Namespace,
 	}
-	err := r.Get(ctx, client.ObjectKeyFromObject(claim), claim)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("get VNI claim %q: %w", claim.Name, err)
-	}
-	if err == nil && forwardingContextRef == nil {
-		owner := metav1.GetControllerOf(claim)
-		if owner == nil {
+
+	if !hasVNILabel {
+		err := r.Get(ctx, client.ObjectKeyFromObject(claim), claim)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("get VNI claim %q: %w", claim.Name, err)
+		}
+		if err == nil && forwardingContextRef == nil {
+			owner := metav1.GetControllerOf(claim)
+			if owner == nil {
+				conditions.Set(net, metav1.Condition{
+					Type:    v1alpha1.ReadyCondition,
+					Status:  metav1.ConditionFalse,
+					Reason:  evpnv1alpha1.FabricResolutionFailedReason,
+					Message: fmt.Sprintf("VNI claim %q has no Fabric controller owner", claim.Name),
+				})
+				return nil
+			}
+			forwardingContextRef = &v1alpha1.TypedLocalObjectReference{
+				APIVersion: owner.APIVersion,
+				Kind:       owner.Kind,
+				Name:       owner.Name,
+			}
+		}
+
+		if forwardingContextRef == nil {
 			conditions.Set(net, metav1.Condition{
 				Type:    v1alpha1.ReadyCondition,
 				Status:  metav1.ConditionFalse,
-				Reason:  evpnv1alpha1.FabricResolutionFailedReason,
-				Message: fmt.Sprintf("VNI claim %q has no Fabric controller owner", claim.Name),
+				Reason:  v1alpha1.WaitingForDependenciesReason,
+				Message: "Waiting for NetworkAttachments to resolve a forwarding context",
 			})
 			return nil
 		}
-		forwardingContextRef = &v1alpha1.TypedLocalObjectReference{
-			APIVersion: owner.APIVersion,
-			Kind:       owner.Kind,
-			Name:       owner.Name,
-		}
-	}
-
-	if forwardingContextRef == nil {
-		conditions.Set(net, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: "Waiting for NetworkAttachments to resolve a forwarding context",
-		})
-		return nil
 	}
 
 	fabric := &evpnv1alpha1.Fabric{}
@@ -272,42 +281,16 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 		return fmt.Errorf("get fabric %q: %w", forwardingContextRef.Name, err)
 	}
 
-	bindingConflict := false
-	_, err = controllerutil.CreateOrPatch(ctx, r.Client, claim, func() error {
-		if owner := metav1.GetControllerOf(claim); owner != nil && (owner.APIVersion != evpnv1alpha1.GroupVersion.String() || owner.Kind != "Fabric" || owner.UID != fabric.UID) {
-			bindingConflict = true
-			return fmt.Errorf("VNI claim %q is already bound to fabric %q", claim.Name, owner.Name)
+	if !hasVNILabel {
+		allocatedClaim, err := resolveVNIClaim(ctx, r.Client, net, fabric, claim, map[string]string{
+			evpnv1alpha1.NetworkLabel: net.Name,
+		})
+		if err != nil {
+			return err
 		}
-		if claim.Labels == nil {
-			claim.Labels = make(map[string]string)
-		}
-		claim.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
-		claim.Labels[evpnv1alpha1.NetworkLabel] = net.Name
-		claim.Spec.PoolRef = fabric.Spec.VNIPool
-		return controllerutil.SetControllerReference(fabric, claim, r.Scheme)
-	})
-	if err != nil {
-		if bindingConflict {
-			conditions.Set(net, metav1.Condition{
-				Type:    v1alpha1.ReadyCondition,
-				Status:  metav1.ConditionFalse,
-				Reason:  evpnv1alpha1.StretchedNetworkNotSupportedReason,
-				Message: err.Error(),
-			})
+		if allocatedClaim == nil {
 			return nil
 		}
-		return fmt.Errorf("reconcile VNI claim %q: %w", claim.Name, err)
-	}
-
-	allocated := conditions.Get(claim, poolv1alpha1.AllocatedCondition)
-	if allocated == nil || allocated.Status != metav1.ConditionTrue || claim.Status.Value == "" || !claim.DeletionTimestamp.IsZero() {
-		conditions.Set(net, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: fmt.Sprintf("Waiting for VNI claim %q to be allocated", claim.Name),
-		})
-		return nil
 	}
 
 	conditions.Set(net, metav1.Condition{

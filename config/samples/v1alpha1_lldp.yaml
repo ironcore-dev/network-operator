@@ -1,10 +1,10 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: LLDP
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: leaf1-lldp
 spec:
   deviceRef:
@@ -17,6 +17,6 @@ spec:
   # Uncomment to add NXOS provider-specific config
   # See: ./cisco/nx/v1alpha1_lldpconfig.yaml
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: LLDPConfig
   #   name: leaf1-lldpconfig

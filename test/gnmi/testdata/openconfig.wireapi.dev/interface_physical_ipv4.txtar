@@ -1,0 +1,110 @@
+# Physical Interface with IPv4 Address
+-- interfaces/eth1-1 --
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: eth1-1
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: eth1/1
+  description: Uplink to Spine
+  adminState: Up
+  type: Physical
+  mtu: 9216
+  ipv4:
+    addresses:
+      - 10.0.100.1/31
+
+-- state/preload --
+{
+  "openconfig-system:system": {
+    "state": {
+      "boot-time": "1784731445707000000"
+    }
+  }
+}
+
+-- state/expect --
+
+{
+  "openconfig-system:system": {
+    "state": {
+      "boot-time": "1784731445707000000"
+    }
+  },
+  "openconfig-interfaces:interfaces": {
+    "interface": [
+      {
+        "config": {
+          "name": "eth1/1",
+          "type": "iana-if-type:ethernetCsmacd",
+          "description": "Uplink to Spine",
+          "enabled": true,
+          "mtu": 9216
+        },
+        "subinterfaces": {
+          "subinterface": [
+            {
+              "index": 0,
+              "config": {
+                "index": 0,
+                "enabled": true
+              },
+              "openconfig-if-ip:ipv4": {
+                "addresses": {
+                  "address": [
+                    {
+                      "ip": "10.0.100.1",
+                      "config": {
+                        "ip": "10.0.100.1",
+                        "prefix-length": 31,
+                        "type": "PRIMARY"
+                      }
+                    }
+                  ]
+                },
+                "config": {
+                  "enabled": true
+                }
+              }
+            }
+          ]
+        },
+        "name": "eth1/1"
+      }
+    ]
+  }
+}
+
+-- state/delete --
+
+{
+  "openconfig-system:system": {
+    "state": {
+      "boot-time": "1784731445707000000"
+    }
+  },
+  "openconfig-interfaces:interfaces": {
+    "interface": [
+      {
+        "config": {
+          "name": "eth1/1",
+          "type": "iana-if-type:ethernetCsmacd",
+          "enabled": false
+        },
+        "name": "eth1/1",
+        "openconfig-if-ethernet:ethernet": {
+          "openconfig-vlan:switched-vlan": {
+            "config": {
+              "trunk-vlans": [
+                "1..4094"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

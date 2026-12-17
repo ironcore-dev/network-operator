@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,7 @@ import (
 	tftpserver "github.com/ironcore-dev/network-operator/internal/tftp"
 	webhooknxv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/cisco/nx/v1alpha1"
 	webhookv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/core/v1alpha1"
+	webhookoverlayv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/overlay/v1alpha1"
 	webhookpoolv1alpha1 "github.com/ironcore-dev/network-operator/internal/webhook/pool/v1alpha1"
 	// +kubebuilder:scaffold:imports
 )
@@ -111,6 +113,7 @@ func main() { //nolint:gocyclo
 	var lockerRenewInterval time.Duration
 	var provisioningHTTPPort int
 	var provisioningHTTPValidateSourceIP bool
+	var provisioningHTTPTrustedProxies []netip.Prefix
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false, "Enable leader election for controller manager. Enabling this will ensure there is only one active controller manager.")
@@ -134,7 +137,17 @@ func main() { //nolint:gocyclo
 	flag.DurationVar(&lockerDuration, "locker-duration", 5*time.Second, "The duration of the resource locker lease.")
 	flag.DurationVar(&lockerRenewInterval, "locker-renew-interval", time.Second, "The interval at which the resource locker lease is renewed.")
 	flag.IntVar(&provisioningHTTPPort, "provisioning-http-port", 8080, "The port on which the provisioning HTTP server listens.")
-	flag.BoolVar(&provisioningHTTPValidateSourceIP, "provisioning-http-validate-source-ip", false, "If set, the provisioning HTTP server will validate the source IP of incoming requests against Device.spec.endpoint.address.")
+	flag.BoolVar(&provisioningHTTPValidateSourceIP, "provisioning-http-validate-source-ip", true, "If set, the provisioning HTTP server will validate the source IP of incoming requests against Device.spec.endpoint.address. Enabled by default; set to false to disable. When the server runs behind an ingress, load balancer or other proxy, --provisioning-http-trusted-proxies must also be set, otherwise all provisioning requests are rejected.")
+	flag.Func("provisioning-http-trusted-proxies", "Comma-separated proxy CIDRs trusted to supply X-Forwarded-For and X-Real-IP headers. Defaults to trusting no proxies. Can be repeated.", func(value string) error {
+		for cidr := range strings.SplitSeq(value, ",") {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(cidr))
+			if err != nil {
+				return fmt.Errorf("invalid trusted proxy CIDR %q: %w", cidr, err)
+			}
+			provisioningHTTPTrustedProxies = append(provisioningHTTPTrustedProxies, prefix.Masked())
+		}
+		return nil
+	})
 	opts := zap.Options{
 		Development: true,
 		TimeEncoder: zapcore.ISO8601TimeEncoder,
@@ -246,7 +259,7 @@ func main() { //nolint:gocyclo
 		WebhookServer:           webhookServer,
 		HealthProbeBindAddress:  probeAddr,
 		LeaderElection:          enableLeaderElection,
-		LeaderElectionID:        "e799737f.ironcore.dev",
+		LeaderElectionID:        "e799737f.wireapi.dev",
 		LeaderElectionNamespace: leaderElectionNamespace,
 		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
 		// when the Manager ends. This requires the binary to immediately end when the
@@ -801,6 +814,16 @@ func main() { //nolint:gocyclo
 			setupLog.Error(err, "Failed to create webhook", "webhook", "IPPrefixPool")
 			os.Exit(1)
 		}
+
+		if err := webhookoverlayv1alpha1.SetupRoutingDomainWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "RoutingDomain")
+			os.Exit(1)
+		}
+
+		if err := webhookoverlayv1alpha1.SetupNetworkWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "Network")
+			os.Exit(1)
+		}
 	}
 
 	// Start provisioning HTTP server if the provisioning provider
@@ -813,6 +836,7 @@ func main() { //nolint:gocyclo
 			Logger:           ctrl.Log.WithName("provisioning"),
 			Recorder:         mgr.GetEventRecorder("provisioning"),
 			ValidateSourceIP: provisioningHTTPValidateSourceIP,
+			TrustedProxies:   provisioningHTTPTrustedProxies,
 			Port:             provisioningHTTPPort,
 		}
 		setupLog.Info("Adding provisioning HTTP server to manager", "port", provisioningHTTPPort, "validateSourceIP", provisioningHTTPValidateSourceIP)
@@ -867,6 +891,16 @@ func main() { //nolint:gocyclo
 		os.Exit(1)
 	}
 
+	if err := (&evpncontroller.RoutingDomainReconciler{
+		Client:           mgr.GetClient(),
+		Scheme:           mgr.GetScheme(),
+		Recorder:         mgr.GetEventRecorder("evpn-routingdomain-controller"),
+		WatchFilterValue: watchFilterValue,
+	}).SetupWithManager(ctx, mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "EVPNRoutingDomain")
+		os.Exit(1)
+	}
+
 	if err := (&corecontroller.ProbeReconciler{
 		Client:           mgr.GetClient(),
 		Scheme:           mgr.GetScheme(),
@@ -907,6 +941,17 @@ func main() { //nolint:gocyclo
 		setupLog.Error(err, "Failed to create controller", "controller", "NetworkAttachment")
 		os.Exit(1)
 	}
+
+	if err := (&overlaycontroller.ExternalPeeringReconciler{
+		Client:           mgr.GetClient(),
+		Scheme:           mgr.GetScheme(),
+		Recorder:         mgr.GetEventRecorder("externalpeering-controller"),
+		WatchFilterValue: watchFilterValue,
+	}).SetupWithManager(ctx, mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "ExternalPeering")
+		os.Exit(1)
+	}
+
 	// +kubebuilder:scaffold:builder
 
 	if metricsCertWatcher != nil {

@@ -2135,6 +2135,31 @@ func (p *Provider) EnsureInterface(ctx context.Context, req *provider.EnsureInte
 		}
 	}
 
+	// Interface-level EVPN multihoming core-tracking requires nv overlay evpn,
+	// feature nv overlay, and global evpn multihoming to be committed before the
+	// interface update.
+	if physIf != nil && physIf.ESICoreTrackingItems != nil {
+		mh := new(gnmiext.SetBuilder).Limit(maxSetOperations)
+
+		f1 := new(Feature)
+		f1.Name = FeatureEVPN
+		f1.AdminSt = AdminStEnabled
+		mh.Update(f1)
+
+		f2 := new(Feature)
+		f2.Name = FeatureNVO
+		f2.AdminSt = AdminStEnabled
+		mh.Update(f2)
+
+		m := new(MultihomingState)
+		m.State = AdminStEnabled
+		mh.Patch(m)
+
+		if err := p.Do(ctx, mh); err != nil {
+			return err
+		}
+	}
+
 	if err := p.Do(ctx, sb); err != nil {
 		return err
 	}
@@ -3025,7 +3050,7 @@ func (p *Provider) EnsurePrefixSet(ctx context.Context, req *provider.PrefixSetR
 		e.Criteria = CriteriaExact
 		e.Order = entry.Sequence
 		e.Pfx = entry.Prefix.String()
-		bits := int8(entry.Prefix.Bits()) // #nosec G115
+		bits := int16(entry.Prefix.Bits()) // #nosec G115
 		if entry.MaskLengthRange != nil && (entry.MaskLengthRange.Min != bits || entry.MaskLengthRange.Max != bits) {
 			e.Criteria = CriteriaInexact
 			e.ToPfxLen = entry.MaskLengthRange.Max
@@ -3625,7 +3650,31 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 
 	sys := new(SystemJumboMTU)
 	*sys = SystemJumboMTU(s.Spec.JumboMTU)
-	sb.Patch(long, res, sys)
+	ts := &SyslogTimestamp{Format: TimestampFormatSeconds}
+	if s.Spec.Syslog != nil {
+		ts.Format = timestampFormatFrom(s.Spec.Syslog.TimestampFormat)
+	}
+	sb.Patch(long, res, sys, ts)
+
+	// The evpn-items path only exists while the EVPN feature is enabled. Writing it on a
+	// device without EVPN is rejected, so require the feature when the user configures l2rib.
+	if s.Spec.L2RIB != nil {
+		evpn := &Feature{Name: FeatureEVPN}
+		if err := p.client.GetConfig(ctx, evpn); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+			return err
+		}
+		if evpn.AdminSt != AdminStEnabled {
+			return apistatus.NewFailedPreconditionError("evpn feature must be enabled to configure l2rib dup-host-ip-addr-detection")
+		}
+
+		hmm := new(HMMFwdEvpn)
+		hmm.AdminSt = AdminStEnabled
+		hmm.DdHmmoves = cmp.Or(uint16(s.Spec.L2RIB.Moves), hmmFwdEvpnDefaultMoves)                             //nolint:gosec // validated: max 1000 fits uint16
+		hmm.DdHnsecs = cmp.Or(uint16(s.Spec.L2RIB.DurationSeconds), hmmFwdEvpnDefaultDuration)                 //nolint:gosec // validated: max 36000 fits uint16
+		hmm.Dhrtimeout = cmp.Or(uint16(s.Spec.L2RIB.RecoveryTimeoutSeconds), hmmFwdEvpnDefaultRecoveryTimeout) //nolint:gosec // validated: max 36000 fits uint16
+		hmm.Dhrcount = cmp.Or(uint16(s.Spec.L2RIB.RecoveryCount), hmmFwdEvpnDefaultRecoveryCount)              //nolint:gosec // validated: max 3000 fits uint16
+		sb.Patch(hmm)
+	}
 
 	// The override leaf lives under the dhcp feature tree, which only exists while the
 	// feature is enabled. Read the current feature state to decide how to realize it.
@@ -3655,13 +3704,22 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 }
 
 func (p *Provider) ResetSystemSettings(ctx context.Context) error {
-	return p.client.Delete(
-		ctx,
+	elems := []gnmiext.DataElement{
 		new(VLANSystem),
 		new(VLANReservation),
 		new(SystemJumboMTU),
 		new(DHCPRelayServerIDOverrideDisable),
-	)
+		new(SyslogTimestamp),
+	}
+	// evpn-items only exists while the EVPN feature is enabled; only reset it when present.
+	evpn := &Feature{Name: FeatureEVPN}
+	if err := p.client.GetConfig(ctx, evpn); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+		return err
+	}
+	if evpn.AdminSt == AdminStEnabled {
+		elems = append(elems, new(HMMFwdEvpn))
+	}
+	return p.client.Delete(ctx, elems...)
 }
 
 // VPCDomainStatus represents the operational status of a vPC configuration on the device.
@@ -5126,5 +5184,5 @@ func (p *Provider) GetMacSecStatus(ctx context.Context, req *provider.EnsureMacS
 }
 
 func init() {
-	provider.Register("nx.cisco.networking.metal.ironcore.dev", NewProvider)
+	provider.Register("nx.cisco.wireapi.dev", NewProvider)
 }

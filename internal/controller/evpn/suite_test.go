@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	nxv1alpha1 "github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1"
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 	evpnv1alpha1 "github.com/ironcore-dev/network-operator/api/evpn/v1alpha1"
 	overlayv1alpha1 "github.com/ironcore-dev/network-operator/api/overlay/v1alpha1"
@@ -67,6 +68,7 @@ var _ = BeforeSuite(func() {
 	Expect(v1alpha1.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(poolv1alpha1.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(overlayv1alpha1.AddToScheme(scheme.Scheme)).To(Succeed())
+	Expect(nxv1alpha1.AddToScheme(scheme.Scheme)).To(Succeed())
 
 	// +kubebuilder:scaffold:scheme
 
@@ -106,7 +108,7 @@ var _ = BeforeSuite(func() {
 
 	provider.Register("test-provider", NewProvider)
 
-	for _, obj := range []client.Object{&v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.EVPNInstance{}} {
+	for _, obj := range []client.Object{&v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.EVPNInstance{}, &v1alpha1.BGP{}} {
 		err = k8sManager.GetFieldIndexer().IndexField(ctx, obj, v1alpha1.DeviceRefIndexKey, func(obj client.Object) []string {
 			switch obj := obj.(type) {
 			case *v1alpha1.Interface:
@@ -114,6 +116,8 @@ var _ = BeforeSuite(func() {
 			case *v1alpha1.VLAN:
 				return []string{obj.Spec.DeviceRef.Name}
 			case *v1alpha1.EVPNInstance:
+				return []string{obj.Spec.DeviceRef.Name}
+			case *v1alpha1.BGP:
 				return []string{obj.Spec.DeviceRef.Name}
 			default:
 				panic(fmt.Sprintf("unexpected device resource %T", obj))
@@ -130,6 +134,13 @@ var _ = BeforeSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 
 	err = (&NetworkAttachmentReconciler{
+		Client:   k8sManager.GetClient(),
+		Scheme:   k8sManager.GetScheme(),
+		Recorder: recorder,
+	}).SetupWithManager(ctx, k8sManager)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = (&RoutingDomainReconciler{
 		Client:   k8sManager.GetClient(),
 		Scheme:   k8sManager.GetScheme(),
 		Recorder: recorder,

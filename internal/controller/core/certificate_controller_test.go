@@ -149,6 +149,27 @@ var _ = Describe("Certificate Controller", func() {
 				g.Expect(testDevices.StateFor(name).Certs.Has("cert1")).To(BeTrue(), "Certificate should be present in the provider")
 			}).Should(Succeed())
 		})
+
+		It("Should apply a changed certificate from the Secret", func() {
+			By("Ensuring the initial certificate is applied")
+			secret := &corev1.Secret{}
+			Expect(k8sClient.Get(ctx, key, secret)).To(Succeed())
+			block, _ := pem.Decode(secret.Data[corev1.TLSCertKey])
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).CertLeaves).To(HaveKeyWithValue("cert1", block.Bytes))
+			}).Should(Succeed())
+
+			By("Replacing the certificate in the Secret")
+			cert, priv, err := CreateSelfSignedCertificate()
+			Expect(err).NotTo(HaveOccurred())
+			secret.Data[corev1.TLSCertKey] = cert
+			secret.Data[corev1.TLSPrivateKeyKey] = priv
+			Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+			block, _ = pem.Decode(cert)
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).CertLeaves).To(HaveKeyWithValue("cert1", block.Bytes))
+			}).Should(Succeed())
+		})
 	})
 })
 

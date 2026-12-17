@@ -54,8 +54,8 @@ type ProbeReconciler struct {
 	Locker *resourcelock.ResourceLocker
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=probes,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=probes/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=probes,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=probes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 func (r *ProbeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {

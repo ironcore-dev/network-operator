@@ -64,11 +64,11 @@ type BGPReconciler struct {
 	RequeueInterval time.Duration
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=bgp,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=bgp/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=bgp/finalizers,verbs=update
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=vrfs,verbs=get;list;watch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=routingpolicies,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgp/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgp/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=vrfs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -192,8 +192,9 @@ func (r *BGPReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl
 	// Always attempt to update the metadata/status after reconciliation
 	defer func() {
 		if !equality.Semantic.DeepEqual(orig.ObjectMeta, obj.ObjectMeta) {
-			// Pass obj.DeepCopy() to avoid Patch() modifying obj and interfering with status update below
-			if err := r.Patch(ctx, obj.DeepCopy(), client.MergeFrom(orig)); err != nil {
+			// Pass obj.DeepCopy() to avoid Patch() modifying obj and interfering with status update below.
+			// Ensure the patch is applied only to the latest resource version of the object by using optimistic locking.
+			if err := r.Patch(ctx, obj.DeepCopy(), client.MergeFromWithOptions(orig, client.MergeFromWithOptimisticLock{})); err != nil {
 				log.Error(err, "Failed to update resource metadata")
 				reterr = kerrors.NewAggregate([]error{reterr, err})
 			}

@@ -1,0 +1,38 @@
+# VRF L3VRF
+-- vrfs/vrf-blue --
+apiVersion: wireapi.dev/v1alpha1
+kind: VRF
+metadata:
+  name: vrf-blue
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: BLUE
+
+-- state/preload --
+{}
+
+-- state/expect --
+
+{
+  "openconfig-network-instance:network-instances": {
+    "network-instance": [
+      {
+        "config": {
+          "name": "BLUE",
+          "type": "openconfig-network-instance-types:L3VRF"
+        },
+        "name": "BLUE"
+      }
+    ]
+  }
+}
+
+-- state/delete --
+
+{
+  "openconfig-network-instance:network-instances": {
+    "network-instance": []
+  }
+}

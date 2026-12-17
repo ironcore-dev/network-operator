@@ -1,13 +1,13 @@
 ---
 # Console connection with default verification (matches Device hostname or serial number).
 # Uses the default SendCRLF strategy and 30s timeout.
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConsoleConnection
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: console-default
 spec:
   deviceRef:
@@ -18,13 +18,13 @@ spec:
       name: console-credentials
 ---
 # Console connection with explicit string match, scheduled check every 5 minutes.
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConsoleConnection
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: console-scheduled
 spec:
   deviceRef:
@@ -40,13 +40,13 @@ spec:
       string: "leaf1"
 ---
 # Console connection with regex match and passive Wait strategy.
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConsoleConnection
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: console-regex
 spec:
   deviceRef:
@@ -62,13 +62,13 @@ spec:
       regex: "leaf1.*login"
 ---
 # Console connection with SendChar strategy.
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConsoleConnection
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: console-sendchar
 spec:
   deviceRef:

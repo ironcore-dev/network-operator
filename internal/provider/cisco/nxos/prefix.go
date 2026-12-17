@@ -31,10 +31,10 @@ func (p *PrefixList) XPath() string {
 type PrefixEntry struct {
 	Action     Action   `json:"action"`
 	Criteria   Criteria `json:"criteria"`
-	FromPfxLen int8     `json:"fromPfxLen"`
+	FromPfxLen int16    `json:"fromPfxLen"`
 	Order      int32    `json:"order"`
 	Pfx        string   `json:"pfx"`
-	ToPfxLen   int8     `json:"toPfxLen"`
+	ToPfxLen   int16    `json:"toPfxLen"`
 }
 
 func (e *PrefixEntry) Key() int32 { return e.Order }

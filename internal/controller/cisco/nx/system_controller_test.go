@@ -47,6 +47,7 @@ var _ = Describe("System Controller", func() {
 					JumboMTU:     9216,
 					ReservedVlan: 3986,
 					VlanLongName: true,
+					Syslog:       &nxv1alpha1.Syslog{TimestampFormat: nxv1alpha1.SyslogTimestampFormatSeconds},
 				},
 			}
 			Expect(k8sClient.Create(ctx, resource)).To(Succeed())

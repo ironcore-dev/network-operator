@@ -1,0 +1,152 @@
+{{- if .Values.crd.enabled }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: interfaceconfigs.nx.cisco.wireapi.dev
+spec:
+  group: nx.cisco.wireapi.dev
+  names:
+    kind: InterfaceConfig
+    listKind: InterfaceConfigList
+    plural: interfaceconfigs
+    shortNames:
+    - intcfg
+    - nxint
+    singular: interfaceconfig
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: InterfaceConfig is the Schema for the interfaceconfigs API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              Specification of the desired state of the resource.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+            properties:
+              bufferBoost:
+                description: |-
+                  BufferBoost defines the buffer boost configuration for the interface.
+                  Buffer boost increases the shared buffer space allocation for the interface.
+                properties:
+                  enabled:
+                    description: |-
+                      Enabled indicates whether buffer boost is enabled on the interface.
+                      Maps to CLI command: hardware profile buffer boost
+                    type: boolean
+                required:
+                - enabled
+                type: object
+              evpnMultihoming:
+                description: EVPNMultihoming defines EVPN ESI multihoming settings
+                  for the interface.
+                properties:
+                  coreTracking:
+                    description: |-
+                      CoreTracking enables core-link tracking on the interface.
+                      When enabled on uplink (core) interfaces, the switch shuts down
+                      ESI-attached access links if all tracked core-links go down,
+                      preventing traffic blackholing.
+                    type: boolean
+                required:
+                - coreTracking
+                type: object
+              ipv6:
+                description: |-
+                  IPv6 defines IPv6 settings for the interface that have no equivalent in
+                  the core Interface API. Neighbor Discovery is managed on every interface
+                  that carries IPv6 configuration: settings left out here, and every setting
+                  of an interface without this field, are reset to the platform default.
+                properties:
+                  routerAdvertisementInterval:
+                    description: |-
+                      RouterAdvertisementInterval is the maximum interval between periodic
+                      IPv6 Router Advertisements, between 4s and 30m in whole seconds. The
+                      minimum interval is derived from it the way NX-OS does for the CLI
+                      command: a third of this value, but no less than 3s.
+                      Unnumbered BGP peers only discover each other once an advertisement is
+                      received, so a short interval speeds up session establishment.
+                      If not specified, the interface is reset to the NX-OS default of 600s.
+                      Maps to CLI command: ipv6 nd ra-interval
+                    pattern: ^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$
+                    type: string
+                  suppressRouterAdvertisement:
+                    default: false
+                    description: |-
+                      SuppressRouterAdvertisement stops the interface from sending IPv6 Router
+                      Advertisements. NX-OS sends them by default. Neighbours that discover
+                      each other over their link-local addresses, such as unnumbered BGP peers,
+                      depend on them, so this must stay disabled for such interfaces.
+                      Only applied to interfaces that carry IPv6 configuration.
+                      Maps to CLI command: ipv6 nd suppress-ra
+                    type: boolean
+                type: object
+              lacp:
+                description: LACP defines LACP options for PortChannel (Aggregate)
+                  interfaces.
+                properties:
+                  suspendIndividual:
+                    description: |-
+                      SuspendIndividual controls whether a member port is suspended when
+                      LACP PDUs are not received. Set to false to keep the port forwarding.
+                    type: boolean
+                  vpcConvergence:
+                    description: VPCConvergence enables faster LACP convergence in
+                      a vPC topology.
+                    type: boolean
+                type: object
+              spanningTree:
+                description: SpanningTree defines the spanning tree configuration
+                  for the interface.
+                properties:
+                  bpduFilter:
+                    description: |-
+                      BPDUFilter enables BPDU filter on the interface.
+                      When enabled, BPDUs are not sent or received on the port.
+                    type: boolean
+                  bpduGuard:
+                    description: |-
+                      BPDUGuard enables BPDU guard on the interface.
+                      When enabled, the port is shut down if a BPDU is received.
+                    type: boolean
+                  portType:
+                    description: PortType defines the spanning tree port type.
+                    enum:
+                    - Normal
+                    - Edge
+                    - Network
+                    - Trunk
+                    type: string
+                required:
+                - portType
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+{{- end }}

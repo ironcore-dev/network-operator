@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "core-ospf-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - ospf
   verbs:
   - '*'
 - apiGroups:
-  - networking.metal.ironcore.dev
+  - wireapi.dev
   resources:
   - ospf/status
   verbs:

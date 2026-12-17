@@ -6,10 +6,42 @@ package v1alpha1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 )
 
 // NetworkSpec defines the desired state of Network
-type NetworkSpec struct{}
+// +kubebuilder:validation:XValidation:rule="!has(self.ipv4) || !has(self.ipv4.dhcpRelay) || has(self.routingDomainRef)",message="ipv4.dhcpRelay requires routingDomainRef"
+type NetworkSpec struct {
+	// routingDomainRef is a reference to the [RoutingDomain] that this Network is associated with, turning the Network into a Layer 3 network.
+	// +optional
+	RoutingDomainRef *v1alpha1.LocalObjectReference `json:"routingDomainRef,omitempty"`
+
+	// ipv4 defines the SVI's Anycast Gateway used in conjunction with the RoutingDomain
+	// +optional
+	IPv4 *IPv4 `json:"ipv4,omitempty"`
+}
+
+type IPv4 struct {
+	// Address is the IP prefix for the SVI's Anycast Gateway
+	// +required
+	Address v1alpha1.IPPrefix `json:"address,omitempty"`
+
+	// dhcpRelay configures DHCP relay on the SVI's Anycast Gateway towards the given servers.
+	// Requires routingDomainRef to be set on the Network.
+	// +optional
+	DHCPRelay *DHCPRelay `json:"dhcpRelay,omitempty"`
+}
+
+// DHCPRelay defines the DHCP relay configuration of a Network's Anycast Gateway.
+type DHCPRelay struct {
+	// servers is a list of DHCP server IPv4 addresses to which DHCP messages are relayed.
+	// +required
+	// +listType=atomic
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:Format=ipv4
+	Servers []string `json:"servers"`
+}
 
 // NetworkStatus defines the observed state of Network.
 type NetworkStatus struct {

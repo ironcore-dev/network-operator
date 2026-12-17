@@ -25,7 +25,7 @@ func SetupPrefixSetWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-networking-metal-ironcore-dev-v1alpha1-prefixset,mutating=false,failurePolicy=Fail,sideEffects=None,groups=networking.metal.ironcore.dev,resources=prefixsets,verbs=create;update,versions=v1alpha1,name=prefixset-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-wireapi-dev-v1alpha1-prefixset,mutating=false,failurePolicy=Fail,sideEffects=None,groups=wireapi.dev,resources=prefixsets,verbs=create;update,versions=v1alpha1,name=prefixset-v1alpha1.kb.io,admissionReviewVersions=v1
 
 // PrefixSetCustomValidator struct is responsible for validating the PrefixSet resource
 // when it is created, updated, or deleted.

@@ -1,0 +1,23 @@
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: ExternalPeering
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: externalpeering-sample
+spec:
+  deviceSelector:
+    matchLabels:
+      wireapi.dev/role: leaf
+  routingDomainRef:
+    name: routingdomain-sample
+  peering:
+    sourceAddress:
+      type: Loopback
+      name: Loopback13
+      ipAddressPoolRef:
+        name: my-pool
+    remoteASNumber: 65001
+    listenRange: 10.0.0.1/32
+    addressFamilies:
+      ipv4Unicast: {}

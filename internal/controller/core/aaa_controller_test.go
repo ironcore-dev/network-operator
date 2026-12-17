@@ -154,5 +154,68 @@ var _ = Describe("AAA Controller", func() {
 				}
 			}).Should(Succeed())
 		})
+
+		It("Should apply a changed server key from the Secret", func() {
+			By("Ensuring the initial key is applied")
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).AAATACACSKeys).To(HaveKeyWithValue("10.0.0.1", "supersecretkey"))
+			}).Should(Succeed())
+
+			By("Updating the key in the Secret")
+			secret := &corev1.Secret{}
+			Expect(k8sClient.Get(ctx, key, secret)).To(Succeed())
+			secret.StringData = map[string]string{"server-key": "newsecretkey"}
+			Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+
+			By("Ensuring the new key is applied")
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).AAATACACSKeys).To(HaveKeyWithValue("10.0.0.1", "newsecretkey"))
+			}).Should(Succeed())
+		})
+
+		It("Should apply a changed RADIUS key from the Secret", func() {
+			By("Adding a RADIUS key to the Secret")
+			secret := &corev1.Secret{}
+			Expect(k8sClient.Get(ctx, key, secret)).To(Succeed())
+			secret.StringData = map[string]string{"radius-key": "radiuskey"}
+			Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+
+			By("Adding a RADIUS server group to the AAA")
+			Eventually(func(g Gomega) {
+				aaa := &v1alpha1.AAA{}
+				g.Expect(k8sClient.Get(ctx, key, aaa)).To(Succeed())
+				aaa.Spec.ServerGroups = append(aaa.Spec.ServerGroups, v1alpha1.AAAServerGroup{
+					Name: "GR_RADIUS",
+					Type: v1alpha1.AAAServerGroupTypeRADIUS,
+					Servers: []v1alpha1.AAAServer{{
+						Address: "10.0.0.2",
+						RADIUS: &v1alpha1.AAAServerRADIUS{
+							AuthenticationPort: 1812,
+							AccountingPort:     1813,
+							KeySecretRef: v1alpha1.SecretKeySelector{
+								SecretReference: v1alpha1.SecretReference{Name: name},
+								Key:             "radius-key",
+							},
+						},
+					}},
+				})
+				g.Expect(k8sClient.Update(ctx, aaa)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Ensuring the initial RADIUS key is applied")
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).AAARADIUSKeys).To(HaveKeyWithValue("10.0.0.2", "radiuskey"))
+			}).Should(Succeed())
+
+			By("Updating the RADIUS key in the Secret")
+			Expect(k8sClient.Get(ctx, key, secret)).To(Succeed())
+			secret.StringData = map[string]string{"radius-key": "newradiuskey"}
+			Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+
+			By("Ensuring the new RADIUS key is applied")
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(name).AAARADIUSKeys).To(HaveKeyWithValue("10.0.0.2", "newradiuskey"))
+			}).Should(Succeed())
+		})
 	})
 })

@@ -1,23 +1,23 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: VRF
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: dhcp-vrf
 spec:
   deviceRef:
     name: leaf1
   name: DHCP-VRF-GREEN
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: VLAN
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: vlan100
 spec:
   deviceRef:
@@ -25,13 +25,13 @@ spec:
   id: 100
   name: DHCP-VLAN1
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: VLAN
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: vlan200
 spec:
   deviceRef:
@@ -39,13 +39,13 @@ spec:
   id: 200
   name: DHCP-VLAN2
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: svi100
 spec:
   deviceRef:
@@ -59,13 +59,13 @@ spec:
     addresses:
       - 192.168.100.1/24
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: svi200
 spec:
   deviceRef:
@@ -79,13 +79,13 @@ spec:
     addresses:
       - 192.168.101.1/24
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: DHCPRelay
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: dhcprelay100
 spec:
   deviceRef:
@@ -95,13 +95,13 @@ spec:
   servers:
     - "10.0.0.10"
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: DHCPRelay
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: dhcprelay200
 spec:
   deviceRef:

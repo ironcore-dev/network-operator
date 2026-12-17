@@ -89,12 +89,9 @@ func run(ctx context.Context, name, namespace, output string) error {
 	}
 
 	ref := backup.Spec.S3.CredentialsSecretRef
-	if ref.Namespace == "" {
-		ref.Namespace = namespace
-	}
 
 	var secret corev1.Secret
-	if err := k8s.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: ref.Namespace}, &secret); err != nil {
+	if err := k8s.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: backup.Namespace}, &secret); err != nil {
 		return fmt.Errorf("failed to get S3 credentials secret: %w", err)
 	}
 
@@ -120,12 +117,8 @@ func run(ctx context.Context, name, namespace, output string) error {
 
 	if backup.Spec.S3.Encryption != nil {
 		enc := backup.Spec.S3.Encryption
-		ns := enc.KeySecret.Namespace
-		if ns == "" {
-			ns = namespace
-		}
 		var encSecret corev1.Secret
-		if err := k8s.Get(ctx, types.NamespacedName{Name: enc.KeySecret.Name, Namespace: ns}, &encSecret); err != nil {
+		if err := k8s.Get(ctx, types.NamespacedName{Name: enc.KeySecret.Name, Namespace: backup.Namespace}, &encSecret); err != nil {
 			return fmt.Errorf("failed to get encryption key secret: %w", err)
 		}
 		encKey, ok := encSecret.Data[enc.KeySecret.Key]

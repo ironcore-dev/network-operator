@@ -1,10 +1,10 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: AccessControlList
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: acl
 spec:
   deviceRef:

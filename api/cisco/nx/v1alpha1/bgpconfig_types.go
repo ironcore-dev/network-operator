@@ -10,7 +10,7 @@ import (
 	v1alpha1 "github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 )
 
-// +kubebuilder:rbac:groups=nx.cisco.networking.metal.ironcore.dev,resources=bgpconfigs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bgpconfigs,verbs=get;list;watch
 
 // BGPConfigSpec defines the Cisco NX-OS specific BGP configuration.
 type BGPConfigSpec struct {

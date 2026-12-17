@@ -1,7 +1,7 @@
 # This rule is not used by the project network-operator itself.
 # It is provided to allow the cluster admin to help manage permissions for users.
 #
-# Grants read-only access to nx.cisco.networking.metal.ironcore.dev resources.
+# Grants read-only access to nx.cisco.wireapi.dev resources.
 # This role is intended for users who need visibility into these resources
 # without permissions to modify them. It is ideal for monitoring purposes and limited-access viewing.
 
@@ -14,7 +14,7 @@ metadata:
   name: nx.cisco-managementaccessconfig-viewer-role
 rules:
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - managementaccessconfigs
   verbs:

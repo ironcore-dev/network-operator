@@ -26,7 +26,7 @@ func SetupNetworkVirtualizationEdgeWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-networking-metal-ironcore-dev-v1alpha1-networkvirtualizationedge,mutating=false,failurePolicy=Fail,sideEffects=None,groups=networking.metal.ironcore.dev,resources=networkvirtualizationedges,verbs=create;update,versions=v1alpha1,name=networkvirtualizationedge-v1alpha1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-wireapi-dev-v1alpha1-networkvirtualizationedge,mutating=false,failurePolicy=Fail,sideEffects=None,groups=wireapi.dev,resources=networkvirtualizationedges,verbs=create;update,versions=v1alpha1,name=networkvirtualizationedge-v1alpha1.kb.io,admissionReviewVersions=v1
 // NetworkVirtualizationEdgeCustomValidator struct is responsible for validating the NetworkVirtualizationEdge resource
 // when it is created, updated, or deleted.
 type NetworkVirtualizationEdgeCustomValidator struct {

@@ -1,4 +1,4 @@
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: EVPNInstanceConfig
 metadata:
   labels:

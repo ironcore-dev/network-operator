@@ -1,4 +1,4 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   name: spine1-leaf1
@@ -18,7 +18,7 @@ spec:
       sendCommunity: Both
       routeReflectorClient: true
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   name: spine1-leaf2
@@ -38,7 +38,7 @@ spec:
       sendCommunity: Both
       routeReflectorClient: true
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   name: spine1-leaf3

@@ -51,7 +51,7 @@ func (p *Provider) DeleteCertificate(ctx context.Context, req *provider.DeleteCe
 // TLSProfile maps the SR Linux TLS profile container.
 type TLSProfile struct {
 	Name               string `json:"name"`
-	Key                string `json:"key"`
+	Key                string `json:"key" sensitive:"true"`
 	Certificate        string `json:"certificate"`
 	AuthenticateClient bool   `json:"authenticate-client"`
 }

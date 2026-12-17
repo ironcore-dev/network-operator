@@ -73,8 +73,8 @@ type ObjectStorage interface {
 	DeleteObjects(ctx context.Context, bucket string, keys ...string) error
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=configbackups,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=configbackups/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=configbackups,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=configbackups/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
@@ -559,10 +559,7 @@ func (r *ConfigBackupReconciler) objectStorageClient(ctx context.Context, s *con
 		return r.ObjectStorage, nil
 	}
 	ref := s.ConfigBackup.Spec.S3.CredentialsSecretRef
-	ns := ref.Namespace
-	if ns == "" {
-		ns = s.ConfigBackup.Namespace
-	}
+	ns := s.ConfigBackup.Namespace
 	var secret corev1.Secret
 	if err := r.Get(ctx, client.ObjectKey{Name: ref.Name, Namespace: ns}, &secret); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -786,7 +783,7 @@ func (r *ConfigBackupReconciler) configBackupsForSecret(ctx context.Context, obj
 	var requests []reconcile.Request
 	for _, m := range list.Items {
 		for _, ref := range m.GetSecretRefs() {
-			if ref.Name == obj.GetName() && ref.Namespace == obj.GetNamespace() {
+			if ref.Name == obj.GetName() && m.Namespace == obj.GetNamespace() {
 				log.V(2).Info("Enqueuing ConfigBackup for reconciliation", "ConfigBackup", klog.KObj(&m))
 				requests = append(requests, reconcile.Request{
 					Name:      m.Name,

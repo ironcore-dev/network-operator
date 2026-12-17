@@ -71,12 +71,12 @@ type BGPPeerReconciler struct {
 	RequeueInterval time.Duration
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=bgppeers,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=bgppeers/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=bgppeers/finalizers,verbs=update
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=bgp,verbs=get;list;watch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=vrfs,verbs=get;list;watch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=routingpolicies,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgppeers,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgppeers/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgppeers/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=vrfs,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to

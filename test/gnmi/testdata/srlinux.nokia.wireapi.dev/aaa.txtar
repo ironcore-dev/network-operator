@@ -1,0 +1,372 @@
+# AAA with a TACACS+ and a RADIUS server group.
+#
+# The preloaded TACACS+ group has priv-lvl-authorization set outside the operator, which
+# is kept. Its first server is updated, dropping the timeout, and its stale server is
+# removed. 10.0.0.3 is up to date, so its stored key is kept, while 10.0.0.4 has no key
+# and gets one. The old RADIUS group is still used for authentication and is replaced by one
+# with another name, as SR Linux allows only one group per type. The local group, the
+# user and the role must survive both apply and delete.
+#
+# The fake server stores the keys as sent, while SR Linux encrypts them. The mgmt0
+# address is nested as in dns.txtar.
+-- secrets/aaa-keys --
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aaa-keys
+  namespace: default
+type: Opaque
+stringData:
+  tacacs: tacacskey
+  radius: radiuskey
+
+-- aaas/aaa --
+apiVersion: wireapi.dev/v1alpha1
+kind: AAA
+metadata:
+  name: aaa
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  serverGroups:
+    - name: GR_TACACS
+      type: TACACS
+      sourceInterfaceName: mgmt0
+      servers:
+        - address: 10.0.0.1
+          tacacs:
+            keySecretRef:
+              name: aaa-keys
+              key: tacacs
+        - address: 10.0.0.2
+          timeout: 5s
+          tacacs:
+            port: 4949
+            keySecretRef:
+              name: aaa-keys
+              key: tacacs
+        - address: 10.0.0.3
+          tacacs:
+            keySecretRef:
+              name: aaa-keys
+              key: tacacs
+        - address: 10.0.0.4
+          tacacs:
+            keySecretRef:
+              name: aaa-keys
+              key: tacacs
+    - name: GR_RADIUS
+      type: RADIUS
+      vrfName: default
+      servers:
+        - address: 10.0.1.1
+          radius:
+            keySecretRef:
+              name: aaa-keys
+              key: radius
+  authentication:
+    methods:
+      - type: Group
+        groupName: GR_TACACS
+      - type: Group
+        groupName: GR_RADIUS
+      - type: Local
+  accounting:
+    methods:
+      - type: Group
+        groupName: GR_TACACS
+      - type: Local
+
+-- state/preload --
+{
+  "interface": [
+    {
+      "name": "mgmt0",
+      "subinterface": [
+        {
+          "index": "0",
+          "ipv4": {
+            "address": {
+              "address": [
+                {
+                  "ip-prefix": "192.0.2.10/24"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "system": {
+    "aaa": {
+      "server-group": [
+        {
+          "name": "local",
+          "type": "srl_nokia-aaa-types:local"
+        },
+        {
+          "name": "GR_TACACS",
+          "type": "srl_nokia-aaa-types:tacacs",
+          "tacacs": {
+            "priv-lvl-authorization": true
+          },
+          "server": [
+            {
+              "address": "10.0.0.1",
+              "network-instance": "default",
+              "timeout": 30,
+              "tacacs": {
+                "port": 50,
+                "secret-key": "oldkey"
+              }
+            },
+            {
+              "address": "10.0.0.9",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "secret-key": "oldkey"
+              }
+            },
+            {
+              "address": "10.0.0.3",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "port": 49,
+                "secret-key": "$aes1$stored$key",
+                "source-address": "192.0.2.10"
+              }
+            },
+            {
+              "address": "10.0.0.4",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "port": 49,
+                "source-address": "192.0.2.10"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GR_OLD",
+          "type": "srl_nokia-aaa-types:radius",
+          "server": [
+            {
+              "address": "10.0.1.9",
+              "network-instance": "mgmt",
+              "radius": {
+                "secret-key": "oldkey"
+              }
+            }
+          ]
+        }
+      ],
+      "authentication": {
+        "authentication-method": [
+          "local",
+          "GR_OLD"
+        ],
+        "user": [
+          {
+            "username": "netops",
+            "role": [
+              "netops"
+            ]
+          }
+        ]
+      },
+      "authorization": {
+        "role": [
+          {
+            "rolename": "netops"
+          }
+        ]
+      }
+    }
+  }
+}
+
+-- state/expect --
+{
+  "interface": [
+    {
+      "name": "mgmt0",
+      "subinterface": [
+        {
+          "index": "0",
+          "ipv4": {
+            "address": {
+              "address": [
+                {
+                  "ip-prefix": "192.0.2.10/24"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "system": {
+    "aaa": {
+      "server-group": [
+        {
+          "name": "local",
+          "type": "srl_nokia-aaa-types:local"
+        },
+        {
+          "name": "GR_TACACS",
+          "type": "srl_nokia-aaa-types:tacacs",
+          "tacacs": {
+            "priv-lvl-authorization": true
+          },
+          "server": [
+            {
+              "address": "10.0.0.1",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "port": 49,
+                "secret-key": "tacacskey",
+                "source-address": "192.0.2.10"
+              }
+            },
+            {
+              "address": "10.0.0.3",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "port": 49,
+                "secret-key": "$aes1$stored$key",
+                "source-address": "192.0.2.10"
+              }
+            },
+            {
+              "address": "10.0.0.4",
+              "network-instance": "mgmt",
+              "tacacs": {
+                "port": 49,
+                "secret-key": "tacacskey",
+                "source-address": "192.0.2.10"
+              }
+            },
+            {
+              "address": "10.0.0.2",
+              "network-instance": "mgmt",
+              "timeout": 5,
+              "tacacs": {
+                "port": 4949,
+                "secret-key": "tacacskey",
+                "source-address": "192.0.2.10"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GR_RADIUS",
+          "type": "srl_nokia-aaa-types:radius",
+          "server": [
+            {
+              "address": "10.0.1.1",
+              "network-instance": "default",
+              "radius": {
+                "auth-port": 1812,
+                "acct-port": 1813,
+                "secret-key": "radiuskey"
+              }
+            }
+          ]
+        }
+      ],
+      "authentication": {
+        "authentication-method": [
+          "GR_TACACS",
+          "GR_RADIUS",
+          "local"
+        ],
+        "user": [
+          {
+            "username": "netops",
+            "role": [
+              "netops"
+            ]
+          }
+        ]
+      },
+      "authorization": {
+        "role": [
+          {
+            "rolename": "netops"
+          }
+        ]
+      },
+      "accounting": {
+        "accounting-method": [
+          "GR_TACACS",
+          "local"
+        ],
+        "event": [
+          {
+            "event-type": "command",
+            "record": "srl_nokia-aaa-types:start-stop"
+          }
+        ]
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "interface": [
+    {
+      "name": "mgmt0",
+      "subinterface": [
+        {
+          "index": "0",
+          "ipv4": {
+            "address": {
+              "address": [
+                {
+                  "ip-prefix": "192.0.2.10/24"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "system": {
+    "aaa": {
+      "server-group": [
+        {
+          "name": "local",
+          "type": "srl_nokia-aaa-types:local"
+        }
+      ],
+      "authentication": {
+        "authentication-method": [
+          "local"
+        ],
+        "user": [
+          {
+            "username": "netops",
+            "role": [
+              "netops"
+            ]
+          }
+        ]
+      },
+      "authorization": {
+        "role": [
+          {
+            "rolename": "netops"
+          }
+        ]
+      },
+      "accounting": {
+        "event": []
+      }
+    }
+  }
+}

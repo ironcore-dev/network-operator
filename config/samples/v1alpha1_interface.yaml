@@ -1,10 +1,10 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: lo0
 spec:
   deviceRef:
@@ -18,17 +18,17 @@ spec:
     addresses:
       - 10.0.0.10/32
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: InterfaceConfig
   #   name: spanning-tree-network
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: lo1
 spec:
   deviceRef:
@@ -43,13 +43,13 @@ spec:
       - 10.0.1.10/32
       - 10.1.0.10/32
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-1
 spec:
   deviceRef:
@@ -69,13 +69,13 @@ spec:
     requiredMinimumReceive: 300ms
     detectionMultiplier: 3
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-2
 spec:
   deviceRef:
@@ -95,13 +95,13 @@ spec:
     requiredMinimumReceive: 500ms
     detectionMultiplier: 5
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-10
 spec:
   deviceRef:
@@ -116,13 +116,13 @@ spec:
     nativeVlan: 1
     allowedVlans: [10]
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-11
 spec:
   deviceRef:
@@ -137,20 +137,20 @@ spec:
     nativeVlan: 1
     allowedVlansMode: Unmanaged
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
     neighbor-logical-interface: lag0
   name: po-10
 spec:
   deviceRef:
     name: leaf1
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: InterfaceConfig
   #   name: lacp-vpc
   name: po10
@@ -171,13 +171,13 @@ spec:
       enabled: true
       id: 2
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-3
 spec:
   deviceRef:
@@ -188,13 +188,13 @@ spec:
   type: Physical
   mtu: 9216
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: po-20
 spec:
   deviceRef:
@@ -218,13 +218,13 @@ spec:
     memberInterfaceRefs:
       - name: eth1-3
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: svi-10
 spec:
   deviceRef:
@@ -241,13 +241,13 @@ spec:
       - 192.168.10.254/24
     anycastGateway: true
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: lo2
 spec:
   deviceRef:
@@ -261,13 +261,13 @@ spec:
     addresses:
       - 2001:db8::10/128
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-4
 spec:
   deviceRef:
@@ -280,7 +280,7 @@ spec:
   # Router Advertisement settings have no equivalent in the core API. On NX-OS
   # they come from an InterfaceConfig, referenced like this:
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: InterfaceConfig
   #   name: unnumbered-uplink
   # Use only the automatically generated IPv6 link-local address, so the link

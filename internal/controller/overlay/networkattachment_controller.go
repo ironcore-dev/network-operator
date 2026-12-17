@@ -6,6 +6,7 @@ package overlay
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -36,9 +37,9 @@ type NetworkAttachmentReconciler struct {
 	Recorder events.EventRecorder
 }
 
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=overlay.networking.metal.ironcore.dev,resources=networkattachments/finalizers,verbs=update
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments/finalizers,verbs=update
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -137,7 +138,14 @@ func (r *NetworkAttachmentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-func (r *NetworkAttachmentReconciler) reconcile(_ context.Context, na *overlayv1alpha1.NetworkAttachment) (ctrl.Result, error) {
+func (r *NetworkAttachmentReconciler) reconcile(_ context.Context, na *overlayv1alpha1.NetworkAttachment) (ctrl.Result, error) { //nolint:unparam
+	id := strconv.Itoa(int(na.Spec.Encapsulation.ID))
+	if na.Labels[overlayv1alpha1.EncapsulationIDLabel] != id {
+		if na.Labels == nil {
+			na.Labels = map[string]string{}
+		}
+		na.Labels[overlayv1alpha1.EncapsulationIDLabel] = id
+	}
 	return ctrl.Result{}, nil
 }
 

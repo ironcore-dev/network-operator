@@ -1,7 +1,7 @@
 # This rule is not used by the project network-operator itself.
 # It is provided to allow the cluster admin to help manage permissions for users.
 #
-# Grants permissions to create, update, and delete resources within the nx.cisco.networking.metal.ironcore.dev.
+# Grants permissions to create, update, and delete resources within the nx.cisco.wireapi.dev.
 # This role is intended for users who need to manage these resources
 # but should not control RBAC or manage permissions for others.
 
@@ -14,7 +14,7 @@ metadata:
   name: nx.cisco-pimconfig-editor-role
 rules:
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - pimconfigs
   verbs:
@@ -26,7 +26,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - pimconfigs/status
   verbs:

@@ -1,19 +1,19 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/role: leaf
-    networking.metal.ironcore.dev/site: test
-    networking.metal.ironcore.dev/rack: lab
+    wireapi.dev/role: leaf
+    wireapi.dev/site: test
+    wireapi.dev/rack: lab
   name: leaf1
 spec:
   endpoint:
     address: 192.168.5.2:9339
     secretRef:
       name: secret-basic-auth
-  provider: openconfig.networking.metal.ironcore.dev
+  provider: openconfig.wireapi.dev
   # provisioning:
   #   The bootstrap configuration can be defined in a ConfigMap, Secret or inline as follows:
   #   bootScript:

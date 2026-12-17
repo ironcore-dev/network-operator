@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
@@ -470,3 +471,21 @@ func (m *mockObjectStorage) DeleteObjects(_ context.Context, _ string, keys ...s
 	}
 	return nil
 }
+
+var _ = Describe("ConfigBackup S3 credentials", func() {
+	It("Does not read a Secret in another namespace", func() {
+		secret := &corev1.Secret{
+			Name: "credentials", Namespace: "tenant-b", Data: map[string][]byte{S3AccessKeyID: []byte("access-key"), S3SecretAccessKey: []byte("secret-key")},
+		}
+		r := &ConfigBackupReconciler{Client: fake.NewClientBuilder().WithScheme(k8sClient.Scheme()).WithObjects(secret).Build()}
+		scope := &configBackupScope{ConfigBackup: &v1alpha1.ConfigBackup{
+			Name: "backup", Namespace: "tenant-a", Spec: v1alpha1.ConfigBackupSpec{S3: &v1alpha1.ConfigBackupS3{
+				Endpoint:             "https://s3.example.com",
+				CredentialsSecretRef: v1alpha1.SecretReference{Name: "credentials"},
+			}},
+		}}
+		store, err := r.objectStorageClient(ctx, scope)
+		Expect(err).To(MatchError(ContainSubstring("tenant-a/credentials not found")))
+		Expect(store).To(BeNil())
+	})
+})

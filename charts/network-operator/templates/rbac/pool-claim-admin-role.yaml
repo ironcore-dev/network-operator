@@ -17,13 +17,13 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "pool-claim-admin-role" "context" $) }}
 rules:
 - apiGroups:
-  - pool.networking.metal.ironcore.dev
+  - pool.wireapi.dev
   resources:
   - claims
   verbs:
   - '*'
 - apiGroups:
-  - pool.networking.metal.ironcore.dev
+  - pool.wireapi.dev
   resources:
   - claims/status
   verbs:

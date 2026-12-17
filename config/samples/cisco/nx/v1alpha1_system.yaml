@@ -1,4 +1,4 @@
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: System
 metadata:
   labels:
@@ -13,3 +13,10 @@ spec:
   vlanLongName: true
   dhcp:
     relayServerIdOverrideDisable: true
+  l2rib:
+    moves: 5
+    durationSeconds: 180
+    recoveryTimeoutSeconds: 30
+    recoveryCount: 5
+  syslog:
+    timestampFormat: Milliseconds

@@ -37,24 +37,25 @@ Before creating a `Device` resource, ensure:
 A minimal `Device` resource without ZTP:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   name: leaf1
   labels:
     topology.kubernetes.io/zone: dc-1a
-    networking.metal.ironcore.dev/role: evpn-leaf
+    wireapi.dev/role: evpn-leaf
 spec:
   endpoint:
     address: 192.168.1.10:50051
     secretRef:
       name: device-credentials
+  provider: openconfig.wireapi.dev
 ```
 
 A `Device` with ZTP provisioning enabled:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Device
 metadata:
   name: leaf2
@@ -68,6 +69,7 @@ spec:
         secretRef:
           name: gnmi-ca
         key: ca.crt
+  provider: nx.cisco.wireapi.dev
   provisioning:
     image:
       url: http://images.example.com/nxos-10.4.3.bin
@@ -86,8 +88,9 @@ Once created, a Device progresses through the following phases:
 ```mermaid
 stateDiagram-v2
     [*] --> Pending
-    Pending --> Provisioning : spec.provisioning set
+    Pending --> Provisioning : provisioning supported
     Pending --> Running : no provisioning configured
+    Pending --> Failed : provisioning unsupported
     Provisioning --> Provisioned : ZTP reports success
     Provisioning --> Failed : timeout or error
     Provisioned --> Running : post-provisioning checks pass
@@ -98,11 +101,11 @@ stateDiagram-v2
 
 | Phase            | Description                                                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Pending**      | Initial state. If `spec.provisioning` is set and the provider supports it, transitions to `Provisioning`. Otherwise skips directly to `Running`.                         |
-| **Provisioning** | The device is expected to call the operator's provisioning HTTP endpoints. Times out after 1 hour if no provisioning request is received.                                |
+| **Pending**      | Initial state. Without `spec.provisioning`, the Device transitions to `Running`. With provisioning configured, it transitions to `Provisioning` if supported by the provider, or `Failed` if unsupported. |
+| **Provisioning** | The device is expected to call the operator's provisioning HTTP endpoints. Provisioning times out one hour after the device first contacts the operator if it has not completed. |
 | **Provisioned**  | The ZTP script reported success. The operator waits for any reboot to complete, then runs post-provisioning verification (e.g. confirming the correct firmware version). |
 | **Running**      | The device is fully operational. The operator periodically connects, fetches hardware info, port inventory, and reports reachability.                                    |
-| **Failed**       | Provisioning timed out or reported an error. Requires manual intervention (see [Maintenance Operations](#maintenance-operations)).                                       |
+| **Failed**       | Provisioning is unsupported, timed out, or reported an error. Requires manual intervention (see [Maintenance Operations](#maintenance-operations)).                     |
 
 ## Zero Touch Provisioning (ZTP)
 
@@ -120,6 +123,32 @@ The boot script must call this endpoint to retrieve provisioning configuration.
 
 **Source IP validation:** If enabled, the operator verifies that the request
 originates from the device's configured `spec.endpoint.address`.
+
+Forwarded IP headers are ignored unless the connection's peer is in
+`--provisioning-http-trusted-proxies`. This flag accepts comma-separated IPv4
+or IPv6 CIDRs and can be repeated; by default, no proxies are trusted.
+For example:
+
+```yaml
+manager:
+  args:
+    - --leader-elect
+    - --provisioning-http-validate-source-ip
+    - --provisioning-http-trusted-proxies=10.20.0.10/32,10.20.0.11/32
+```
+
+To trust all proxies, set
+`--provisioning-http-trusted-proxies=0.0.0.0/0,::/0` (IPv4 and IPv6).
+This permits client-IP spoofing unless access is restricted to proxies that
+sanitize forwarded headers.
+
+Use the ingress proxy addresses as seen by the operator. For trusted peers,
+`X-Forwarded-For` is evaluated right-to-left, skipping trusted proxies and
+using the first untrusted address. `X-Real-IP` is used only when
+`X-Forwarded-For` is absent. Malformed addresses in the evaluated chain are
+rejected. Trusted proxies must sanitize `X-Real-IP` and overwrite or append
+the actual client address to `X-Forwarded-For`. Only allowlist proxy addresses,
+rather than networks shared with untrusted clients.
 
 **Response:**
 
@@ -239,7 +268,7 @@ own controller that connects to the device and applies configuration.
 Example — creating a loopback interface:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   name: leaf2-lo0
@@ -257,7 +286,7 @@ spec:
 Example — enabling BGP:
 
 ```yaml
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGP
 metadata:
   name: leaf2-bgp
@@ -287,19 +316,19 @@ The operator supports maintenance actions via an annotation on the Device:
 ```bash
 # Reboot the device
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=reboot
+  wireapi.dev/maintenance=reboot
 
 # Factory reset (erases config, resets phase to Pending)
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=factory-reset
+  wireapi.dev/maintenance=factory-reset
 
 # Re-trigger ZTP provisioning
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=reprovision
+  wireapi.dev/maintenance=reprovision
 
 # Reset phase to Pending (recover from Failed without device-side action)
 kubectl annotate device leaf2 \
-  networking.metal.ironcore.dev/maintenance=reset-phase
+  wireapi.dev/maintenance=reset-phase
 ```
 
 The annotation is removed automatically after the operation succeeds. Failed
@@ -318,8 +347,8 @@ kubectl patch device leaf2 --type merge -p '{"spec":{"paused":true}}'
 
 | Symptom                            | Check                                                                                               |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Device stuck in `Pending`          | Verify `spec.provisioning` is set and the provider supports provisioning.                           |
+| Device stuck in `Pending`          | Verify the Device is being reconciled and check its status conditions.                                |
 | Device stuck in `Provisioning`     | Ensure the device can reach the operator's provisioning HTTP port. Check the device serial matches. |
-| `Failed` phase                     | Inspect `status.provisioning[].error`. Use `reset-phase` annotation after fixing the root cause.    |
+| `Failed` phase                     | Verify the provider supports provisioning and inspect `status.provisioning[].error`. Use `reset-phase` after fixing the root cause. |
 | `Ready=Unknown`, `Reachable=False` | Verify network connectivity, credentials, and TLS configuration.                                    |
 | Ports not populated                | Ports refresh after reboot detection. Check `status.lastRebootTime`.                                |

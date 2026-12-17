@@ -17,7 +17,7 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "nx" "context" $) }}.cisco-bordergateway-viewer-role
 rules:
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - bordergateways
   verbs:
@@ -25,7 +25,7 @@ rules:
   - list
   - watch
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - bordergateways/status
   verbs:

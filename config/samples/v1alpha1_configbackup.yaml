@@ -1,4 +1,4 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConfigBackup
 metadata:
   name: local-backup
@@ -13,7 +13,7 @@ spec:
   storageThreshold:
     minFreePercent: 10
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConfigBackup
 metadata:
   name: startup-backup
@@ -22,7 +22,7 @@ spec:
     name: leaf1
   type: Startup
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: ConfigBackup
 metadata:
   name: remote-backup

@@ -56,7 +56,7 @@ func TypedLocalObjectRefFromObject(obj client.Object) *TypedLocalObjectReference
 }
 
 // SecretReference represents a Secret Reference. It has enough information to retrieve a Secret
-// in any namespace.
+// in the referencing object's namespace.
 // +structType=atomic
 type SecretReference struct {
 	// Name is unique within a namespace to reference a secret resource.
@@ -64,13 +64,6 @@ type SecretReference struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
-
-	// Namespace defines the space within which the secret name must be unique.
-	// If omitted, the namespace of the object being reconciled will be used.
-	// +optional
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	Namespace string `json:"namespace,omitempty"`
 }
 
 // SecretKeySelector contains enough information to select a key of a Secret.
@@ -88,7 +81,7 @@ type SecretKeySelector struct {
 }
 
 // ConfigMapReference represents a ConfigMap Reference. It has enough information to retrieve a ConfigMap
-// in any namespace.
+// in the referencing object's namespace.
 // +structType=atomic
 type ConfigMapReference struct {
 	// Name is unique within a namespace to reference a configmap resource.
@@ -96,13 +89,6 @@ type ConfigMapReference struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
-
-	// Namespace defines the space within which the configmap name must be unique.
-	// If omitted, the namespace of the object being reconciled will be used.
-	// +optional
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	Namespace string `json:"namespace,omitempty"`
 }
 
 // ConfigMapKeySelector contains enough information to select a key of a ConfigMap.

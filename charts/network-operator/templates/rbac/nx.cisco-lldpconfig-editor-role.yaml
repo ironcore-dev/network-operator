@@ -17,7 +17,7 @@ metadata:
   name: {{ include "network-operator.resourceName" (dict "suffix" "nx" "context" $) }}.cisco-lldpconfig-editor-role
 rules:
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - lldpconfigs
   verbs:
@@ -29,7 +29,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - nx.cisco.networking.metal.ironcore.dev
+  - nx.cisco.wireapi.dev
   resources:
   - lldpconfigs/status
   verbs:

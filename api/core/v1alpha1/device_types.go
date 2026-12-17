@@ -341,11 +341,6 @@ func (d *Device) GetSecretRefs() []SecretReference {
 			refs = append(refs, d.Spec.Endpoint.TLS.Certificate.SecretRef)
 		}
 	}
-	for i := range refs {
-		if refs[i].Namespace == "" {
-			refs[i].Namespace = d.Namespace
-		}
-	}
 	return refs
 }
 

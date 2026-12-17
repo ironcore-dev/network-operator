@@ -1,4 +1,4 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGP
 metadata:
   labels:
@@ -10,7 +10,7 @@ spec:
     name: leaf1
   # See ./cisco/nx/v1alpha1_bgpconfig.yaml
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: BGPConfig
   #   name: bgpconfig-adv-pip
   asNumber: 65000
@@ -35,7 +35,7 @@ spec:
       routeTargetPolicy:
         retainAll: true
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGP
 metadata:
   labels:
@@ -47,7 +47,7 @@ spec:
     name: leaf1
   # See ./cisco/nx/v1alpha1_bgpconfig.yaml
   # providerConfigRef:
-  #   apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: BGPConfig
   #   name: bgpconfig-export-gw
   vrfRef:
@@ -58,7 +58,7 @@ spec:
     ipv4Unicast:
       enabled: true
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGP
 metadata:
   labels:
@@ -88,7 +88,7 @@ spec:
         routingPolicyRef:
           name: bgp-import-policy
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGP
 metadata:
   labels:

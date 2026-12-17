@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,54 +100,100 @@ func (m *MockProvider) Reprovision(ctx context.Context, conn *deviceutil.Connect
 
 func TestGetClientIP(t *testing.T) {
 	tests := []struct {
-		name         string
-		setupRequest func(*http.Request)
-		expectedIP   string
+		name           string
+		remoteAddr     string
+		forwarded      []string
+		realIP         string
+		trustedProxies []string
+		expectedIP     string
+		expectedErr    string
 	}{
 		{
-			name: "extract IP from X-Forwarded-For header with single IP",
-			setupRequest: func(req *http.Request) {
-				req.Header.Set("X-Forwarded-For", "192.168.1.100")
-			},
-			expectedIP: "192.168.1.100",
-		},
-		{
-			name: "extract first IP from X-Forwarded-For header with multiple IPs",
-			setupRequest: func(req *http.Request) {
-				req.Header.Set("X-Forwarded-For", "192.168.1.100, 10.0.0.1, 172.16.0.1")
-			},
-			expectedIP: "192.168.1.100",
-		},
-		{
-			name: "extract IP from X-Real-IP header",
-			setupRequest: func(req *http.Request) {
-				req.Header.Set("X-Real-IP", "192.168.1.200")
-			},
-			expectedIP: "192.168.1.200",
-		},
-		{
-			name: "extract IP from RemoteAddr as fallback",
-			setupRequest: func(req *http.Request) {
-				req.RemoteAddr = "192.168.1.50:12345"
-			},
+			name:       "ignore forwarded headers by default",
+			remoteAddr: "192.168.1.50:12345",
+			forwarded:  []string{"192.168.1.100"},
+			realIP:     "192.168.1.100",
 			expectedIP: "192.168.1.50",
 		},
 		{
-			name: "prioritize X-Forwarded-For over X-Real-IP",
-			setupRequest: func(req *http.Request) {
-				req.Header.Set("X-Forwarded-For", "192.168.1.100")
-				req.Header.Set("X-Real-IP", "192.168.1.200")
-			},
-			expectedIP: "192.168.1.100",
+			name:           "ignore headers from an untrusted peer",
+			remoteAddr:     "192.168.1.50:12345",
+			forwarded:      []string{"192.168.1.100"},
+			realIP:         "192.168.1.100",
+			trustedProxies: []string{"10.0.0.0/24"},
+			expectedIP:     "192.168.1.50",
+		},
+		{
+			name:           "extract IP through a trusted proxy",
+			remoteAddr:     "10.0.0.2:12345",
+			forwarded:      []string{" 192.168.1.100 "},
+			realIP:         "192.168.1.200",
+			trustedProxies: []string{"10.0.0.0/24"},
+			expectedIP:     "192.168.1.100",
+		},
+		{
+			name:           "skip trusted hops and ignore spoofed prefix",
+			remoteAddr:     "10.0.0.2:12345",
+			forwarded:      []string{"192.168.1.100", "192.168.1.50, 10.0.0.1"},
+			trustedProxies: []string{"10.0.0.0/24"},
+			expectedIP:     "192.168.1.50",
+		},
+		{
+			name:           "trust all IPv4 and IPv6 proxies explicitly",
+			remoteAddr:     "[2001:db8::2]:12345",
+			forwarded:      []string{"192.168.1.100, 2001:db8::1"},
+			trustedProxies: []string{"0.0.0.0/0", "::/0"},
+			expectedIP:     "192.168.1.100",
+		},
+		{
+			name:           "extract real IP from a trusted peer",
+			remoteAddr:     "10.0.0.2:12345",
+			realIP:         " 192.168.1.200 ",
+			trustedProxies: []string{"10.0.0.0/24"},
+			expectedIP:     "192.168.1.200",
+		},
+		{
+			name:           "support IPv6 proxies and clients",
+			remoteAddr:     "[2001:db8:1::2]:12345",
+			forwarded:      []string{"2001:db8:2::1, 2001:db8:1::1"},
+			trustedProxies: []string{"2001:db8:1::/64"},
+			expectedIP:     "2001:db8:2::1",
+		},
+		{
+			name:           "normalize IPv4 mapped IPv6 addresses",
+			remoteAddr:     "[::ffff:10.0.0.2]:12345",
+			forwarded:      []string{"::ffff:192.168.1.100, ::ffff:10.0.0.1"},
+			trustedProxies: []string{"10.0.0.0/24"},
+			expectedIP:     "192.168.1.100",
+		},
+		{
+			name:           "reject malformed forwarded hop without real IP fallback",
+			remoteAddr:     "10.0.0.2:12345",
+			forwarded:      []string{"192.168.1.100, invalid"},
+			realIP:         "192.168.1.100",
+			trustedProxies: []string{"10.0.0.0/24"},
+			expectedErr:    "Failed to parse forwarded address",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", http.NoBody)
-			tt.setupRequest(req)
+			req.RemoteAddr = tt.remoteAddr
+			for _, forwarded := range tt.forwarded {
+				req.Header.Add("X-Forwarded-For", forwarded)
+			}
+			req.Header.Set("X-Real-IP", tt.realIP)
+			server := &HTTPServer{}
+			for _, cidr := range tt.trustedProxies {
+				server.TrustedProxies = append(server.TrustedProxies, netip.MustParsePrefix(cidr))
+			}
 
-			ip, err := getClientIP(req)
+			ip, err := server.getClientIP(req)
+			if tt.expectedErr != "" {
+				require.ErrorContains(t, err, tt.expectedErr)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedIP, ip)
 		})
@@ -387,6 +434,8 @@ func TestHandleProvisioningRequest(t *testing.T) {
 		name             string
 		serial           string
 		remoteAddr       string
+		forwardedFor     string
+		trustedProxies   []netip.Prefix
 		device           *v1alpha1.Device
 		secret           *corev1.Secret
 		validateSourceIP bool
@@ -458,7 +507,9 @@ func TestHandleProvisioningRequest(t *testing.T) {
 		{
 			name:             "successfully return provisioning configuration",
 			serial:           "ABC123",
-			remoteAddr:       "192.168.1.100:12345",
+			remoteAddr:       "10.0.0.2:12345",
+			forwardedFor:     "192.168.1.100, 10.0.0.1",
+			trustedProxies:   []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
 			device:           testDevice.DeepCopy(),
 			secret:           testSecret.DeepCopy(),
 			validateSourceIP: true,
@@ -486,6 +537,7 @@ func TestHandleProvisioningRequest(t *testing.T) {
 			if tt.remoteAddr != "" {
 				req.RemoteAddr = tt.remoteAddr
 			}
+			req.Header.Set("X-Forwarded-For", tt.forwardedFor)
 
 			clientBuilder := fake.NewClientBuilder().WithScheme(scheme.Scheme)
 			if tt.device != nil {
@@ -500,6 +552,7 @@ func TestHandleProvisioningRequest(t *testing.T) {
 				Client:           k8sClient,
 				Logger:           klog.NewKlogr(),
 				ValidateSourceIP: tt.validateSourceIP,
+				TrustedProxies:   tt.trustedProxies,
 			}
 
 			rr := httptest.NewRecorder()

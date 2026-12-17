@@ -1,5 +1,5 @@
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: RoutingPolicy
 metadata:
   labels:
@@ -94,7 +94,7 @@ spec:
       actions:
         routeDisposition: AcceptRoute
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: PrefixSet
 metadata:
   labels:
@@ -113,7 +113,7 @@ spec:
     - sequence: 30
       prefix: 192.168.0.0/16
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: PrefixSet
 metadata:
   labels:
@@ -130,7 +130,7 @@ spec:
     - sequence: 20
       prefix: 203.0.113.0/24
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: PrefixSet
 metadata:
   labels:
@@ -148,7 +148,7 @@ spec:
         min: 25
         max: 32
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: CommunitySet
 metadata:
   labels:
@@ -166,7 +166,7 @@ spec:
     - sequence: 10
       regex: "65001:[0-9]+"
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: CommunitySet
 metadata:
   labels:
@@ -184,7 +184,7 @@ spec:
     - sequence: 15
       regex: "65300:[0-9]+"
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: RoutingPolicy
 metadata:
   labels:

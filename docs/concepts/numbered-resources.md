@@ -44,7 +44,7 @@ The example below creates an `IndexPool` covering the private-use ASN ranges def
 [RFC 6996](https://datatracker.ietf.org/doc/html/rfc6996):
 
 ```yaml
-apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+apiVersion: pool.wireapi.dev/v1alpha1
 kind: IndexPool
 metadata:
   name: asn-pool
@@ -108,7 +108,7 @@ allocating a new value.
 The example below creates a claim against the `asn-pool` defined above:
 
 ```yaml
-apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+apiVersion: pool.wireapi.dev/v1alpha1
 kind: Claim
 metadata:
   name: leaf1-asn
@@ -150,22 +150,22 @@ allocation object with a specific value. To allow a `Claim` to bind to it, the a
 object must:
 
 1. Have a `spec.claimRef` with the `name` of the expected claim.
-2. Carry the `pool.networking.metal.ironcore.dev/allow-binding` annotation.
+2. Carry the `pool.wireapi.dev/allow-binding` annotation.
 
 When the claim controller finds an allocation whose `claimRef.name` matches but whose UID is
 stale (or empty), and the annotation is present, it updates the UID to bind the allocation to
 the current claim.
 
 ```yaml
-apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+apiVersion: pool.wireapi.dev/v1alpha1
 kind: Index
 metadata:
   name: asn-pool-65001
   annotations:
-    pool.networking.metal.ironcore.dev/allow-binding: "true"
+    pool.wireapi.dev/allow-binding: "true"
 spec:
   poolRef:
-    apiVersion: pool.networking.metal.ironcore.dev/v1alpha1
+    apiVersion: pool.wireapi.dev/v1alpha1
     kind: IndexPool
     name: asn-pool
   index: 65001

@@ -1,10 +1,10 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: VRF
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: leaf1-vrfvpckeepalive
 spec:
   deviceRef:
@@ -12,13 +12,13 @@ spec:
   name: VPC_KEEPALIVE
   description: VRF for vPC Keepalive
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-30
 spec:
   deviceRef:
@@ -34,7 +34,7 @@ spec:
   vrfRef:
     name: leaf1-vrfvpckeepalive
 ---
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: InterfaceConfig
 metadata:
   labels:
@@ -47,19 +47,19 @@ spec:
   bufferBoost:
     enabled: false
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-31
 spec:
   deviceRef:
     name: leaf1
   providerConfigRef:
-    apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+    apiVersion: nx.cisco.wireapi.dev/v1alpha1
     kind: InterfaceConfig
     name: vpc-peer-link
   name: eth1/31
@@ -70,19 +70,19 @@ spec:
   switchport:
     mode: Trunk
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: eth1-32
 spec:
   deviceRef:
     name: leaf1
   providerConfigRef:
-    apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+    apiVersion: nx.cisco.wireapi.dev/v1alpha1
     kind: InterfaceConfig
     name: vpc-peer-link
   name: eth1/32
@@ -93,19 +93,19 @@ spec:
   switchport:
     mode: Trunk
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: po1
 spec:
   deviceRef:
     name: leaf1
   providerConfigRef:
-    apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+    apiVersion: nx.cisco.wireapi.dev/v1alpha1
     kind: InterfaceConfig
     name: vpc-peer-link
   name: po1
@@ -122,13 +122,13 @@ spec:
       - name: eth1-31
       - name: eth1-32
 ---
-apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
 kind: VPCDomain
 metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-    networking.metal.ironcore.dev/device-name: leaf1
+    wireapi.dev/device-name: leaf1
   name: leaf1-vpcdomain
 spec:
   deviceRef:

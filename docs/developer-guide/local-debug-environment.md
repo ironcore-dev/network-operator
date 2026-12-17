@@ -17,7 +17,7 @@ This sets `DEBUG=true` and runs `make tilt-up`, which creates the Kind cluster i
 
 - Scales the `network-operator-controller-manager` Deployment to `replicas: 0`, freeing the cluster to be reconciled by your locally running manager instead.
 - Applies the `Device` sample verbatim (skipping the `host.docker.internal` address rewrite used by the normal in-cluster flow).
-- Update the `config/samples/device_v1alpha1_device.yaml` file to point to a real device on your network to test against a real device.
+- Update the `config/samples/v1alpha1_device.yaml` file to point to a real device on your network to test against a real device. Set its `spec.provider` to the provider for your platform.
 
 Everything else — CRDs, cert-manager, Prometheus, and the manually triggered sample resources — is deployed exactly as in a normal `make tilt-up` run.
 
@@ -39,8 +39,6 @@ With Tilt running, start the manager from your IDE. In VS Code, add a launch con
   "args": [
     "--max-concurrent-reconciles",
     "10",
-    "--provider",
-    "openconfig",
     "--requeue-interval",
     "30s"
   ]
@@ -51,6 +49,6 @@ Key settings:
 
 - `KUBECONFIG` points at the Kind cluster (export the kubeconfig with `kind get kubeconfig --name network-operator > .vscode/network-kind.kubeconfig`).
 - `ENABLE_WEBHOOKS=false` — webhooks require the in-cluster certificate setup, so they are disabled when debugging locally.
-- `--provider`, `--max-concurrent-reconciles`, and `--requeue-interval` match the flags the in-cluster manager runs with. Adjust `--provider` to the platform you are targeting.
+- `--max-concurrent-reconciles` and `--requeue-interval` match the flags the in-cluster manager runs with.
 
 Pick this configuration in the **Run and Debug** view and start it. Set breakpoints in the controller or provider code and trigger a sample resource in the Tilt UI to hit them.

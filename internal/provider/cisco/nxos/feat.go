@@ -13,6 +13,12 @@ var (
 // FeatureDHCP is the NX-OS feature name for DHCP.
 const FeatureDHCP = "dhcp"
 
+// FeatureEVPN is the NX-OS feature name for EVPN ("nv overlay evpn").
+const FeatureEVPN = "evpn"
+
+// FeatureNVO is the NX-OS feature name for NV Overlay ("feature nv overlay").
+const FeatureNVO = "nvo"
+
 // Feature represents a dynamic feature configuration on a NX-OS device.
 type Feature struct {
 	Name    string  `json:"-"`

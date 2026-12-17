@@ -6,6 +6,7 @@ package nxos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -437,4 +438,217 @@ func TestNDCtrlFlags(t *testing.T) {
 	if err := f.UnmarshalText([]byte("redirects,bogus")); err == nil {
 		t.Error("UnmarshalText did not reject an unknown flag")
 	}
+}
+
+func collectPaths(b *gnmiext.SetBuilder) []string {
+	var paths []string
+	b.Split(func(el gnmiext.DataElement) bool {
+		paths = append(paths, el.XPath())
+		return false
+	})
+	return paths
+}
+
+func TestEnsureInterfaceCoreTracking(t *testing.T) {
+	evpnPath := (&Feature{Name: FeatureEVPN}).XPath()
+	nvoPath := (&Feature{Name: FeatureNVO}).XPath()
+	mhPath := (&MultihomingState{}).XPath()
+	physPath := (&PhysIf{ID: "eth1/34"}).XPath()
+
+	physIntf := &corev1alpha1.Interface{
+		Spec: corev1alpha1.InterfaceSpec{
+			Name:       "eth1/34",
+			Type:       corev1alpha1.InterfaceTypePhysical,
+			AdminState: corev1alpha1.AdminStateUp,
+		},
+	}
+
+	enabledCfg, err := provider.NewProviderConfig(&nxv1alpha1.InterfaceConfig{
+		Spec: nxv1alpha1.InterfaceConfigSpec{
+			EVPNMultihoming: &nxv1alpha1.EVPNMultihoming{CoreTracking: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewProviderConfig() error = %v", err)
+	}
+	enabledReq := &provider.EnsureInterfaceRequest{
+		Interface:      physIntf,
+		ProviderConfig: enabledCfg,
+	}
+
+	t.Run("activates EVPN, NVO, multihoming, then interface in order", func(t *testing.T) {
+		var batches [][]gnmiext.DataElement
+		client := &gnmiext.ClientMock{
+			GetConfigFunc: func(_ context.Context, _ ...gnmiext.DataElement) error { return gnmiext.ErrNil },
+			DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
+				var els []gnmiext.DataElement
+				b.Split(func(el gnmiext.DataElement) bool {
+					els = append(els, el)
+					return false
+				})
+				if len(els) > 0 {
+					batches = append(batches, els)
+				}
+				return nil
+			},
+		}
+		p := &Provider{client: client}
+
+		if err := p.EnsureInterface(t.Context(), enabledReq); err != nil {
+			t.Fatalf("EnsureInterface() error = %v", err)
+		}
+		if len(batches) < 3 {
+			t.Fatalf("non-empty Do() calls = %d, want at least 3", len(batches))
+		}
+
+		// Batch 0: EVPN and NVO feature activations.
+		gotFeatures := make([]string, len(batches[0]))
+		for i, el := range batches[0] {
+			gotFeatures[i] = el.XPath()
+		}
+		if !slices.Equal(gotFeatures, []string{evpnPath, nvoPath}) {
+			t.Errorf("batch[0] paths = %v, want [%s %s]", gotFeatures, evpnPath, nvoPath)
+		}
+
+		// Batch 1: global multihoming state patch only (preserves sibling fields).
+		if len(batches[1]) != 1 || batches[1][0].XPath() != mhPath {
+			t.Fatalf("batch[1] = %v, want single %s", batches[1], mhPath)
+		}
+		mhJSON, err := json.Marshal(batches[1][0])
+		if err != nil {
+			t.Fatalf("json.Marshal(MultihomingState) error = %v", err)
+		}
+		if string(mhJSON) != `{"state":"enabled"}` {
+			t.Errorf("MultihomingState JSON = %s, want %s", mhJSON, `{"state":"enabled"}`)
+		}
+
+		// Batch 2: physical interface with core-tracking enabled.
+		var gotPhys *PhysIf
+		for _, el := range batches[2] {
+			if phys, ok := el.(*PhysIf); ok {
+				gotPhys = phys
+			}
+		}
+		if gotPhys == nil || gotPhys.XPath() != physPath {
+			t.Fatalf("batch[2] missing PhysIf %s", physPath)
+		}
+		if gotPhys.ESICoreTrackingItems == nil || gotPhys.ESICoreTrackingItems.CoreTracking != AdminStEnabled {
+			t.Errorf("ESICoreTrackingItems = %+v, want enabled", gotPhys.ESICoreTrackingItems)
+		}
+	})
+
+	t.Run("absent evpnMultihoming or coreTracking false does not activate global features", func(t *testing.T) {
+		disabledCfg, err := provider.NewProviderConfig(&nxv1alpha1.InterfaceConfig{
+			Spec: nxv1alpha1.InterfaceConfigSpec{
+				EVPNMultihoming: &nxv1alpha1.EVPNMultihoming{CoreTracking: false},
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewProviderConfig() error = %v", err)
+		}
+		cases := []struct {
+			name string
+			cfg  *provider.ProviderConfig
+		}{
+			{name: "absent", cfg: nil},
+			{name: "disabled", cfg: disabledCfg},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				var paths []string
+				client := &gnmiext.ClientMock{
+					GetConfigFunc: func(_ context.Context, _ ...gnmiext.DataElement) error { return gnmiext.ErrNil },
+					DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
+						paths = append(paths, collectPaths(b)...)
+						return nil
+					},
+				}
+				p := &Provider{client: client}
+
+				req := &provider.EnsureInterfaceRequest{
+					Interface:      physIntf,
+					ProviderConfig: tc.cfg,
+				}
+				if err := p.EnsureInterface(t.Context(), req); err != nil {
+					t.Fatalf("EnsureInterface() error = %v", err)
+				}
+				for _, path := range []string{evpnPath, nvoPath, mhPath} {
+					if slices.Contains(paths, path) {
+						t.Errorf("EnsureInterface() unexpectedly wrote %s", path)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("feature activation failure stops multihoming and interface writes", func(t *testing.T) {
+		wantErr := errors.New("feature activation failed")
+		var paths []string
+		client := &gnmiext.ClientMock{
+			GetConfigFunc: func(_ context.Context, _ ...gnmiext.DataElement) error { return gnmiext.ErrNil },
+			DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
+				ps := collectPaths(b)
+				paths = append(paths, ps...)
+				if slices.Contains(ps, evpnPath) {
+					return wantErr
+				}
+				return nil
+			},
+		}
+		p := &Provider{client: client}
+
+		err := p.EnsureInterface(t.Context(), enabledReq)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("EnsureInterface() error = %v, want %v", err, wantErr)
+		}
+		if slices.Contains(paths, mhPath) || slices.Contains(paths, physPath) {
+			t.Errorf("EnsureInterface() wrote %v after feature failure", paths)
+		}
+	})
+
+	t.Run("multihoming activation failure stops interface writes", func(t *testing.T) {
+		wantErr := errors.New("multihoming activation failed")
+		var paths []string
+		client := &gnmiext.ClientMock{
+			GetConfigFunc: func(_ context.Context, _ ...gnmiext.DataElement) error { return gnmiext.ErrNil },
+			DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
+				ps := collectPaths(b)
+				paths = append(paths, ps...)
+				if slices.Contains(ps, mhPath) {
+					return wantErr
+				}
+				return nil
+			},
+		}
+		p := &Provider{client: client}
+
+		err := p.EnsureInterface(t.Context(), enabledReq)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("EnsureInterface() error = %v, want %v", err, wantErr)
+		}
+		if slices.Contains(paths, physPath) {
+			t.Errorf("EnsureInterface() wrote %s after multihoming failure", physPath)
+		}
+	})
+
+	t.Run("deleting interface does not disable global EVPN, NVO, or multihoming", func(t *testing.T) {
+		var paths []string
+		client := &gnmiext.ClientMock{
+			GetConfigFunc: func(_ context.Context, _ ...gnmiext.DataElement) error { return gnmiext.ErrNil },
+			DoFunc: func(_ context.Context, b *gnmiext.SetBuilder) error {
+				paths = append(paths, collectPaths(b)...)
+				return nil
+			},
+		}
+		p := &Provider{client: client}
+
+		if err := p.DeleteInterface(t.Context(), &provider.DeleteInterfaceRequest{Interface: physIntf}); err != nil {
+			t.Fatalf("DeleteInterface() error = %v", err)
+		}
+		for _, path := range []string{evpnPath, nvoPath, mhPath} {
+			if slices.Contains(paths, path) {
+				t.Errorf("DeleteInterface() unexpectedly touched %s", path)
+			}
+		}
+	})
 }

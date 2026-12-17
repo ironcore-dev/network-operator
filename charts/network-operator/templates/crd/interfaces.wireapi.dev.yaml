@@ -1,0 +1,771 @@
+{{- if .Values.crd.enabled }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: interfaces.wireapi.dev
+spec:
+  group: wireapi.dev
+  names:
+    kind: Interface
+    listKind: InterfaceList
+    plural: interfaces
+    shortNames:
+    - int
+    singular: interface
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.name
+      name: Interface
+      type: string
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .spec.deviceRef.name
+      name: Device
+      type: string
+    - jsonPath: .spec.adminState
+      name: Admin State
+      type: string
+    - jsonPath: .spec.description
+      name: Description
+      priority: 1
+      type: string
+    - jsonPath: .spec.mtu
+      name: MTU
+      priority: 1
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Configured")].status
+      name: Configured
+      priority: 1
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Operational")].status
+      name: Operational
+      priority: 1
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Paused")].status
+      name: Paused
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Interface is the Schema for the interfaces API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              Specification of the desired state of the resource.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+            properties:
+              adminState:
+                default: Up
+                description: AdminState indicates whether the interface is administratively
+                  up or down.
+                enum:
+                - Up
+                - Down
+                type: string
+              aggregation:
+                description: |-
+                  Aggregation defines the aggregation (bundle) configuration for the interface.
+                  This is only applicable for interfaces of type Aggregate.
+                properties:
+                  controlProtocol:
+                    default:
+                      mode: Active
+                    description: ControlProtocol defines the lacp configuration for
+                      the aggregate interface.
+                    properties:
+                      mode:
+                        description: Mode defines the LACP mode for the aggregate
+                          interface.
+                        enum:
+                        - Active
+                        - Passive
+                        - Static
+                        type: string
+                    required:
+                    - mode
+                    type: object
+                  memberInterfaceRefs:
+                    description: MemberInterfaceRefs is a list of interface references
+                      that are part of the aggregate interface.
+                    items:
+                      description: |-
+                        LocalObjectReference contains enough information to locate a
+                        referenced object inside the same namespace.
+                      properties:
+                        name:
+                          description: |-
+                            Name of the referent.
+                            More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    maxItems: 32
+                    minItems: 1
+                    type: array
+                  multichassis:
+                    description: Multichassis defines the multichassis configuration
+                      for the aggregate interface.
+                    properties:
+                      enabled:
+                        default: true
+                        description: Enabled indicates whether the aggregate interface
+                          is part of a multichassis setup.
+                        type: boolean
+                      id:
+                        description: ID is the multichassis identifier.
+                        maximum: 4094
+                        minimum: 1
+                        type: integer
+                    required:
+                    - enabled
+                    - id
+                    type: object
+                required:
+                - memberInterfaceRefs
+                type: object
+              bfd:
+                description: |-
+                  BFD defines the Bidirectional Forwarding Detection configuration for the interface.
+                  BFD is only applicable for Layer 3 interfaces.
+                properties:
+                  desiredMinimumTxInterval:
+                    description: |-
+                      DesiredMinimumTxInterval is the minimum interval between transmission of BFD control
+                      packets that the operator desires. This value is advertised to the peer.
+                      The actual interval used is the maximum of this value and the remote
+                      required-minimum-receive interval value.
+                    pattern: ^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$
+                    type: string
+                  detectionMultiplier:
+                    description: |-
+                      DetectionMultiplier is the number of packets that must be missed to declare
+                      this session as down. The detection interval for the BFD session is calculated
+                      by multiplying the value of the negotiated transmission interval by this value.
+                    format: int32
+                    maximum: 255
+                    minimum: 1
+                    type: integer
+                  enabled:
+                    description: Enabled indicates whether BFD is enabled on the network
+                      object.
+                    type: boolean
+                  requiredMinimumReceive:
+                    description: |-
+                      RequiredMinimumReceive is the minimum interval between received BFD control packets
+                      that this system should support. This value is advertised to the remote peer to
+                      indicate the maximum frequency between BFD control packets that is acceptable
+                      to the local system.
+                    pattern: ^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$
+                    type: string
+                required:
+                - enabled
+                type: object
+              description:
+                description: Description provides a human-readable description of
+                  the interface.
+                maxLength: 255
+                type: string
+              deviceRef:
+                description: |-
+                  DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.
+                  Immutable.
+                properties:
+                  name:
+                    description: |-
+                      Name of the referent.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+                x-kubernetes-validations:
+                - message: DeviceRef is immutable
+                  rule: self == oldSelf
+              encapsulation:
+                description: Encapsulation defines the subinterfaces config for an
+                  L3 interface.
+                properties:
+                  innerTag:
+                    description: |-
+                      InnerTag specifies the inner VLAN ID for QinQ encapsulation.
+                      Only applicable when Type is set to "QinQ".
+                    format: int32
+                    maximum: 4094
+                    minimum: 1
+                    type: integer
+                  outerTag:
+                    description: |-
+                      OuterTag specifies the outer VLAN ID for QinQ encapsulation.
+                      Only applicable when Type is set to "QinQ".
+                    format: int32
+                    maximum: 4094
+                    minimum: 1
+                    type: integer
+                  tag:
+                    format: int32
+                    maximum: 4094
+                    minimum: 1
+                    type: integer
+                  type:
+                    description: EncapType represents the encapsulation type used
+                      for a subinterface.
+                    enum:
+                    - 802.1q
+                    - 802.1ad
+                    type: string
+                required:
+                - type
+                type: object
+                x-kubernetes-validations:
+                - message: tag must be specified for interfaces of type 802.1q
+                  rule: self.type != '802.1q' || has(self.tag)
+                - message: innerTag or outerTag must not be specified for interfaces
+                    of type 802.1q
+                  rule: self.type != '802.1q' || !(has(self.innerTag) || has(self.outerTag))
+                - message: innerTag and outerTag must be specified for interfaces
+                    of type 802.1ad
+                  rule: self.type != '802.1ad' || (has(self.innerTag) && has(self.outerTag))
+                - message: tag must not be specified for interfaces of type 802.1ad
+                  rule: self.type != '802.1ad' || !has(self.tag)
+              ethernet:
+                description: |-
+                  Ethernet defines the ethernet-specific configuration for physical interfaces.
+                  This configuration is only applicable to Physical interfaces.
+                  When omitted, ethernet parameters use their default values (e.g., FEC mode defaults to auto).
+                properties:
+                  fecMode:
+                    description: |-
+                      FECMode specifies the Forward Error Correction mode for the interface.
+                      FEC provides error detection and correction at the physical layer, improving link reliability.
+                      When not specified, the FEC mode defaults to "auto" where the device negotiates the appropriate mode.
+                    enum:
+                    - FC
+                    - RS528
+                    - Disabled
+                    type: string
+                type: object
+              ipv4:
+                description: IPv4 defines the IPv4 configuration for the interface.
+                properties:
+                  addresses:
+                    description: |-
+                      Addresses defines the list of IPv4 addresses assigned to the interface.
+                      The first address in the list is considered the primary address,
+                      and any additional addresses are considered secondary addresses.
+                    items:
+                      format: cidr
+                      type: string
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  anycastGateway:
+                    default: false
+                    description: |-
+                      AnycastGateway enables distributed anycast gateway functionality.
+                      When enabled, this interface uses the virtual MAC configured in the
+                      device's NVE resource for active-active default gateway redundancy.
+                      Only applicable for RoutedVLAN interfaces in EVPN/VXLAN fabrics.
+                    type: boolean
+                  unnumbered:
+                    description: |-
+                      Unnumbered defines the unnumbered interface configuration.
+                      When specified, the interface borrows the IP address from another interface.
+                    properties:
+                      interfaceRef:
+                        description: |-
+                          InterfaceRef is a reference to the interface from which to borrow the IP address.
+                          The referenced interface must exist and have at least one IPv4 address configured.
+                        properties:
+                          name:
+                            description: |-
+                              Name of the referent.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        type: object
+                        x-kubernetes-map-type: atomic
+                    required:
+                    - interfaceRef
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: addresses and unnumbered are mutually exclusive
+                  rule: '!has(self.addresses) || !has(self.unnumbered)'
+                - message: anycastGateway and unnumbered are mutually exclusive
+                  rule: '!has(self.unnumbered) || !self.anycastGateway'
+              ipv6:
+                description: IPv6 defines the IPv6 configuration for the interface.
+                properties:
+                  addresses:
+                    description: |-
+                      Addresses defines the list of global unicast IPv6 addresses assigned to
+                      the interface. Unlike IPv4, all addresses are equal, there is no primary
+                      or secondary distinction.
+                      Link-local addresses cannot be assigned here, they are configured through
+                      UseLinkLocalOnly.
+                    items:
+                      format: cidr
+                      type: string
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  useLinkLocalOnly:
+                    description: |-
+                      UseLinkLocalOnly configures the interface to operate with only its
+                      automatically generated IPv6 link-local address, without assigning a
+                      global address. This is what unnumbered, interface-based BGP peering
+                      requires in order to discover neighbours over their link-local address.
+                    type: boolean
+                type: object
+                x-kubernetes-validations:
+                - message: either addresses or useLinkLocalOnly must be specified
+                  rule: has(self.addresses) || (has(self.useLinkLocalOnly) && self.useLinkLocalOnly)
+                - message: addresses and useLinkLocalOnly are mutually exclusive
+                  rule: '!has(self.addresses) || !has(self.useLinkLocalOnly) || !self.useLinkLocalOnly'
+              mtu:
+                description: MTU (Maximum Transmission Unit) specifies the size of
+                  the largest packet that can be sent over the interface.
+                format: int32
+                maximum: 9216
+                minimum: 576
+                type: integer
+              name:
+                description: Name is the name of the interface.
+                maxLength: 255
+                minLength: 1
+                type: string
+                x-kubernetes-validations:
+                - message: Name is immutable
+                  rule: self == oldSelf
+              parentInterfaceRef:
+                description: |-
+                  ParentInterfaceRef is a reference to the parent interface for this subinterface.
+                  Required if the interface type is Subinterface. Must not be set for other interface types.
+                properties:
+                  name:
+                    description: |-
+                      Name of the referent.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+              providerConfigRef:
+                description: |-
+                  ProviderConfigRef is a reference to a resource holding the provider-specific configuration of this interface.
+                  This reference is used to link the Interface to its provider-specific configuration.
+                properties:
+                  apiVersion:
+                    description: APIVersion is the api group version of the resource
+                      being referenced.
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?([a-z0-9]([-a-z0-9]*[a-z0-9])?)$
+                    type: string
+                  kind:
+                    description: |-
+                      Kind of the resource being referenced.
+                      Kind must consist of alphanumeric characters or '-', start with an alphabetic character, and end with an alphanumeric character.
+                    maxLength: 63
+                    minLength: 1
+                    pattern: ^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$
+                    type: string
+                  name:
+                    description: |-
+                      Name of the resource being referenced.
+                      Name must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character.
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                    type: string
+                required:
+                - apiVersion
+                - kind
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+              switchport:
+                description: |-
+                  Switchport defines the switchport configuration for the interface.
+                  This is only applicable for Ethernet and Aggregate interfaces.
+                properties:
+                  accessVlan:
+                    description: |-
+                      AccessVlan specifies the VLAN ID for access mode switchports.
+                      Only applicable when Mode is set to "Access".
+                    format: int32
+                    maximum: 4094
+                    minimum: 1
+                    type: integer
+                  allowedVlans:
+                    description: |-
+                      AllowedVlans is the exact list of VLAN ID ranges allowed on the trunk port.
+                      Each entry is an inclusive range string like "100..200". For compatibility,
+                      a single integer like 100 is also accepted and treated as "100..100".
+                      If not specified and AllowedVlansMode is Exact, all VLANs (1-4094) are allowed.
+                      Must be omitted when AllowedVlansMode is Unmanaged.
+                      Only applicable when Mode is set to "Trunk".
+                    items:
+                      pattern: ^[0-9]+(\.\.[0-9]+)?$
+                      type: string
+                      x-kubernetes-int-or-string: true
+                    minItems: 1
+                    type: array
+                  allowedVlansMode:
+                    default: Exact
+                    description: |-
+                      AllowedVlansMode defines how trunk allowed VLANs are managed.
+                      When omitted, the mode is Exact.
+                      Exact means the operator owns the complete allowed VLAN list.
+                      Unmanaged means the operator does not change the allowed VLAN list.
+                      Only applicable when Mode is set to "Trunk".
+                    enum:
+                    - Exact
+                    - Unmanaged
+                    type: string
+                  mode:
+                    description: Mode defines the switchport mode, such as access
+                      or trunk.
+                    enum:
+                    - Access
+                    - Trunk
+                    type: string
+                  nativeVlan:
+                    description: |-
+                      NativeVlan specifies the native VLAN ID for trunk mode switchports.
+                      Only applicable when Mode is set to "Trunk".
+                    format: int32
+                    maximum: 4094
+                    minimum: 1
+                    type: integer
+                required:
+                - mode
+                type: object
+                x-kubernetes-validations:
+                - message: accessVlan must be specified when mode is Access
+                  rule: self.mode != 'Access' || has(self.accessVlan)
+                - message: allowedVlans must be omitted when allowedVlansMode is Unmanaged
+                  rule: '!has(self.allowedVlans) || !has(self.allowedVlansMode) ||
+                    self.allowedVlansMode != ''Unmanaged'''
+              type:
+                description: Type indicates the type of the interface.
+                enum:
+                - Physical
+                - Loopback
+                - Aggregate
+                - RoutedVLAN
+                - Subinterface
+                type: string
+                x-kubernetes-validations:
+                - message: Type is immutable
+                  rule: self == oldSelf
+              vlanRef:
+                description: |-
+                  VlanRef is a reference to the VLAN resource that this interface provides routing for.
+                  This is only applicable for interfaces of type RoutedVLAN.
+                  The referenced VLAN must exist in the same namespace.
+                properties:
+                  name:
+                    description: |-
+                      Name of the referent.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+              vrfRef:
+                description: |-
+                  VrfRef is a reference to the VRF resource that this interface belongs to.
+                  If not specified, the interface will be part of the default VRF.
+                  This is only applicable for Layer 3 interfaces.
+                  The referenced VRF must exist in the same namespace.
+                properties:
+                  name:
+                    description: |-
+                      Name of the referent.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+            required:
+            - deviceRef
+            - name
+            - type
+            type: object
+            x-kubernetes-validations:
+            - message: switchport and ipv4 are mutually exclusive
+              rule: '!has(self.switchport) || !has(self.ipv4)'
+            - message: switchport and ipv6 are mutually exclusive
+              rule: '!has(self.switchport) || !has(self.ipv6)'
+            - message: switchport must not be specified for interfaces of type Loopback
+              rule: self.type != 'Loopback' || !has(self.switchport)
+            - message: unnumbered ipv4 configuration can only be used for interfaces
+                of type Physical
+              rule: self.type == 'Physical' || !has(self.ipv4) || !has(self.ipv4.unnumbered)
+            - message: aggregation must be specified for interfaces of type Aggregate
+              rule: self.type != 'Aggregate' || has(self.aggregation)
+            - message: aggregation must only be specified on interfaces of type Aggregate
+              rule: self.type == 'Aggregate' || !has(self.aggregation)
+            - message: ipv4 must not be specified for Aggregate interfaces with switchport
+                configuration
+              rule: self.type != 'Aggregate' || !has(self.switchport) || !has(self.ipv4)
+            - message: vlanRef must be specified for interfaces of type RoutedVLAN
+              rule: self.type != 'RoutedVLAN' || has(self.vlanRef)
+            - message: vlanRef must only be specified on interfaces of type RoutedVLAN
+              rule: self.type == 'RoutedVLAN' || !has(self.vlanRef)
+            - message: switchport must not be specified for interfaces of type RoutedVLAN
+              rule: self.type != 'RoutedVLAN' || !has(self.switchport)
+            - message: aggregation must not be specified for interfaces of type RoutedVLAN
+              rule: self.type != 'RoutedVLAN' || !has(self.aggregation)
+            - message: anycastGateway can only be enabled for interfaces of type RoutedVLAN
+              rule: self.type == 'RoutedVLAN' || !has(self.ipv4) || !self.ipv4.anycastGateway
+            - message: vrfRef must not be specified for Aggregate interfaces with
+                switchport configuration
+              rule: self.type != 'Aggregate' || !has(self.switchport) || !has(self.vrfRef)
+            - message: vrfRef must not be specified for Physical interfaces with switchport
+                configuration
+              rule: self.type != 'Physical' || !has(self.switchport) || !has(self.vrfRef)
+            - message: bfd must not be specified for Aggregate interfaces with switchport
+                configuration
+              rule: self.type != 'Aggregate' || !has(self.switchport) || !has(self.bfd)
+            - message: encapsulation and parentInterfaceRef must only be specified
+                for subinterfaces
+              rule: self.type == 'Subinterface' || !(has(self.encapsulation) || has(self.parentInterfaceRef))
+            - message: subinterface must not have aggregation, switchport or vlanRef
+                configuration
+              rule: self.type != 'Subinterface' || !(has(self.aggregation) || has(self.switchport)
+                || has(self.vlanRef))
+            - message: encapsulation and parentInterfaceRef must both be specified
+                for subinterfaces
+              rule: self.type != 'Subinterface' || (has(self.encapsulation) && has(self.parentInterfaceRef))
+            - message: bfd must not be specified for interfaces with switchport configuration
+              rule: '!has(self.bfd) || !has(self.switchport)'
+            - message: ethernet configuration must only be specified on interfaces
+                of type Physical
+              rule: self.type == 'Physical' || !has(self.ethernet)
+          status:
+            description: |-
+              Status of the resource. This is set and updated automatically.
+              Read-only.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+            properties:
+              conditions:
+                description: The conditions are a list of status objects that describe
+                  the state of the Interface.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              memberOf:
+                description: |-
+                  MemberOf references the aggregate interface this interface is a member of, if any.
+                  This field only applies to physical interfaces that are part of an aggregate interface.
+                properties:
+                  name:
+                    description: |-
+                      Name of the referent.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+              neighbors:
+                description: |-
+                  Neighbors contains a list of neighbor interfaces connected to this interface and discovered with LLDP.
+                  If a single interface has multiple neighbor adjacencies, we validate each adjacency against the same one label/annotation.
+                items:
+                  description: |-
+                    Neighbor represents an LLDP neighbor discovered on an interface.
+                    It includes the results of the LLDP adjacency validation against the expected neighbor information from the interface's labels or annotations.
+                  properties:
+                    chassisId:
+                      description: |-
+                        ChassisID contains an octet string indicating the specific chassis ID of the neighbor.
+                        Its semantics are defined by the ChassisIDType field.
+                      type: string
+                    chassisIdType:
+                      description: |-
+                        ChassisIDType represents the chassis ID subtype.
+                        Full list of types can be found in IEEE 802.1AB-2016 Table 8-2.
+                      enum:
+                      - ChassisComponent
+                      - InterfaceAlias
+                      - PortComponent
+                      - MACAddress
+                      - NetworkAddress
+                      - InterfaceName
+                      - Local
+                      type: string
+                    expirationTime:
+                      description: |-
+                        ExpirationTime is the time when the LLDP neighbor information expires.
+                        It is calculated based on the TTL.
+                      format: date-time
+                      type: string
+                    portDescription:
+                      description: |-
+                        PortDescription contains the port description of the neighbor port.
+                        If the device supports IETF RFC 2863, this is the `ifDescr`
+                      type: string
+                    portId:
+                      description: |-
+                        PortID contains an octet string indicating the specific port ID of the neighbor.
+                        Its semantics are defined by the PortIDType field.
+                      type: string
+                    portIdType:
+                      description: |-
+                        PortIDType represents the port ID subtype.
+                        Full list of types can be found in IEEE 802.1AB-2016 Table 8-3.
+                      enum:
+                      - InterfaceAlias
+                      - PortComponent
+                      - MACAddress
+                      - NetworkAddress
+                      - InterfaceName
+                      - AgentCircuitID
+                      - Local
+                      type: string
+                    systemDescription:
+                      description: |-
+                        SystemDescription is a textual description of the neighbor, should include hardware and software information
+                        If the device supports IETF RFC 3418, this is the `sysDescr`
+                      type: string
+                    systemName:
+                      description: SystemName is an alpha-numeric string that indicates
+                        the system’s administratively assigned name.
+                      type: string
+                    validation:
+                      description: |-
+                        Validation indicates whether the LLDP neighbor information matches the information in the label or annotations of the interface.
+                        Empty when no validation source (label or annotation) is configured on the interface.
+                      enum:
+                      - NotFound
+                      - Verified
+                      - DeviceMismatch
+                      - PortMismatch
+                      type: string
+                  required:
+                  - chassisId
+                  - chassisIdType
+                  - expirationTime
+                  - portId
+                  - portIdType
+                  type: object
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+{{- end }}

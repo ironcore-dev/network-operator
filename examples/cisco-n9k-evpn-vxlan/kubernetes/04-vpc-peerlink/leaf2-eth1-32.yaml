@@ -1,14 +1,14 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: Interface
 metadata:
   labels:
-    networking.metal.ironcore.dev/role: vpc-peer-link
+    wireapi.dev/role: vpc-peer-link
   name: leaf2-eth1-32
 spec:
   deviceRef:
     name: leaf2
   providerConfigRef:
-    apiVersion: nx.cisco.networking.metal.ironcore.dev/v1alpha1
+    apiVersion: nx.cisco.wireapi.dev/v1alpha1
     kind: InterfaceConfig
     name: spanning-tree-network
   name: eth1/32

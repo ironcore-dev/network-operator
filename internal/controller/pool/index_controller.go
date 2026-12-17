@@ -31,9 +31,9 @@ type IndexReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=indices,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=indices/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=pool.networking.metal.ironcore.dev,resources=indexpools,verbs=get;list;watch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=indices,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=indices/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=pool.wireapi.dev,resources=indexpools,verbs=get;list;watch
 
 func (r *IndexReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {
 	log := ctrl.LoggerFrom(ctx)

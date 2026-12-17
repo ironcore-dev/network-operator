@@ -13,7 +13,7 @@ import (
 
 var (
 	// GroupVersion is group version used to register these objects.
-	GroupVersion = schema.GroupVersion{Group: "pool.networking.metal.ironcore.dev", Version: "v1alpha1"}
+	GroupVersion = schema.GroupVersion{Group: "pool.wireapi.dev", Version: "v1alpha1"}
 
 	// ErrPoolExhausted is returned by Allocate when no free value remains in the pool.
 	ErrPoolExhausted = errors.New("pool is exhausted")
@@ -30,14 +30,14 @@ var (
 
 const (
 	// FinalizerName is the identifier used by pool controllers to perform cleanup before a resource is deleted.
-	FinalizerName = "pool.networking.metal.ironcore.dev/finalizer"
+	FinalizerName = "pool.wireapi.dev/finalizer"
 )
 
 const (
 	// AllowBindingAnnotation permits an allocation object whose claimRef name matches
 	// a Claim but whose UID is stale (e.g. after the Claim was deleted and recreated)
 	// to be rebound by updating the UID to the current Claim.
-	AllowBindingAnnotation = "pool.networking.metal.ironcore.dev/allow-binding"
+	AllowBindingAnnotation = "pool.wireapi.dev/allow-binding"
 )
 
 // Allocated condition — set on Claim; reports whether it has successfully reserved a resource.

@@ -12,6 +12,7 @@ import (
 var (
 	_ gnmiext.DataElement = (*EthernetSegmentItems)(nil)
 	_ gnmiext.DataElement = (*MultihomingItems)(nil)
+	_ gnmiext.DataElement = (*MultihomingState)(nil)
 	_ gnmiext.DataElement = (*EvpnMulticastItems)(nil)
 )
 
@@ -45,6 +46,15 @@ type MultihomingItems struct {
 }
 
 func (*MultihomingItems) XPath() string {
+	return "System/eps-items/multihoming-items"
+}
+
+// MultihomingState represents only the administrative state of global EVPN multihoming.
+type MultihomingState struct {
+	State AdminSt `json:"state"`
+}
+
+func (*MultihomingState) XPath() string {
 	return "System/eps-items/multihoming-items"
 }
 

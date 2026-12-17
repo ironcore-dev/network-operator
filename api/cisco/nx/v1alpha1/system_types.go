@@ -10,6 +10,16 @@ import (
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 )
 
+// SyslogTimestampFormat controls the timestamp granularity in syslog messages.
+// +kubebuilder:validation:Enum=Microseconds;Milliseconds;Seconds
+type SyslogTimestampFormat string
+
+const (
+	SyslogTimestampFormatMicroseconds SyslogTimestampFormat = "Microseconds"
+	SyslogTimestampFormatMilliseconds SyslogTimestampFormat = "Milliseconds"
+	SyslogTimestampFormatSeconds      SyslogTimestampFormat = "Seconds"
+)
+
 // SystemSpec defines the desired state of System
 type SystemSpec struct {
 	// DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.
@@ -56,6 +66,18 @@ type SystemSpec struct {
 	// +optional
 	// +kubebuilder:default={relayServerIdOverrideDisable:false}
 	DHCP DHCP `json:"dhcp,omitzero"`
+
+	// L2RIB groups L2RIB (Layer-2 Routing Information Base) system settings.
+	// Configures duplicate host IP address detection
+	// (CLI: "l2rib dup-host-ip-addr-detection").
+	// This path only exists when the EVPN feature is enabled on the device;
+	// setting it on a device without EVPN is rejected.
+	// +optional
+	L2RIB *L2RIB `json:"l2rib,omitempty"`
+
+	// Syslog groups syslog-related system settings.
+	// +optional
+	Syslog *Syslog `json:"syslog,omitempty"`
 }
 
 // DHCP groups DHCP-related system settings. These require the dhcp feature,
@@ -69,6 +91,50 @@ type DHCP struct {
 	// +optional
 	// +kubebuilder:default=false
 	RelayServerIDOverrideDisable bool `json:"relayServerIdOverrideDisable"`
+}
+
+// L2RIB groups L2RIB duplicate host IP address detection settings,
+// realized as "l2rib dup-host-ip-addr-detection" on the device.
+type L2RIB struct {
+	// Moves is the number of host IP moves allowed within DurationSeconds before
+	// the host IP address is flagged as a duplicate (CLI: num-moves).
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1000
+	// +kubebuilder:default=5
+	Moves int32 `json:"moves"`
+
+	// DurationSeconds is the detection window in seconds during which moves are
+	// counted (CLI: num-moves-interval).
+	// +optional
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=36000
+	// +kubebuilder:default=180
+	DurationSeconds int32 `json:"durationSeconds"`
+
+	// RecoveryTimeoutSeconds is the time in seconds after which a duplicate-marked
+	// host IP address is re-evaluated (CLI: retry-timeout). Minimum is 30.
+	// +optional
+	// +kubebuilder:validation:Minimum=30
+	// +kubebuilder:validation:Maximum=36000
+	// +kubebuilder:default=30
+	RecoveryTimeoutSeconds int32 `json:"recoveryTimeoutSeconds"`
+
+	// RecoveryCount is the number of recovery attempts before the duplicate
+	// detection is considered permanent (CLI: retry-count).
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=3000
+	// +kubebuilder:default=5
+	RecoveryCount int32 `json:"recoveryCount"`
+}
+
+// Syslog groups syslog-related system settings.
+type Syslog struct {
+	// TimestampFormat sets the granularity of timestamps in syslog messages.
+	// +required
+	// +kubebuilder:default=Seconds
+	TimestampFormat SyslogTimestampFormat `json:"timestampFormat"`
 }
 
 // SystemStatus defines the observed state of System.

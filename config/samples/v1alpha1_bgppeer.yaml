@@ -1,4 +1,4 @@
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   labels:
@@ -20,7 +20,7 @@ spec:
       enabled: true
       sendCommunity: Both
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   labels:
@@ -42,7 +42,7 @@ spec:
       enabled: true
       sendCommunity: Both
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   labels:
@@ -67,7 +67,7 @@ spec:
       outboundRoutingPolicyRef:
         name: bgp-import-policy
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   labels:
@@ -89,7 +89,7 @@ spec:
     ipv4Unicast:
       enabled: true
 ---
-apiVersion: networking.metal.ironcore.dev/v1alpha1
+apiVersion: wireapi.dev/v1alpha1
 kind: BGPPeer
 metadata:
   labels:

@@ -52,9 +52,9 @@ type ConsoleConnectionReconciler struct {
 	Recorder events.EventRecorder
 }
 
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=consoleconnections,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=consoleconnections/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=networking.metal.ironcore.dev,resources=consoleconnections/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=consoleconnections,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=consoleconnections/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=consoleconnections/finalizers,verbs=update
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch
 

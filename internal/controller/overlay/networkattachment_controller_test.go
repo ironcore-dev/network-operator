@@ -71,6 +71,13 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
 				g.Expect(controllerutil.ContainsFinalizer(resource, overlayv1alpha1.FinalizerName)).To(BeTrue())
 			}).Should(Succeed())
+
+			By("Verifying the controller sets the encapsulation-id label")
+			Eventually(func(g Gomega) {
+				resource := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				g.Expect(resource.Labels).To(HaveKeyWithValue(overlayv1alpha1.EncapsulationIDLabel, "100"))
+			}).Should(Succeed())
 		})
 	})
 })

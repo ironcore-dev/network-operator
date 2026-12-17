@@ -8,8 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,26 +31,47 @@ var (
 	errInvalidAuthorizationFormat = errors.New("invalid authorization header format")
 )
 
-func getClientIP(r *http.Request) (string, error) {
-	forwarded := r.Header.Get("X-Forwarded-For")
-	if forwarded != "" {
-		// Take the first IP if there are multiple
-		ips := strings.Split(forwarded, ",")
-		return strings.TrimSpace(ips[0]), nil
-	}
-
-	// Check X-Real-IP header
-	realIP := r.Header.Get("X-Real-IP")
-	if realIP != "" {
-		return realIP, nil
-	}
-
-	// Use RemoteAddr as fallback
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+func (s *HTTPServer) getClientIP(r *http.Request) (string, error) {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
 		return "", fmt.Errorf("Failed to parse remote address: %w", err)
 	}
-	return ip, nil
+	ip := peer.Addr().Unmap()
+	if !s.isTrustedProxy(ip) {
+		return ip.String(), nil
+	}
+
+	if forwarded := r.Header.Values("X-Forwarded-For"); len(forwarded) > 0 {
+		// Walk from the trusted peer toward the client; ignore any spoofed prefix.
+		ips := strings.Split(strings.Join(forwarded, ","), ",")
+		for _, hop := range slices.Backward(ips) {
+			ip, err = netip.ParseAddr(strings.TrimSpace(hop))
+			if err != nil {
+				return "", fmt.Errorf("Failed to parse forwarded address: %w", err)
+			}
+			ip = ip.Unmap()
+			if !s.isTrustedProxy(ip) {
+				return ip.String(), nil
+			}
+		}
+		return ip.String(), nil
+	}
+	if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
+		ip, err = netip.ParseAddr(strings.TrimSpace(realIP))
+		if err != nil {
+			return "", fmt.Errorf("Failed to parse real IP address: %w", err)
+		}
+	}
+	return ip.Unmap().String(), nil
+}
+
+func (s *HTTPServer) isTrustedProxy(ip netip.Addr) bool {
+	for _, prefix := range s.TrustedProxies {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func getBearerToken(r *http.Request) (string, error) {
@@ -91,6 +113,7 @@ type HTTPServer struct {
 	Mux              *http.ServeMux
 	Recorder         events.EventRecorder
 	ValidateSourceIP bool
+	TrustedProxies   []netip.Prefix
 	Port             int
 }
 
@@ -185,7 +208,7 @@ func (s *HTTPServer) HandleStatusReport(w http.ResponseWriter, r *http.Request) 
 
 	var report StatusReport
 	if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
-		clientIP, ipErr := getClientIP(r)
+		clientIP, ipErr := s.getClientIP(r)
 		if ipErr != nil {
 			clientIP = "unknown"
 		}
@@ -260,7 +283,7 @@ func (s *HTTPServer) HandleProvisioningRequest(w http.ResponseWriter, r *http.Re
 	}
 
 	if s.ValidateSourceIP {
-		clientIP, err := getClientIP(r)
+		clientIP, err := s.getClientIP(r)
 		if err != nil {
 			s.Logger.Error(err, "Failed to get client IP for validation")
 			http.Error(w, "Failed to determine client IP", http.StatusBadRequest)
