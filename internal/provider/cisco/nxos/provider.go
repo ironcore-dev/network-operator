@@ -949,7 +949,7 @@ func (p *Provider) EnsureBGPPeer(ctx context.Context, req *provider.EnsureBGPPee
 		return p.client.Do(ctx, sb)
 	}
 
-	pe := &BGPPeerAddr{BGPPeer: base, Addr: req.BGPPeer.Spec.Address}
+	pe := &BGPPeerAddr{BGPPeer: base, Addr: peerAddr(&req.BGPPeer.Spec)}
 
 	// eBGP multihop only applies to peers reached at an address; an unnumbered peer is
 	// directly connected by construction.
@@ -1045,11 +1045,9 @@ func bgpPeerAfItems(req *provider.EnsureBGPPeerRequest, rewriteRouteTargetASN bo
 		if policy, ok := req.OutboundRoutingPolicies[afType]; ok {
 			item.RtCtrlPItems.RtCtrlPList.Set(&BGPPeerAfRtCtrlP{Direction: RtCtrlDirectionOut, RtMap: policy})
 		}
-		if t == AddressFamilyL2EVPN {
-			item.RewriteRtAsn = AdminStDisabled
-			if rewriteRouteTargetASN {
-				item.RewriteRtAsn = AdminStEnabled
-			}
+		item.RewriteRtAsn = AdminStDisabled
+		if t == AddressFamilyL2EVPN && rewriteRouteTargetASN {
+			item.RewriteRtAsn = AdminStEnabled
 		}
 		list.Set(item)
 	}
@@ -1073,7 +1071,7 @@ func (p *Provider) DeleteBGPPeer(ctx context.Context, req *provider.DeleteBGPPee
 
 	b := new(BGPPeerAddr)
 	b.VRFName = vrfName
-	b.Addr = req.BGPPeer.Spec.Address
+	b.Addr = peerAddr(&req.BGPPeer.Spec)
 	return p.client.Delete(ctx, b)
 }
 
@@ -1083,7 +1081,6 @@ func (p *Provider) GetPeerStatus(ctx context.Context, req *provider.BGPPeerStatu
 	if req.VRF != nil {
 		ps.VRFName = req.VRF.Spec.Name
 	}
-	ps.Addr = req.BGPPeer.Spec.Address
 
 	// An unnumbered peer has no address of its own: its entry is keyed by the link-local
 	// address learned at runtime, so the whole entry container is retrieved instead.
@@ -1096,21 +1093,28 @@ func (p *Provider) GetPeerStatus(ctx context.Context, req *provider.BGPPeerStatu
 		if err := p.client.GetState(ctx, ents); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 			return provider.BGPPeerStatus{}, err
 		}
-		if len(ents.PeerEntryList) == 0 {
+		if ps = selectPeerEntry(ents.PeerEntryList); ps == nil {
 			return provider.BGPPeerStatus{SessionState: v1alpha1.BGPPeerSessionStateIdle}, nil
 		}
-		// NX-OS models interface peering as dynamic prefix peering, so the interface can
-		// hold an entry per neighbour discovered on the link. The established session is
-		// the one the BGPPeer reports on; without one, any entry describes the state.
-		ps = ents.PeerEntryList[0]
-		for _, ent := range ents.PeerEntryList {
-			if ent.OperSt == BGPPeerOperStEstablished {
-				ps = ent
-				break
+	} else {
+		addr := peerAddr(&req.BGPPeer.Spec)
+		// A prefix peer has no single session: its entries are keyed by the address of each
+		// peer that connected from within the range. Only one session is reported on, and its
+		// prefix counts are not aggregated with those of the other sessions in the range.
+		if pfx := req.BGPPeer.Spec.Prefix; pfx != nil && pfx.IsValid() && !pfx.IsSingleIP() {
+			ents := &BGPPeerPrefixOperItems{VRFName: ps.VRFName, Prefix: addr}
+			if err := p.client.GetState(ctx, ents); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+				return provider.BGPPeerStatus{}, err
+			}
+			if ps = selectPeerEntry(ents.PeerEntryList); ps == nil {
+				return provider.BGPPeerStatus{SessionState: v1alpha1.BGPPeerSessionStateIdle}, nil
+			}
+		} else {
+			ps.Addr = addr
+			if err := p.client.GetState(ctx, ps); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+				return provider.BGPPeerStatus{}, err
 			}
 		}
-	} else if err := p.client.GetState(ctx, ps); err != nil && !errors.Is(err, gnmiext.ErrNil) {
-		return provider.BGPPeerStatus{}, err
 	}
 
 	res := provider.BGPPeerStatus{
@@ -3959,10 +3963,14 @@ func (p *Provider) EnsureBorderGatewaySettings(ctx context.Context, req *BorderG
 		sb.Update(intf.MultisiteIfTracking)
 	}
 
+	addrs := make([]string, len(req.Peers))
+	for i := range req.Peers {
+		// Unnumbered peers get an empty key and match no address-based peer.
+		addrs[i] = peerAddr(&req.Peers[i].BGPPeer.Spec)
+	}
+
 	for _, peer := range peerItems.PeerList {
-		idx := slices.IndexFunc(req.Peers, func(p BorderGatewayPeer) bool {
-			return p.BGPPeer.Spec.Address == peer.Addr
-		})
+		idx := slices.Index(addrs, peer.Addr)
 		if idx == -1 {
 			if peer.PeerType != "" {
 				sb.Delete(&MultisitePeer{Addr: peer.Addr})

@@ -473,6 +473,12 @@ func (p *Provider) EnsureBGPPeer(ctx context.Context, req *provider.EnsureBGPPee
 			Description: "iosxr provider does not support unnumbered BGP peering",
 		})
 	}
+	if req.BGPPeer.Spec.Prefix != nil {
+		return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
+			Field:       "spec.prefix",
+			Description: "iosxr provider does not support dynamic BGP peers",
+		})
+	}
 
 	// Ensure that the BGP instance exists and is configured on the "default" domain
 	bgp := new(BGP)
@@ -609,8 +615,8 @@ func (p *Provider) EnsureBGPPeer(ctx context.Context, req *provider.EnsureBGPPee
 }
 
 func (p *Provider) DeleteBGPPeer(ctx context.Context, req *provider.DeleteBGPPeerRequest) error {
-	// Unnumbered peers are rejected by EnsureBGPPeer, so there is nothing to delete.
-	if req.BGPPeer.Spec.InterfaceRef != nil {
+	// Unnumbered and prefix peers are rejected by EnsureBGPPeer, so there is nothing to delete.
+	if req.BGPPeer.Spec.InterfaceRef != nil || req.BGPPeer.Spec.Prefix != nil {
 		return nil
 	}
 

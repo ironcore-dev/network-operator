@@ -375,8 +375,8 @@ type BGPPeerAfItem struct {
 	Ctrl       PeerAfControl `json:"ctrl"`
 	SendComExt AdminSt       `json:"sendComExt"`
 	SendComStd AdminSt       `json:"sendComStd"`
-	// RewriteRtAsn is only valid for the l2vpn-evpn type, where it is always
-	// present ("enabled" or "disabled"). It is absent for all other SAFIs.
+	// RewriteRtAsn is "enabled" or "disabled" for the l2vpn-evpn type and always "disabled"
+	// for ipv4-ucast and ipv6-ucast, where NX-OS reports it as well.
 	RewriteRtAsn AdminSt       `json:"rewriteRtAsn,omitempty"`
 	Type         AddressFamily `json:"type"`
 
@@ -428,6 +428,34 @@ type BGPPeerIfOperItems struct {
 
 func (p *BGPPeerIfOperItems) XPath() string {
 	return "System/bgp-items/inst-items/dom-items/Dom-list[name=" + p.VRFName + "]/peerif-items/PeerIf-list[id=" + p.ID + "]/ent-items"
+}
+
+// BGPPeerPrefixOperItems holds the peer entries of a prefix (dynamic range) BGP peer. The
+// entries are keyed by the address of each peer that connected from within the range, so
+// the whole container is retrieved instead of a single entry.
+type BGPPeerPrefixOperItems struct {
+	VRFName       string              `json:"-"`
+	Prefix        string              `json:"-"`
+	PeerEntryList []*BGPPeerOperItems `json:"PeerEntry-list,omitempty"`
+}
+
+func (p *BGPPeerPrefixOperItems) XPath() string {
+	return "System/bgp-items/inst-items/dom-items/Dom-list[name=" + p.VRFName + "]/peer-items/Peer-list[addr=" + p.Prefix + "]/ent-items"
+}
+
+// selectPeerEntry picks the entry a BGPPeer reports on when NX-OS holds one entry per
+// discovered neighbour (unnumbered and prefix peers): the established session, or any
+// entry describing the state without one. It returns nil if there are no entries.
+func selectPeerEntry(ents []*BGPPeerOperItems) *BGPPeerOperItems {
+	if len(ents) == 0 {
+		return nil
+	}
+	for _, ent := range ents {
+		if ent.OperSt == BGPPeerOperStEstablished {
+			return ent
+		}
+	}
+	return ents[0]
 }
 
 type BGPPeerAfOperItems struct {
@@ -665,5 +693,19 @@ func BorderGatewayPeerTypeFrom(t nxv1alpha1.BGPPeerType) BorderGatewayPeerType {
 		return BorderGatewayPeerTypeFabricBorderLeaf
 	default:
 		return BorderGatewayPeerTypeFabricExternal
+	}
+}
+
+// peerAddr returns the key of an address-based peer in the device's peer list. NX-OS
+// stores a dynamic peer as its canonical network prefix, or as a bare IP for a /32,
+// so the prefix is normalized to avoid false drift.
+func peerAddr(spec *v1alpha1.BGPPeerSpec) string {
+	switch p := spec.Prefix; {
+	case p == nil || !p.IsValid():
+		return spec.Address
+	case p.IsSingleIP():
+		return p.Addr().String()
+	default:
+		return p.Masked().String()
 	}
 }

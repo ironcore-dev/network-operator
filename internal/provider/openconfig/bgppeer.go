@@ -31,6 +31,13 @@ func (p *Provider) EnsureBGPPeer(ctx context.Context, req *provider.EnsureBGPPee
 		})
 	}
 
+	if spec.Prefix != nil {
+		return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
+			Field:       "spec.prefix",
+			Description: "openconfig provider does not support dynamic BGP peers",
+		})
+	}
+
 	if spec.AddressFamilies != nil {
 		for name, af := range map[string]*v1alpha1.BGPPeerAddressFamily{
 			"ipv4Unicast": spec.AddressFamilies.Ipv4Unicast,
@@ -180,8 +187,8 @@ func (p *Provider) EnsureBGPPeer(ctx context.Context, req *provider.EnsureBGPPee
 }
 
 func (p *Provider) DeleteBGPPeer(ctx context.Context, req *provider.DeleteBGPPeerRequest) error {
-	// Unnumbered peers are rejected by EnsureBGPPeer, so there is nothing to delete.
-	if req.BGPPeer.Spec.InterfaceRef != nil {
+	// Unnumbered and prefix peers are rejected by EnsureBGPPeer, so there is nothing to delete.
+	if req.BGPPeer.Spec.InterfaceRef != nil || req.BGPPeer.Spec.Prefix != nil {
 		return nil
 	}
 

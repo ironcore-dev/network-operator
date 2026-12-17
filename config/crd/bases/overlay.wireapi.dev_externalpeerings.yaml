@@ -3072,17 +3072,17 @@ spec:
                     type: object
                   listenRange:
                     description: |-
-                      listenRange is the IP address (range) of the external BGP peer.
-                      If a single IP address is specified, it should be in given with a /32 CIDR notation.
+                      listenRange is the IPv4 address (range) of the external BGP peer in CIDR notation.
+                      A /32 peers with a single address; a shorter prefix accepts sessions from any
+                      address in the range.
                       Immutable.
                     format: cidr
                     type: string
                     x-kubernetes-validations:
                     - message: listenRange is immutable
                       rule: self == oldSelf
-                    - message: listenRange must be a /32; dynamic listen ranges are
-                        not yet supported
-                      rule: self.endsWith('/32')
+                    - message: listenRange must be an IPv4 prefix
+                      rule: isCIDR(self) && cidr(self).ip().family() == 4
                   localAS:
                     description: |-
                       LocalAS configures the local AS number and how it factors into BGP announcements for this peer.

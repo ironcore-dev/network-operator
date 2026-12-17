@@ -860,8 +860,12 @@ func (r *ExternalPeeringReconciler) reconcileBGPPeer(ctx context.Context, peerin
 		peer.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
 		peer.Spec.BgpRef = v1alpha1.LocalObjectReference{Name: bgp.Name}
 		peer.Spec.AdminState = v1alpha1.AdminStateUp
-		// TODO: Support dynamic listen ranges once BGPPeer can express them; the API currently only accepts a /32.
-		peer.Spec.Address = peering.Spec.Peering.ListenRange.Addr().String()
+		peer.Spec.Address, peer.Spec.Prefix = "", nil
+		if lr := peering.Spec.Peering.ListenRange; lr.IsSingleIP() {
+			peer.Spec.Address = lr.Addr().String()
+		} else {
+			peer.Spec.Prefix = &lr
+		}
 		peer.Spec.AddressFamilies = addressFamilies
 		peer.Spec.ASNumber = peering.Spec.Peering.RemoteASNumber
 		peer.Spec.Description = "External Peering"

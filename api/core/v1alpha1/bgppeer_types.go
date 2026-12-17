@@ -13,10 +13,11 @@ import (
 )
 
 // BGPPeerSpec defines the desired state of BGPPeer
-// +kubebuilder:validation:XValidation:rule="has(self.address) != has(self.interfaceRef)", message="exactly one of address or interfaceRef must be specified"
+// +kubebuilder:validation:XValidation:rule="[has(self.address), has(self.prefix), has(self.interfaceRef)].filter(x, x).size() == 1", message="exactly one of address, prefix or interfaceRef must be specified"
 // +kubebuilder:validation:XValidation:rule="!has(self.interfaceRef) || !has(self.localAddress)", message="localAddress must not be specified for interface-based peers"
 // +kubebuilder:validation:XValidation:rule="type(self.asNumber) != string || self.asNumber != 'external' || has(self.interfaceRef)", message="asNumber external requires interfaceRef"
 // +kubebuilder:validation:XValidation:rule="(!has(self.address) && !has(oldSelf.address)) || (has(self.address) && has(oldSelf.address) && self.address == oldSelf.address)",message="Address is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.prefix) == has(oldSelf.prefix) && (!has(self.prefix) || self.prefix == oldSelf.prefix)",message="Prefix is immutable"
 // +kubebuilder:validation:XValidation:rule="(!has(self.interfaceRef) && !has(oldSelf.interfaceRef)) || (has(self.interfaceRef) && has(oldSelf.interfaceRef) && self.interfaceRef == oldSelf.interfaceRef)",message="InterfaceRef is immutable"
 type BGPPeerSpec struct {
 	// DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.
@@ -44,18 +45,26 @@ type BGPPeerSpec struct {
 	AdminState AdminState `json:"adminState,omitempty"`
 
 	// Address is the IPv4 address of the BGP peer.
-	// Mutually exclusive with InterfaceRef: exactly one of both must be specified.
+	// Mutually exclusive with Prefix and InterfaceRef: exactly one of them must be specified.
 	// Immutable.
 	// +optional
 	// +kubebuilder:validation:Format=ipv4
 	Address string `json:"address,omitempty"`
+
+	// Prefix is an IPv4 prefix in CIDR notation from which BGP sessions are accepted
+	// dynamically, so a single peer configuration serves every peer in that range.
+	// Mutually exclusive with Address and InterfaceRef: exactly one of them must be specified.
+	// Immutable.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="isCIDR(self) && cidr(self).ip().family() == 4",message="prefix must be an IPv4 prefix"
+	Prefix *IPPrefix `json:"prefix,omitempty"`
 
 	// InterfaceRef is a reference to an Interface resource over which an unnumbered
 	// (interface-based) BGP session is established. The peers discover each other over
 	// their IPv6 link-local addresses, so the link needs no addressing of its own.
 	// The referenced Interface must belong to the same Device, exist in the same namespace,
 	// and be configured for link-local operation (spec.ipv6.useLinkLocalOnly).
-	// Mutually exclusive with Address: exactly one of both must be specified.
+	// Mutually exclusive with Address and Prefix: exactly one of them must be specified.
 	// Immutable.
 	// +optional
 	InterfaceRef *LocalObjectReference `json:"interfaceRef,omitempty"`
