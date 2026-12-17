@@ -138,7 +138,7 @@ var _ = Describe("VRF Webhook", func() {
 
 	Context("ValidateCreate RouteTargets", func() {
 		It("accepts valid type-0 route target", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "65000:4294967295"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -146,7 +146,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("accepts valid type-1 route target", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "192.0.2.1:65535"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -154,7 +154,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("accepts valid type-2 route target", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "65536:10"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -162,7 +162,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects IPv4 assigned overflow", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "10.0.0.1:70000"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -171,7 +171,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects reserved ASN 0", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "0:10"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -180,7 +180,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects reserved ASN 65535", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "65535:10"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -189,7 +189,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects reserved ASN 4294967295", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "4294967295:10"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -198,7 +198,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects type-2 assigned overflow", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "70000:70000"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -207,7 +207,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects bad format (missing colon)", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "badformat"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -216,7 +216,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects non-numeric ASN", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "asnX:10"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -225,7 +225,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("rejects non-numeric assigned number", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "10:abc"},
 			}
 			_, err := validator.ValidateCreate(ctx, obj)
@@ -234,7 +234,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("aggregates multiple invalid route targets", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "10.0.0.1:70000"}, // type-1 overflow
 				{Value: "0:10"},           // reserved ASN
 			}
@@ -245,7 +245,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("reports only invalid among mixed valid", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "192.0.2.1:10"},
 				{Value: "65000:100"},
 				{Value: "70000:70000"}, // invalid type-2 overflow
@@ -257,7 +257,7 @@ var _ = Describe("VRF Webhook", func() {
 		})
 
 		It("accepts lower/upper boundaries", func() {
-			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			obj.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{Value: "1:0"},
 				{Value: "65534:4294967295"},
 				{Value: "10.0.0.1:0"},
@@ -272,16 +272,16 @@ var _ = Describe("VRF Webhook", func() {
 
 	Context("ValidateUpdate RouteTargets", func() {
 		It("allows unchanged valid route targets", func() {
-			oldObj := &v1alpha1.VRF{Spec: v1alpha1.VRFSpec{RouteTargets: []v1alpha1.RouteTarget{{Value: "65000:10"}}}}
+			oldObj := &v1alpha1.VRF{Spec: v1alpha1.VRFSpec{RouteTargets: []v1alpha1.RouteTarget{{Value: "65000:10"}}}} //nolint:staticcheck // handling deprecated field for backward compatibility
 			newObj := oldObj.DeepCopy()
 			_, err := validator.ValidateUpdate(ctx, oldObj, newObj)
 			Expect(err).NotTo(HaveOccurred())
 		})
 
 		It("rejects update introducing invalid route target", func() {
-			oldObj := &v1alpha1.VRF{Spec: v1alpha1.VRFSpec{RouteTargets: []v1alpha1.RouteTarget{{Value: "65000:10"}}}}
+			oldObj := &v1alpha1.VRF{Spec: v1alpha1.VRFSpec{RouteTargets: []v1alpha1.RouteTarget{{Value: "65000:10"}}}} //nolint:staticcheck // handling deprecated field for backward compatibility
 			newObj := oldObj.DeepCopy()
-			newObj.Spec.RouteTargets = append(newObj.Spec.RouteTargets, v1alpha1.RouteTarget{Value: "10.0.0.1:70000"})
+			newObj.Spec.RouteTargets = append(newObj.Spec.RouteTargets, v1alpha1.RouteTarget{Value: "10.0.0.1:70000"}) //nolint:staticcheck // handling deprecated field for backward compatibility
 			_, err := validator.ValidateUpdate(ctx, oldObj, newObj)
 			Expect(err).To(HaveOccurred())
 		})

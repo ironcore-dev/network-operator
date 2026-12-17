@@ -427,7 +427,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 		Description: req.VRF.Spec.Description,
 	}
 
-	for _, routeTarget := range req.VRF.Spec.RouteTargets {
+	for _, routeTarget := range req.VRF.Spec.RouteTargets { //nolint:staticcheck // handling deprecated field for backward compatibility
 		// Parse the route target value to extract ASN and index
 		// TODO(sven-rosenweig): Add support for two-byte (type 0) and IPv4 (type 1) route targets
 		// For now we assume that all route targets are in the format of four-byte ASNs with index: <asn>:<index>
@@ -445,6 +445,18 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 				return fmt.Errorf("unsupported address family %q for VRF %q", af, req.VRF.Spec.Name)
 			}
 		}
+	}
+
+	// Import/export routing policies apply to both the IPv4 and IPv6 unicast
+	// address families (route-target and importPolicy/exportPolicy are mutually
+	// exclusive per the VRF webhook, so they never share a direction container).
+	if req.ImportPolicy != nil {
+		vrf.AddrFamily.IPv4.Unicast.Import.RoutePolicy = req.ImportPolicy.Spec.Name
+		vrf.AddrFamily.IPv6.Unicast.Import.RoutePolicy = req.ImportPolicy.Spec.Name
+	}
+	if req.ExportPolicy != nil {
+		vrf.AddrFamily.IPv4.Unicast.Export.RoutePolicy = req.ExportPolicy.Spec.Name
+		vrf.AddrFamily.IPv6.Unicast.Export.RoutePolicy = req.ExportPolicy.Spec.Name
 	}
 
 	return p.client.Update(ctx, vrf)

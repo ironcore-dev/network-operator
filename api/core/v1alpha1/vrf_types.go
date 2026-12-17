@@ -15,6 +15,7 @@ import (
 const RouteDistinguisherAuto = "Auto"
 
 // VRFSpec defines the desired state of VRF
+// +kubebuilder:validation:XValidation:rule="!((has(self.routeTargets) && self.routeTargets.size() > 0) && (has(self.importPolicyRef) || has(self.exportPolicyRef)))",message="routeTargets and importPolicyRef/exportPolicyRef are mutually exclusive"
 type VRFSpec struct {
 	// DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.
 	// Immutable.
@@ -63,10 +64,23 @@ type VRFSpec struct {
 	RouteDistinguisher string `json:"routeDistinguisher,omitempty"`
 
 	// RouteTargets is the list of route targets for the VRF.
+	//
+	// Deprecated: Express route-target filtering in a RoutingPolicy and reference it via ImportPolicyRef and
+	// ExportPolicyRef instead. This field will be removed in a future release.
 	// +optional
 	// +listType=map
 	// +listMapKey=value
 	RouteTargets []RouteTarget `json:"routeTargets,omitempty"`
+
+	// ImportPolicyRef is a reference to the RoutingPolicy applied to routes imported into this VRF.
+	// The RoutingPolicy must exist in the same namespace and belong to the same Device.
+	// +optional
+	ImportPolicyRef *LocalObjectReference `json:"importPolicyRef,omitempty"`
+
+	// ExportPolicyRef is a reference to the RoutingPolicy applied to routes exported from this VRF.
+	// The RoutingPolicy must exist in the same namespace and belong to the same Device.
+	// +optional
+	ExportPolicyRef *LocalObjectReference `json:"exportPolicyRef,omitempty"`
 }
 
 // RouteTargetAF represents a supported address family value.

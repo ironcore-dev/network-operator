@@ -477,6 +477,8 @@ type VRFProvider interface {
 type VRFRequest struct {
 	VRF            *v1alpha1.VRF
 	ProviderConfig *ProviderConfig
+	ImportPolicy   *v1alpha1.RoutingPolicy
+	ExportPolicy   *v1alpha1.RoutingPolicy
 }
 
 type DeleteVRFRequest struct {

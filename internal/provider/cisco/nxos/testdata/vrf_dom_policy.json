@@ -1,0 +1,73 @@
+{
+  "inst-items": {
+    "Inst-list": [
+      {
+        "name": "BLUE",
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "BLUE",
+              "rd": "DME_UNSET_PROPERTY_MARKER",
+              "af-items": {
+                "DomAf-list": [
+                  {
+                    "type": "ipv4-ucast",
+                    "ctrl-items": {
+                      "AfCtrl-list": [
+                        {
+                          "type": "ipv4-ucast",
+                          "rttp-items": {
+                            "RttP-list": [
+                              {
+                                "type": "import",
+                                "rtctrlmap-items": {
+                                  "rtMap": "IMPORT-BLUE"
+                                }
+                              },
+                              {
+                                "type": "export",
+                                "rtctrlmap-items": {
+                                  "rtMap": "EXPORT-BLUE"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "ipv6-ucast",
+                    "ctrl-items": {
+                      "AfCtrl-list": [
+                        {
+                          "type": "ipv6-ucast",
+                          "rttp-items": {
+                            "RttP-list": [
+                              {
+                                "type": "import",
+                                "rtctrlmap-items": {
+                                  "rtMap": "IMPORT-BLUE"
+                                }
+                              },
+                              {
+                                "type": "export",
+                                "rtctrlmap-items": {
+                                  "rtMap": "EXPORT-BLUE"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

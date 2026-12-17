@@ -48,7 +48,7 @@ var _ = Describe("VRF Controller", func() {
 					//nolint:staticcheck // Verifies legacy VRF VNI compatibility.
 					VNI:                100,
 					RouteDistinguisher: "127.0.0.1:30004",
-					RouteTargets: []v1alpha1.RouteTarget{
+					RouteTargets: []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 						{
 							Value:           "1.2.3.4:100",
 							AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv6, v1alpha1.IPv4EVPN, v1alpha1.IPv6EVPN},
@@ -136,5 +136,118 @@ var _ = Describe("VRF Controller", func() {
 				}
 			}).Should(Succeed())
 		})
+
+		It("Should resolve the referenced import and export RoutingPolicies", func() {
+			polName := name + "-pol"
+			polKey := client.ObjectKey{Name: polName, Namespace: metav1.NamespaceDefault}
+
+			By("Creating the import and export RoutingPolicies")
+			policies := map[string]string{name + "-imp": "IMPORT-POL", name + "-exp": "EXPORT-POL"}
+			for policyName, devName := range policies {
+				Expect(k8sClient.Create(ctx, newAcceptAllRoutingPolicy(policyName, name, devName))).To(Succeed())
+			}
+			DeferCleanup(func() {
+				for policyName := range policies {
+					Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.RoutingPolicy{Name: policyName, Namespace: metav1.NamespaceDefault}))).To(Succeed())
+				}
+			})
+
+			By("Creating a VRF that references them")
+			polVRF := &v1alpha1.VRF{
+				Name:      polName,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.VRFSpec{
+					DeviceRef:       v1alpha1.LocalObjectReference{Name: name},
+					Name:            "CC-POL-TEST",
+					ImportPolicyRef: &v1alpha1.LocalObjectReference{Name: name + "-imp"},
+					ExportPolicyRef: &v1alpha1.LocalObjectReference{Name: name + "-exp"},
+				},
+			}
+			Expect(k8sClient.Create(ctx, polVRF)).To(Succeed())
+
+			By("Verifying the VRF is configured")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, polKey, polVRF)).To(Succeed())
+				g.Expect(polVRF.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ConfiguredCondition),
+					HaveField("Status", metav1.ConditionTrue),
+				)))
+			}).Should(Succeed())
+
+			By("Verifying the VRF does not own or create any RoutingPolicy")
+			Expect(polVRF.OwnerReferences).To(HaveLen(1))
+			Expect(polVRF.OwnerReferences[0].Kind).To(Equal("Device"))
+			Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Name: polName + "-import", Namespace: metav1.NamespaceDefault}, &v1alpha1.RoutingPolicy{}))).To(BeTrue())
+
+			By("Cleaning up the policy VRF while the device still exists")
+			Expect(k8sClient.Delete(ctx, polVRF)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, polKey, &v1alpha1.VRF{}))).To(BeTrue())
+			}).Should(Succeed())
+		})
+
+		It("Should wait for a missing RoutingPolicy and configure once it exists", func() {
+			polName := name + "-wait"
+			polKey := client.ObjectKey{Name: polName, Namespace: metav1.NamespaceDefault}
+			impName := name + "-late"
+
+			By("Creating a VRF that references a RoutingPolicy that does not exist yet")
+			polVRF := &v1alpha1.VRF{
+				Name:      polName,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.VRFSpec{
+					DeviceRef:       v1alpha1.LocalObjectReference{Name: name},
+					Name:            "CC-WAIT-TEST",
+					ImportPolicyRef: &v1alpha1.LocalObjectReference{Name: impName},
+				},
+			}
+			Expect(k8sClient.Create(ctx, polVRF)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.RoutingPolicy{Name: impName, Namespace: metav1.NamespaceDefault}))).To(Succeed())
+			})
+
+			By("Verifying the VRF reports the missing RoutingPolicy")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, polKey, polVRF)).To(Succeed())
+				g.Expect(polVRF.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ConfiguredCondition),
+					HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", v1alpha1.RoutingPolicyNotFoundReason),
+				)))
+			}).Should(Succeed())
+
+			By("Creating the RoutingPolicy")
+			Expect(k8sClient.Create(ctx, newAcceptAllRoutingPolicy(impName, name, "IMPORT-LATE"))).To(Succeed())
+
+			By("Verifying the VRF is configured once the RoutingPolicy is ready")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, polKey, polVRF)).To(Succeed())
+				g.Expect(polVRF.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ConfiguredCondition),
+					HaveField("Status", metav1.ConditionTrue),
+				)))
+			}).Should(Succeed())
+
+			By("Cleaning up the policy VRF while the device still exists")
+			Expect(k8sClient.Delete(ctx, polVRF)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, polKey, &v1alpha1.VRF{}))).To(BeTrue())
+			}).Should(Succeed())
+		})
 	})
 })
+
+// newAcceptAllRoutingPolicy returns a RoutingPolicy with a single conditionless accept statement.
+func newAcceptAllRoutingPolicy(name, deviceName, policyName string) *v1alpha1.RoutingPolicy {
+	return &v1alpha1.RoutingPolicy{
+		Name:      name,
+		Namespace: metav1.NamespaceDefault,
+		Spec: v1alpha1.RoutingPolicySpec{
+			DeviceRef: v1alpha1.LocalObjectReference{Name: deviceName},
+			Name:      policyName,
+			Statements: []v1alpha1.PolicyStatement{
+				{Sequence: 10, Actions: v1alpha1.PolicyActions{RouteDisposition: v1alpha1.AcceptRoute}},
+			},
+		},
+	}
+}

@@ -1,0 +1,30 @@
+{
+  "vrfs": {
+    "vrf": {
+      "vrf-name": "BLUE",
+      "description": "policy vrf",
+      "address-family": {
+        "ipv4": {
+          "unicast": {
+            "Cisco-IOS-XR-um-router-bgp-cfg:export": {
+              "route-policy": "EXPORT-BLUE"
+            },
+            "Cisco-IOS-XR-um-router-bgp-cfg:import": {
+              "route-policy": "IMPORT-BLUE"
+            }
+          }
+        },
+        "ipv6": {
+          "unicast": {
+            "Cisco-IOS-XR-um-router-bgp-cfg:export": {
+              "route-policy": "EXPORT-BLUE"
+            },
+            "Cisco-IOS-XR-um-router-bgp-cfg:import": {
+              "route-policy": "IMPORT-BLUE"
+            }
+          }
+        }
+      }
+    }
+  }
+}

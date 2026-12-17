@@ -36,6 +36,9 @@ import (
 	"github.com/ironcore-dev/network-operator/internal/resourcelock"
 )
 
+// vrfRoutingPolicyRefIndexKey is the field index key for the names of the RoutingPolicies referenced by a VRF.
+const vrfRoutingPolicyRefIndexKey = ".spec.routingPolicyRefs"
+
 // VRFReconciler reconciles a VRF object
 type VRFReconciler struct {
 	client.Client
@@ -55,6 +58,7 @@ type VRFReconciler struct {
 // +kubebuilder:rbac:groups=wireapi.dev,resources=vrfs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=vrfs/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=vrfs/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -226,6 +230,20 @@ func (r *VRFReconciler) reconcile(ctx context.Context, s *vrfScope) (reterr erro
 
 	defer conditions.RecomputeReady(s.VRF)
 
+	// A nil reference means no policy, which makes the provider clear it on the device.
+	var importPolicy, exportPolicy *v1alpha1.RoutingPolicy
+	var err error
+	if ref := s.VRF.Spec.ImportPolicyRef; ref != nil {
+		if importPolicy, err = r.reconcileRoutingPolicyRef(ctx, s, ref); err != nil {
+			return err
+		}
+	}
+	if ref := s.VRF.Spec.ExportPolicyRef; ref != nil {
+		if exportPolicy, err = r.reconcileRoutingPolicyRef(ctx, s, ref); err != nil {
+			return err
+		}
+	}
+
 	// Connect to remote device using the provider.
 	if err := s.Provider.Connect(ctx, s.Connection); err != nil {
 		return fmt.Errorf("failed to connect to provider: %w", err)
@@ -237,14 +255,57 @@ func (r *VRFReconciler) reconcile(ctx context.Context, s *vrfScope) (reterr erro
 	}()
 
 	// Realize the VRF on the remote device using the provider.
-	err := s.Provider.EnsureVRF(ctx, &provider.VRFRequest{
+	err = s.Provider.EnsureVRF(ctx, &provider.VRFRequest{
 		VRF:            s.VRF,
 		ProviderConfig: s.ProviderConfig,
+		ImportPolicy:   importPolicy,
+		ExportPolicy:   exportPolicy,
 	})
 
 	conditions.Set(s.VRF, conditions.FromError(err))
 
 	return err
+}
+
+// reconcileRoutingPolicyRef resolves the RoutingPolicy referenced by the VRF's import or export policy field.
+// Sets the ConfiguredCondition and returns a terminal error when the referenced policy is not found,
+// belongs to a different device, or is not yet ready. A change in the policy's readiness re-enqueues the VRF.
+func (r *VRFReconciler) reconcileRoutingPolicyRef(ctx context.Context, s *vrfScope, ref *v1alpha1.LocalObjectReference) (*v1alpha1.RoutingPolicy, error) {
+	rp := new(v1alpha1.RoutingPolicy)
+	if err := r.Get(ctx, client.ObjectKey{Name: ref.Name, Namespace: s.VRF.Namespace}, rp); err != nil {
+		if apierrors.IsNotFound(err) {
+			conditions.Set(s.VRF, metav1.Condition{
+				Type:    v1alpha1.ConfiguredCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  v1alpha1.RoutingPolicyNotFoundReason,
+				Message: fmt.Sprintf("RoutingPolicy %s not found", ref.Name),
+			})
+			return nil, reconcile.TerminalError(fmt.Errorf("routing policy %s not found", ref.Name))
+		}
+		return nil, fmt.Errorf("failed to get RoutingPolicy %s: %w", ref.Name, err)
+	}
+
+	if rp.Spec.DeviceRef.Name != s.Device.Name {
+		conditions.Set(s.VRF, metav1.Condition{
+			Type:    v1alpha1.ConfiguredCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.CrossDeviceReferenceReason,
+			Message: fmt.Sprintf("RoutingPolicy %s belongs to device %s, not %s", ref.Name, rp.Spec.DeviceRef.Name, s.Device.Name),
+		})
+		return nil, reconcile.TerminalError(fmt.Errorf("routing policy %s belongs to different device", ref.Name))
+	}
+
+	if !conditions.IsReady(rp) {
+		conditions.Set(s.VRF, metav1.Condition{
+			Type:    v1alpha1.ConfiguredCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.WaitingForDependenciesReason,
+			Message: fmt.Sprintf("Waiting for RoutingPolicy %s to become ready", ref.Name),
+		})
+		return nil, reconcile.TerminalError(fmt.Errorf("routing policy %s is not yet ready", ref.Name))
+	}
+
+	return rp, nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -266,6 +327,20 @@ func (r *VRFReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager) 
 		return err
 	}
 
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &v1alpha1.VRF{}, vrfRoutingPolicyRefIndexKey, func(obj client.Object) []string {
+		o := obj.(*v1alpha1.VRF)
+		var names []string
+		if o.Spec.ImportPolicyRef != nil {
+			names = append(names, o.Spec.ImportPolicyRef.Name)
+		}
+		if o.Spec.ExportPolicyRef != nil {
+			names = append(names, o.Spec.ExportPolicyRef.Name)
+		}
+		return names
+	}); err != nil {
+		return err
+	}
+
 	bldr := ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.VRF{}).
 		Named("vrf").
@@ -283,6 +358,22 @@ func (r *VRFReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager) 
 	}
 
 	return bldr.
+		// Watches enqueues VRFs when a referenced RoutingPolicy is created or deleted.
+		// Triggers on create, delete, and update events when the RoutingPolicy's readiness changes.
+		Watches(
+			&v1alpha1.RoutingPolicy{},
+			handler.EnqueueRequestsFromMapFunc(r.routingPolicyToVRFs),
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldPolicy := e.ObjectOld.(*v1alpha1.RoutingPolicy)
+					newPolicy := e.ObjectNew.(*v1alpha1.RoutingPolicy)
+					return conditions.IsReady(oldPolicy) != conditions.IsReady(newPolicy)
+				},
+				GenericFunc: func(event.GenericEvent) bool {
+					return false
+				},
+			}),
+		).
 		// Watches enqueues VRFs for updates in referenced Device resources.
 		// Triggers on create, delete, and update events when the device's effective pause state changes.
 		Watches(
@@ -313,6 +404,38 @@ func (r *VRFReconciler) finalize(ctx context.Context, s *vrfScope) (reterr error
 	return s.Provider.DeleteVRF(ctx, &provider.DeleteVRFRequest{
 		VRF: s.VRF,
 	})
+}
+
+// routingPolicyToVRFs is a [handler.MapFunc] to be used to enqueue requests for reconciliation
+// for VRFs when a RoutingPolicy they reference changes its readiness.
+func (r *VRFReconciler) routingPolicyToVRFs(ctx context.Context, obj client.Object) []ctrl.Request {
+	rp, ok := obj.(*v1alpha1.RoutingPolicy)
+	if !ok {
+		panic(fmt.Sprintf("Expected a RoutingPolicy but got a %T", obj))
+	}
+
+	log := ctrl.LoggerFrom(ctx, "RoutingPolicy", klog.KObj(rp))
+
+	list := new(v1alpha1.VRFList)
+	if err := r.List(
+		ctx, list,
+		client.InNamespace(rp.Namespace),
+		client.MatchingFields{vrfRoutingPolicyRefIndexKey: rp.Name},
+	); err != nil {
+		log.Error(err, "Failed to list VRFs")
+		return nil
+	}
+
+	requests := make([]ctrl.Request, 0, len(list.Items))
+	for i := range list.Items {
+		log.V(2).Info("Enqueuing VRF for reconciliation", "VRF", klog.KObj(&list.Items[i]))
+		requests = append(requests, ctrl.Request{
+			Name:      list.Items[i].Name,
+			Namespace: list.Items[i].Namespace,
+		})
+	}
+
+	return requests
 }
 
 // deviceToVRFs is a [handler.MapFunc] to be used to enqueue requests for reconciliation

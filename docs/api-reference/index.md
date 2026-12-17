@@ -7449,7 +7449,9 @@ _Appears in:_
 | `description` _string_ | Description provides a human-readable description of the VRF. |  | MaxLength: 255 <br />MinLength: 1 <br />Optional: \{\} <br /> |
 | `vni` _integer_ | VNI is the VXLAN Network Identifier for the VRF (always an L3).<br />Deprecated: Use the VNI field on the EVPNInstance resource instead. This field will be removed in a future release. |  | Maximum: 1.6777215e+07 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `routeDistinguisher` _string_ | RouteDistinguisher is the route distinguisher for the VRF.<br />Set to "Auto" for automatic derivation (equivalent to "rd auto").<br />Formats supported:<br /> - "Auto" (automatic derivation)<br /> - Type 0: ASN(0-65535):Number(0-4294967295)<br /> - Type 1: IPv4:Number(0-65535)<br /> - Type 2: ASN(65536-4294967295):Number(0-65535)<br />Validation via admission webhook for the VRF type. |  | Optional: \{\} <br /> |
-| `routeTargets` _[RouteTarget](#routetarget) array_ | RouteTargets is the list of route targets for the VRF. |  | Optional: \{\} <br /> |
+| `routeTargets` _[RouteTarget](#routetarget) array_ | RouteTargets is the list of route targets for the VRF.<br />Deprecated: Express route-target filtering in a RoutingPolicy and reference it via ImportPolicyRef and<br />ExportPolicyRef instead. This field will be removed in a future release. |  | Optional: \{\} <br /> |
+| `importPolicyRef` _[LocalObjectReference](#localobjectreference)_ | ImportPolicyRef is a reference to the RoutingPolicy applied to routes imported into this VRF.<br />The RoutingPolicy must exist in the same namespace and belong to the same Device. |  | Optional: \{\} <br /> |
+| `exportPolicyRef` _[LocalObjectReference](#localobjectreference)_ | ExportPolicyRef is a reference to the RoutingPolicy applied to routes exported from this VRF.<br />The RoutingPolicy must exist in the same namespace and belong to the same Device. |  | Optional: \{\} <br /> |
 
 
 #### VRFStatus

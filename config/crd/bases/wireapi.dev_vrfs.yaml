@@ -91,6 +91,38 @@ spec:
                 x-kubernetes-validations:
                 - message: DeviceRef is immutable
                   rule: self == oldSelf
+              exportPolicyRef:
+                description: |-
+                  ExportPolicyRef is a reference to the RoutingPolicy applied to routes exported from this VRF.
+                  The RoutingPolicy must exist in the same namespace and belong to the same Device.
+                properties:
+                  name:
+                    description: |-
+                      Name of the referent.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+              importPolicyRef:
+                description: |-
+                  ImportPolicyRef is a reference to the RoutingPolicy applied to routes imported into this VRF.
+                  The RoutingPolicy must exist in the same namespace and belong to the same Device.
+                properties:
+                  name:
+                    description: |-
+                      Name of the referent.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
               name:
                 description: |-
                   Name is the name of the VRF.
@@ -148,7 +180,11 @@ spec:
                   Validation via admission webhook for the VRF type.
                 type: string
               routeTargets:
-                description: RouteTargets is the list of route targets for the VRF.
+                description: |-
+                  RouteTargets is the list of route targets for the VRF.
+
+                  Deprecated: Express route-target filtering in a RoutingPolicy and reference it via ImportPolicyRef and
+                  ExportPolicyRef instead. This field will be removed in a future release.
                 items:
                   properties:
                     action:
@@ -201,6 +237,11 @@ spec:
             - deviceRef
             - name
             type: object
+            x-kubernetes-validations:
+            - message: routeTargets and importPolicyRef/exportPolicyRef are mutually
+                exclusive
+              rule: '!((has(self.routeTargets) && self.routeTargets.size() > 0) &&
+                (has(self.importPolicyRef) || has(self.exportPolicyRef)))'
           status:
             description: |-
               status of the resource. This is set and updated automatically.

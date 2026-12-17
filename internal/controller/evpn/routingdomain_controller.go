@@ -326,7 +326,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			vrf.Spec.Name = rd.Spec.Name
 			vrf.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
 			vrf.Spec.RouteDistinguisher = v1alpha1.RouteDistinguisherAuto
-			vrf.Spec.RouteTargets = []v1alpha1.RouteTarget{
+			vrf.Spec.RouteTargets = []v1alpha1.RouteTarget{ //nolint:staticcheck // handling deprecated field for backward compatibility
 				{
 					Value: routeTarget,
 					// TODO: Currently we only support IPv4 and IPv4 EVPN address families.

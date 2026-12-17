@@ -13,6 +13,8 @@ var (
 // Option is a generic optional value wrapper for NX-OS configurations.
 // If unset, it will marshal to the string "DME_UNSET_PROPERTY_MARKER",
 // effectively resetting the value in the configuration when sent to the device.
+// Unmarshal is the inverse: the marker (and JSON null) decodes back to unset,
+// so a value round-trips cleanly through a Get/Set idempotency check.
 type Option[T comparable] struct {
 	Value *T `json:"-"`
 }
@@ -33,7 +35,7 @@ func (o Option[T]) MarshalJSON() ([]byte, error) {
 }
 
 func (o *Option[T]) UnmarshalJSON(b []byte) error {
-	if len(b) == 0 || string(b) == `null` {
+	if len(b) == 0 || string(b) == `null` || string(b) == `"DME_UNSET_PROPERTY_MARKER"` {
 		o.Value = nil
 		return nil
 	}

@@ -287,7 +287,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 					vrf := &vrfs.Items[i]
 					g.Expect(vrf.Spec.Name).To(Equal(rd.Spec.Name))
 					g.Expect(vrf.Spec.RouteDistinguisher).To(Equal("Auto"))
-					g.Expect(vrf.Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}}))
+					g.Expect(vrf.Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}})) //nolint:staticcheck // handling deprecated field for backward compatibility
 					g.Expect(metav1.IsControlledBy(vrf, rd)).To(BeTrue())
 					g.Expect(vrf.Spec.DeviceRef.Name).To(BeElementOf(device.Name, other.Name))
 					g.Expect(vrf.Labels).To(HaveKeyWithValue(evpnv1alpha1.FabricLabel, fabric.Name))
@@ -402,7 +402,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 				vrfs := &v1alpha1.VRFList{}
 				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
 				g.Expect(vrfs.Items).To(HaveLen(1))
-				g.Expect(vrfs.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}}))
+				g.Expect(vrfs.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: routeTarget, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}})) //nolint:staticcheck // handling deprecated field for backward compatibility
 			}).Should(Succeed())
 
 			By("Not allocating any Claim for the pinned RoutingDomain")

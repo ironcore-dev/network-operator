@@ -94,6 +94,8 @@ const timeout = 30 * time.Second
 
 const featureBFD = "bfd"
 
+const featureBGP = "bgp"
+
 func NewProvider() provider.Provider {
 	return &Provider{}
 }
@@ -557,7 +559,7 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 	sb := new(gnmiext.SetBuilder).Limit(maxSetOperations)
 
 	f := new(Feature)
-	f.Name = "bgp"
+	f.Name = featureBGP
 	f.AdminSt = AdminStEnabled
 	sb.Update(f)
 
@@ -784,7 +786,7 @@ func (p *Provider) DeleteBGP(ctx context.Context, req *provider.DeleteBGPRequest
 func (p *Provider) deleteBGP(ctx context.Context, vrfName string) error {
 	sb := new(gnmiext.SetBuilder).Limit(maxSetOperations)
 
-	f := &Feature{Name: "bgp"}
+	f := &Feature{Name: featureBGP}
 	if err := p.client.GetConfig(ctx, f); err != nil {
 		if errors.Is(err, gnmiext.ErrNil) {
 			return nil // ErrNil: path does not exist: feature is not enabled.
@@ -3490,7 +3492,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 	// RouteDistinguisher is already validated by VRFCustomValidator
 	if req.VRF.Spec.RouteDistinguisher != "" {
 		f := new(Feature)
-		f.Name = "bgp"
+		f.Name = featureBGP
 		if err := p.client.GetConfig(ctx, f); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 			return err
 		}
@@ -3517,7 +3519,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 	exportEntryIPv6EVPN := &RttEntry{Type: RttEntryTypeExport}
 
 	// RouteTargets are already validated by VRFCustomValidator
-	for _, rt := range req.VRF.Spec.RouteTargets {
+	for _, rt := range req.VRF.Spec.RouteTargets { //nolint:staticcheck // handling deprecated field for backward compatibility
 		rttValue, err := RouteTarget(rt.Value)
 		if err != nil {
 			return fmt.Errorf("invalid route target: %w", err)
@@ -3560,7 +3562,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 		}
 	}
 
-	if len(req.VRF.Spec.RouteTargets) > 0 {
+	if len(req.VRF.Spec.RouteTargets) > 0 { //nolint:staticcheck // handling deprecated field for backward compatibility
 		afIPv4 := &VRFDomAf{Type: AddressFamilyIPv4Unicast}
 		afIPv6 := &VRFDomAf{Type: AddressFamilyIPv6Unicast}
 
@@ -3586,6 +3588,34 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 
 		dom.AfItems.DomAfList.Set(afIPv4)
 		dom.AfItems.DomAfList.Set(afIPv6)
+	} else if req.ImportPolicy != nil || req.ExportPolicy != nil {
+		f := new(Feature)
+		f.Name = featureBGP
+		if err := p.client.GetConfig(ctx, f); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+			return err
+		}
+		if f.AdminSt != AdminStEnabled {
+			return apistatus.NewFailedPreconditionError("bgp feature must be enabled to configure import/export routing policies")
+		}
+
+		addPolicyAF := func(afType AddressFamily) {
+			ctrl := &VRFDomAfCtrl{Type: afType}
+			if req.ImportPolicy != nil {
+				imp := &RttEntry{Type: RttEntryTypeImport}
+				imp.RtCtrlMapP.RtMap = NewOption(req.ImportPolicy.Spec.Name)
+				ctrl.RttpItems.RttPList.Set(imp)
+			}
+			if req.ExportPolicy != nil {
+				exp := &RttEntry{Type: RttEntryTypeExport}
+				exp.RtCtrlMapP.RtMap = NewOption(req.ExportPolicy.Spec.Name)
+				ctrl.RttpItems.RttPList.Set(exp)
+			}
+			af := &VRFDomAf{Type: afType}
+			af.CtrlItems.AfCtrlList.Set(ctrl)
+			dom.AfItems.DomAfList.Set(af)
+		}
+		addPolicyAF(AddressFamilyIPv4Unicast)
+		addPolicyAF(AddressFamilyIPv6Unicast)
 	}
 
 	// Patch the VRF fields (name, description), merges into existing tree
@@ -3852,7 +3882,7 @@ func (p *Provider) EnsureBorderGatewaySettings(ctx context.Context, req *BorderG
 	sb := new(gnmiext.SetBuilder).Limit(maxSetOperations)
 
 	f := new(Feature)
-	f.Name = "bgp"
+	f.Name = featureBGP
 	f.AdminSt = AdminStEnabled
 	sb.Update(f)
 
