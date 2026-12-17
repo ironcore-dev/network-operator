@@ -14,29 +14,8 @@ import (
 // RouteDistinguisherAuto is the special value for automatic RD derivation (equivalent to "rd auto").
 const RouteDistinguisherAuto = "Auto"
 
-// VRFPolicySpec defines inline routing policy parameters managed by the VRF controller.
-type VRFPolicySpec struct {
-	// Name is the identifier of the RoutingPolicy on the device.
-	// Immutable: it maps 1:1 to the (immutable) RoutingPolicy the controller
-	// creates, so renaming in place would wedge reconciliation. To change it,
-	// remove the policy and re-add it with the new name.
-	// +required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Name is immutable"
-	Name string `json:"name"`
-
-	// Statements is a list of policy statements to apply.
-	// +required
-	// +listType=map
-	// +listMapKey=sequence
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=100
-	Statements []PolicyStatement `json:"statements"`
-}
-
 // VRFSpec defines the desired state of VRF
-// +kubebuilder:validation:XValidation:rule="!((has(self.routeTargets) && self.routeTargets.size() > 0) && (has(self.importPolicy) || has(self.exportPolicy)))",message="routeTargets and importPolicy/exportPolicy are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!((has(self.routeTargets) && self.routeTargets.size() > 0) && (has(self.importPolicyRef) || has(self.exportPolicyRef)))",message="routeTargets and importPolicyRef/exportPolicyRef are mutually exclusive"
 type VRFSpec struct {
 	// DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.
 	// Immutable.
@@ -85,20 +64,23 @@ type VRFSpec struct {
 	RouteDistinguisher string `json:"routeDistinguisher,omitempty"`
 
 	// RouteTargets is the list of route targets for the VRF.
+	//
+	// Deprecated: Express route-target filtering in a RoutingPolicy and reference it via ImportPolicyRef and
+	// ExportPolicyRef instead. This field will be removed in a future release.
 	// +optional
 	// +listType=map
 	// +listMapKey=value
 	RouteTargets []RouteTarget `json:"routeTargets,omitempty"`
 
-	// ImportPolicy defines the routing policy for importing routes into this VRF.
-	// The controller creates and manages a RoutingPolicy resource automatically.
+	// ImportPolicyRef is a reference to the RoutingPolicy applied to routes imported into this VRF.
+	// The RoutingPolicy must exist in the same namespace and belong to the same Device.
 	// +optional
-	ImportPolicy *VRFPolicySpec `json:"importPolicy,omitempty"`
+	ImportPolicyRef *LocalObjectReference `json:"importPolicyRef,omitempty"`
 
-	// ExportPolicy defines the routing policy for exporting routes from this VRF.
-	// The controller creates and manages a RoutingPolicy resource automatically.
+	// ExportPolicyRef is a reference to the RoutingPolicy applied to routes exported from this VRF.
+	// The RoutingPolicy must exist in the same namespace and belong to the same Device.
 	// +optional
-	ExportPolicy *VRFPolicySpec `json:"exportPolicy,omitempty"`
+	ExportPolicyRef *LocalObjectReference `json:"exportPolicyRef,omitempty"`
 }
 
 // RouteTargetAF represents a supported address family value.

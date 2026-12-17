@@ -76,7 +76,7 @@ func validateVRFSpec(vrf *v1alpha1.VRF) error {
 		}
 	}
 
-	for _, rt := range vrf.Spec.RouteTargets {
+	for _, rt := range vrf.Spec.RouteTargets { //nolint:staticcheck // handling deprecated field for backward compatibility
 		if err := validateRouteDistinguisher(rt.Value); err != nil {
 			errAgg = append(errAgg, fmt.Errorf("invalid route target value %q: %w", rt.Value, err))
 		}

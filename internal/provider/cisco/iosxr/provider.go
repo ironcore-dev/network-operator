@@ -427,7 +427,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 		Description: req.VRF.Spec.Description,
 	}
 
-	for _, routeTarget := range req.VRF.Spec.RouteTargets {
+	for _, routeTarget := range req.VRF.Spec.RouteTargets { //nolint:staticcheck // handling deprecated field for backward compatibility
 		// Parse the route target value to extract ASN and index
 		// TODO(sven-rosenweig): Add support for two-byte (type 0) and IPv4 (type 1) route targets
 		// For now we assume that all route targets are in the format of four-byte ASNs with index: <asn>:<index>

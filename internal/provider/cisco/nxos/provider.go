@@ -3494,7 +3494,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 	exportEntryIPv6EVPN := &RttEntry{Type: RttEntryTypeExport}
 
 	// RouteTargets are already validated by VRFCustomValidator
-	for _, rt := range req.VRF.Spec.RouteTargets {
+	for _, rt := range req.VRF.Spec.RouteTargets { //nolint:staticcheck // handling deprecated field for backward compatibility
 		rttValue, err := RouteTarget(rt.Value)
 		if err != nil {
 			return fmt.Errorf("invalid route target: %w", err)
@@ -3537,7 +3537,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 		}
 	}
 
-	if len(req.VRF.Spec.RouteTargets) > 0 {
+	if len(req.VRF.Spec.RouteTargets) > 0 { //nolint:staticcheck // handling deprecated field for backward compatibility
 		afIPv4 := &VRFDomAf{Type: AddressFamilyIPv4Unicast}
 		afIPv6 := &VRFDomAf{Type: AddressFamilyIPv6Unicast}
 

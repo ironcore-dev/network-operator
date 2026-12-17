@@ -24,7 +24,7 @@ func (p *Provider) EnsureVRF(ctx context.Context, req *provider.VRFRequest) erro
 			Description: "openconfig provider does not support route-distinguisher on SRLinux",
 		})
 	}
-	if len(spec.RouteTargets) > 0 {
+	if len(spec.RouteTargets) > 0 { //nolint:staticcheck // handling deprecated field for backward compatibility
 		return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
 			Field:       "spec.routeTargets",
 			Description: "openconfig provider does not support route-targets on SRLinux",

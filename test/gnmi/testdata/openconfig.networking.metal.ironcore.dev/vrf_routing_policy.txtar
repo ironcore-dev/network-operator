@@ -37,18 +37,10 @@ spec:
   deviceRef:
     name: device
   name: BLUE
-  importPolicy:
-    name: IMPORT-BLUE
-    statements:
-      - sequence: 10
-        actions:
-          routeDisposition: AcceptRoute
-  exportPolicy:
-    name: EXPORT-BLUE
-    statements:
-      - sequence: 10
-        actions:
-          routeDisposition: AcceptRoute
+  importPolicyRef:
+    name: vrf-blue-import
+  exportPolicyRef:
+    name: vrf-blue-export
 
 -- state/preload --
 {}
