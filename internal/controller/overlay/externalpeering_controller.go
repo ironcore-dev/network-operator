@@ -811,7 +811,9 @@ func (r *ExternalPeeringReconciler) reconcileBGPPeerAddressFamilies(ctx context.
 		if af == nil {
 			return nil, nil //nolint:nilnil // slot not configured
 		}
-		out := &v1alpha1.BGPPeerAddressFamily{Enabled: true}
+		out := &v1alpha1.BGPPeerAddressFamily{}
+		out.Enabled = true
+		out.SendCommunity = af.SendCommunity
 		if af.InboundRoutingPolicy != nil {
 			name, err := r.reconcileRoutingPolicy(ctx, peering, device, af.InboundRoutingPolicy.Template, policies)
 			if err != nil {

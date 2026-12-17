@@ -94,6 +94,11 @@ type BGPPeerAddressFamilies struct {
 
 // BGPPeerAddressFamily defines common configuration for an enabled BGP peer address family.
 type BGPPeerAddressFamily struct {
+	// SendCommunity specifies which community attributes should be sent to this BGP peer
+	// for this address family. If not specified, no community attributes are sent.
+	// +optional
+	SendCommunity corev1alpha1.BGPCommunityType `json:"sendCommunity,omitempty"`
+
 	// InboundRoutingPolicy defines a RoutingPolicy applied to routes received from this peer
 	// for this address family.
 	// +optional
