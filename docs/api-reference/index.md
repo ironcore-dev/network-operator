@@ -159,7 +159,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `protocol` _[OverlayProtocol](#overlayprotocol)_ | protocol is the control-plane protocol used for the EVPN overlay. |  | Enum: [IBGP] <br />Required: \{\} <br /> |
 | `ibgp` _[FabricIBGPSpec](#fabricibgpspec)_ | ibgp configures the iBGP overlay when protocol is IBGP. |  | Optional: \{\} <br /> |
-| `routeTargetAllocation` _[FabricRouteTargetAllocationSpec](#fabricroutetargetallocationspec)_ | routeTargetAllocation controls how auto-derived route targets source their<br />Global Administrator sub-field. Defaults to the ASNDerived strategy (RFC 8365<br />auto-derivation from the fabric iBGP AS number). It is immutable: changing it<br />would re-derive every route target on the fabric and break established EVPN<br />adjacencies. | \{ strategy:ASNDerived \} | Required: \{\} <br /> |
+| `routeTargetAllocation` _[FabricRouteTargetAllocationSpec](#fabricroutetargetallocationspec)_ | routeTargetAllocation controls how auto-derived route targets are built. It<br />selects the Global Administrator source: the fabric iBGP AS number for<br />ASNDerived, fixedGlobalAdministrator for FixedGlobalAdministrator and<br />FixedGlobalAdministratorRawVNI. FixedGlobalAdministratorRawVNI also uses the<br />raw VNI as the Local Administrator of RoutingDomain VRF route targets.<br />Defaults to the ASNDerived strategy (RFC 8365 auto-derivation from the fabric<br />iBGP AS number). It is immutable: changing it would re-derive every route<br />target on the fabric and break established EVPN adjacencies. | \{ strategy:ASNDerived \} | Required: \{\} <br /> |
 
 
 #### FabricPIMSpec
@@ -192,8 +192,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `strategy` _[RouteTargetAllocationStrategy](#routetargetallocationstrategy)_ | strategy selects how the Global Administrator sub-field is sourced. |  | Enum: [ASNDerived FixedGlobalAdministrator] <br />Required: \{\} <br /> |
-| `fixedGlobalAdministrator` _integer_ | fixedGlobalAdministrator is the Global Administrator value used when strategy<br />is FixedGlobalAdministrator. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `strategy` _[RouteTargetAllocationStrategy](#routetargetallocationstrategy)_ | strategy selects how auto-derived route targets are built. |  | Enum: [ASNDerived FixedGlobalAdministrator FixedGlobalAdministratorRawVNI] <br />Required: \{\} <br /> |
+| `fixedGlobalAdministrator` _integer_ | fixedGlobalAdministrator is the Global Administrator value used when strategy<br />is FixedGlobalAdministrator or FixedGlobalAdministratorRawVNI. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 
 
 #### FabricSpec
@@ -328,17 +328,24 @@ _Appears in:_
 
 _Underlying type:_ _string_
 
-RouteTargetAllocationStrategy selects how the Global Administrator sub-field
-of auto-derived route targets (RFC 8365 section 5.1.2.1) is sourced. The Local
-Administrator sub-field is always auto-derived (A=0, Type=VXLAN, D-ID=0,
-Service ID=VNI) regardless of strategy.
+RouteTargetAllocationStrategy selects how auto-derived route targets are built
+from a VNI. The Global Administrator sub-field is the fabric iBGP AS number for
+ASNDerived and fixedGlobalAdministrator for FixedGlobalAdministrator and
+FixedGlobalAdministratorRawVNI. The Local Administrator sub-field is
+auto-derived per RFC 8365 section 5.1.2.1 (A=0, Type=VXLAN, D-ID=0, Service
+ID=VNI), except for routed (RoutingDomain VRF) route targets under
+FixedGlobalAdministratorRawVNI, where it is the raw VNI.
 
 The Global Administrator is capped at 2 octets (1..65535) for every strategy:
-the 24-bit VNI must occupy the Local Administrator's Service ID field, leaving
-no room to widen the Global Administrator without losing the VNI.
+the RFC 8365 Local Administrator needs all 4 remaining octets to carry the
+24-bit VNI in its Service ID field, leaving no room to widen the Global
+Administrator without losing the VNI.
+
+A RoutingDomain can override the strategy for its VRF route target with the
+evpn.wireapi.dev/dangerously-set-route-target-strategy label.
 
 _Validation:_
-- Enum: [ASNDerived FixedGlobalAdministrator]
+- Enum: [ASNDerived FixedGlobalAdministrator FixedGlobalAdministratorRawVNI]
 
 _Appears in:_
 - [FabricRouteTargetAllocationSpec](#fabricroutetargetallocationspec)
@@ -347,6 +354,7 @@ _Appears in:_
 | --- | --- |
 | `ASNDerived` | RouteTargetAllocationStrategyASNDerived uses the fabric iBGP AS number as the<br />Global Administrator; the ASN must be 2-octet (1..65535).<br /> |
 | `FixedGlobalAdministrator` | RouteTargetAllocationStrategyFixedGlobalAdministrator uses a fixed value as<br />the Global Administrator so route targets stay identical across fabrics. Use<br />it when a VNI/Network must span multiple fabrics (e.g. an EVPN Border Gateway<br />scenario). The fabric ASN never enters the route target, so it may be 4-octet;<br />a deliberate deviation from RFC 8365 ASN-based RT auto-derivation.<br /> |
+| `FixedGlobalAdministratorRawVNI` | RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI uses<br />fixedGlobalAdministrator as the Global Administrator like<br />FixedGlobalAdministrator, but routed (RoutingDomain VRF) route targets carry<br />the raw VNI as the Local Administrator, e.g. 1:501 for VNI 501. Network (L2)<br />route targets keep the RFC 8365 Local Administrator. The encodings cannot<br />collide: a raw VNI is below 2^24, an RFC 8365 Local Administrator at least<br />2^28. Choose a Global Administrator that no other system combines with small<br />Local Administrator values.<br /> |
 
 
 #### UnderlayProtocol

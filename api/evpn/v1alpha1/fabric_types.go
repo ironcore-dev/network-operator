@@ -123,25 +123,35 @@ type FabricOverlaySpec struct {
 	// +optional
 	IBGP *FabricIBGPSpec `json:"ibgp,omitempty"`
 
-	// routeTargetAllocation controls how auto-derived route targets source their
-	// Global Administrator sub-field. Defaults to the ASNDerived strategy (RFC 8365
-	// auto-derivation from the fabric iBGP AS number). It is immutable: changing it
-	// would re-derive every route target on the fabric and break established EVPN
-	// adjacencies.
+	// routeTargetAllocation controls how auto-derived route targets are built. It
+	// selects the Global Administrator source: the fabric iBGP AS number for
+	// ASNDerived, fixedGlobalAdministrator for FixedGlobalAdministrator and
+	// FixedGlobalAdministratorRawVNI. FixedGlobalAdministratorRawVNI also uses the
+	// raw VNI as the Local Administrator of RoutingDomain VRF route targets.
+	// Defaults to the ASNDerived strategy (RFC 8365 auto-derivation from the fabric
+	// iBGP AS number). It is immutable: changing it would re-derive every route
+	// target on the fabric and break established EVPN adjacencies.
 	// +required
 	// +kubebuilder:default={strategy:ASNDerived}
 	RouteTargetAllocation FabricRouteTargetAllocationSpec `json:"routeTargetAllocation"`
 }
 
-// RouteTargetAllocationStrategy selects how the Global Administrator sub-field
-// of auto-derived route targets (RFC 8365 section 5.1.2.1) is sourced. The Local
-// Administrator sub-field is always auto-derived (A=0, Type=VXLAN, D-ID=0,
-// Service ID=VNI) regardless of strategy.
+// RouteTargetAllocationStrategy selects how auto-derived route targets are built
+// from a VNI. The Global Administrator sub-field is the fabric iBGP AS number for
+// ASNDerived and fixedGlobalAdministrator for FixedGlobalAdministrator and
+// FixedGlobalAdministratorRawVNI. The Local Administrator sub-field is
+// auto-derived per RFC 8365 section 5.1.2.1 (A=0, Type=VXLAN, D-ID=0, Service
+// ID=VNI), except for routed (RoutingDomain VRF) route targets under
+// FixedGlobalAdministratorRawVNI, where it is the raw VNI.
 //
 // The Global Administrator is capped at 2 octets (1..65535) for every strategy:
-// the 24-bit VNI must occupy the Local Administrator's Service ID field, leaving
-// no room to widen the Global Administrator without losing the VNI.
-// +kubebuilder:validation:Enum=ASNDerived;FixedGlobalAdministrator
+// the RFC 8365 Local Administrator needs all 4 remaining octets to carry the
+// 24-bit VNI in its Service ID field, leaving no room to widen the Global
+// Administrator without losing the VNI.
+//
+// A RoutingDomain can override the strategy for its VRF route target with the
+// evpn.wireapi.dev/dangerously-set-route-target-strategy label.
+// +kubebuilder:validation:Enum=ASNDerived;FixedGlobalAdministrator;FixedGlobalAdministratorRawVNI
 type RouteTargetAllocationStrategy string
 
 const (
@@ -154,19 +164,28 @@ const (
 	// scenario). The fabric ASN never enters the route target, so it may be 4-octet;
 	// a deliberate deviation from RFC 8365 ASN-based RT auto-derivation.
 	RouteTargetAllocationStrategyFixedGlobalAdministrator RouteTargetAllocationStrategy = "FixedGlobalAdministrator"
+	// RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI uses
+	// fixedGlobalAdministrator as the Global Administrator like
+	// FixedGlobalAdministrator, but routed (RoutingDomain VRF) route targets carry
+	// the raw VNI as the Local Administrator, e.g. 1:501 for VNI 501. Network (L2)
+	// route targets keep the RFC 8365 Local Administrator. The encodings cannot
+	// collide: a raw VNI is below 2^24, an RFC 8365 Local Administrator at least
+	// 2^28. Choose a Global Administrator that no other system combines with small
+	// Local Administrator values.
+	RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI RouteTargetAllocationStrategy = "FixedGlobalAdministratorRawVNI"
 )
 
 // FabricRouteTargetAllocationSpec controls route-target derivation per
 // RFC 8365 section 5.1.2.1.
-// +kubebuilder:validation:XValidation:rule="self.strategy != 'FixedGlobalAdministrator' || has(self.fixedGlobalAdministrator)",message="fixedGlobalAdministrator must be set when strategy is FixedGlobalAdministrator"
+// +kubebuilder:validation:XValidation:rule="!(self.strategy in ['FixedGlobalAdministrator', 'FixedGlobalAdministratorRawVNI']) || has(self.fixedGlobalAdministrator)",message="fixedGlobalAdministrator must be set when strategy is FixedGlobalAdministrator or FixedGlobalAdministratorRawVNI"
 // +kubebuilder:validation:XValidation:rule="self.strategy != 'ASNDerived' || !has(self.fixedGlobalAdministrator)",message="fixedGlobalAdministrator must not be set when strategy is ASNDerived"
 type FabricRouteTargetAllocationSpec struct {
-	// strategy selects how the Global Administrator sub-field is sourced.
+	// strategy selects how auto-derived route targets are built.
 	// +required
 	Strategy RouteTargetAllocationStrategy `json:"strategy"`
 
 	// fixedGlobalAdministrator is the Global Administrator value used when strategy
-	// is FixedGlobalAdministrator.
+	// is FixedGlobalAdministrator or FixedGlobalAdministratorRawVNI.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=65535

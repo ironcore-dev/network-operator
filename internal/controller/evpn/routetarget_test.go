@@ -48,11 +48,21 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		return fabric, claim
 	}
 
-	t.Run("encodes RFC 8365 route targets", func(t *testing.T) {
+	// effectiveStrategy returns override when set and the Fabric's strategy otherwise.
+	effectiveStrategy := func(fabric *evpnv1alpha1.Fabric, override evpnv1alpha1.RouteTargetAllocationStrategy) evpnv1alpha1.RouteTargetAllocationStrategy {
+		if override != "" {
+			return override
+		}
+		return fabric.Spec.Overlay.RouteTargetAllocation.Strategy
+	}
+
+	t.Run("encodes route targets", func(t *testing.T) {
 		tests := []struct {
 			name       string
 			asn        intstr.IntOrString
 			allocation evpnv1alpha1.FabricRouteTargetAllocationSpec
+			strategy   evpnv1alpha1.RouteTargetAllocationStrategy
+			routed     bool
 			value      string
 			wantVNI    uint64
 			wantRT     string
@@ -84,12 +94,49 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 					FixedGlobalAdministrator: new(int32(65535)),
 				},
 			},
+			{
+				name: "raw VNI allocation for a routed route target", asn: intstr.FromInt(65536), value: "501", routed: true, wantVNI: 501, wantRT: "1:501",
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+					FixedGlobalAdministrator: new(int32(1)),
+				},
+			},
+			{
+				name: "raw VNI allocation for a non-routed route target", asn: intstr.FromInt(65536), value: "501", wantVNI: 501, wantRT: "1:268435957",
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+					FixedGlobalAdministrator: new(int32(1)),
+				},
+			},
+			{
+				name: "raw VNI allocation with highest VNI", asn: intstr.FromInt(65536), value: "16777214", routed: true, wantVNI: 16777214, wantRT: "1:16777214",
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+					FixedGlobalAdministrator: new(int32(1)),
+				},
+			},
+			{
+				name: "raw VNI override on a fixed allocation", asn: intstr.FromInt(65536), value: "501", routed: true, wantVNI: 501, wantRT: "1:501",
+				strategy: evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator,
+					FixedGlobalAdministrator: new(int32(1)),
+				},
+			},
+			{
+				name: "ASN-derived override on a raw VNI allocation", asn: intstr.FromInt(65000), value: "501", routed: true, wantVNI: 501, wantRT: "65000:268435957",
+				strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+					FixedGlobalAdministrator: new(int32(1)),
+				},
+			},
 		}
 
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.value, tt.allocation)
-				vni, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
+				vni, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, effectiveStrategy(fabric, tt.strategy), tt.routed, claim)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -108,6 +155,8 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 			name       string
 			asn        intstr.IntOrString
 			allocation evpnv1alpha1.FabricRouteTargetAllocationSpec
+			strategy   evpnv1alpha1.RouteTargetAllocationStrategy
+			routed     bool
 			vni        string
 			reason     string
 		}{
@@ -125,12 +174,24 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 					FixedGlobalAdministrator: new(int32(500)),
 				},
 			},
+			{
+				name: "fixed allocation without Global Administrator", asn: intstr.FromInt(65000), vni: "1", reason: evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason,
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{Strategy: evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator},
+			},
+			{
+				name: "raw VNI override without Global Administrator", asn: intstr.FromInt(65000), vni: "1", routed: true, reason: evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason,
+				strategy: evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+			},
+			{
+				name: "unknown strategy", asn: intstr.FromInt(65000), vni: "1", reason: evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason,
+				strategy: evpnv1alpha1.RouteTargetAllocationStrategy("Unknown"),
+			},
 		}
 
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.vni, tt.allocation)
-				_, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
+				_, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, effectiveStrategy(fabric, tt.strategy), tt.routed, claim)
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}
@@ -150,6 +211,7 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 			name       string
 			asn        intstr.IntOrString
 			allocation evpnv1alpha1.FabricRouteTargetAllocationSpec
+			routed     bool
 			vni        string
 			wantVNI    uint64
 			wantRT     string
@@ -163,12 +225,19 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 					FixedGlobalAdministrator: new(int32(500)),
 				},
 			},
+			{
+				name: "raw VNI allocation for a routed route target", asn: intstr.FromInt(65536), vni: "501", routed: true, wantVNI: 501, wantRT: "1:501",
+				allocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+					FixedGlobalAdministrator: new(int32(1)),
+				},
+			},
 		}
 
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
-				vni, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				vni, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, fabric.Spec.Overlay.RouteTargetAllocation.Strategy, tt.routed, tt.vni)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
@@ -202,7 +271,7 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
-				_, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				_, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, fabric.Spec.Overlay.RouteTargetAllocation.Strategy, false, tt.vni)
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}

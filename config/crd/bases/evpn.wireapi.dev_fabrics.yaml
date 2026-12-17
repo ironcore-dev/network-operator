@@ -459,34 +459,39 @@ spec:
                     default:
                       strategy: ASNDerived
                     description: |-
-                      routeTargetAllocation controls how auto-derived route targets source their
-                      Global Administrator sub-field. Defaults to the ASNDerived strategy (RFC 8365
-                      auto-derivation from the fabric iBGP AS number). It is immutable: changing it
-                      would re-derive every route target on the fabric and break established EVPN
-                      adjacencies.
+                      routeTargetAllocation controls how auto-derived route targets are built. It
+                      selects the Global Administrator source: the fabric iBGP AS number for
+                      ASNDerived, fixedGlobalAdministrator for FixedGlobalAdministrator and
+                      FixedGlobalAdministratorRawVNI. FixedGlobalAdministratorRawVNI also uses the
+                      raw VNI as the Local Administrator of RoutingDomain VRF route targets.
+                      Defaults to the ASNDerived strategy (RFC 8365 auto-derivation from the fabric
+                      iBGP AS number). It is immutable: changing it would re-derive every route
+                      target on the fabric and break established EVPN adjacencies.
                     properties:
                       fixedGlobalAdministrator:
                         description: |-
                           fixedGlobalAdministrator is the Global Administrator value used when strategy
-                          is FixedGlobalAdministrator.
+                          is FixedGlobalAdministrator or FixedGlobalAdministratorRawVNI.
                         format: int32
                         maximum: 65535
                         minimum: 1
                         type: integer
                       strategy:
-                        description: strategy selects how the Global Administrator
-                          sub-field is sourced.
+                        description: strategy selects how auto-derived route targets
+                          are built.
                         enum:
                         - ASNDerived
                         - FixedGlobalAdministrator
+                        - FixedGlobalAdministratorRawVNI
                         type: string
                     required:
                     - strategy
                     type: object
                     x-kubernetes-validations:
                     - message: fixedGlobalAdministrator must be set when strategy
-                        is FixedGlobalAdministrator
-                      rule: self.strategy != 'FixedGlobalAdministrator' || has(self.fixedGlobalAdministrator)
+                        is FixedGlobalAdministrator or FixedGlobalAdministratorRawVNI
+                      rule: '!(self.strategy in [''FixedGlobalAdministrator'', ''FixedGlobalAdministratorRawVNI''])
+                        || has(self.fixedGlobalAdministrator)'
                     - message: fixedGlobalAdministrator must not be set when strategy
                         is ASNDerived
                       rule: self.strategy != 'ASNDerived' || !has(self.fixedGlobalAdministrator)

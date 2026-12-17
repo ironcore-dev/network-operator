@@ -165,6 +165,8 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return fmt.Errorf("resolve fabric for routing domain %q: %w", rd.Name, err)
 	}
 
+	strategy := fabric.Spec.Overlay.RouteTargetAllocation.Strategy
+
 	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
 	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
 	// auto-derived from the VNI in both cases. The webhook enforces label immutability
@@ -175,7 +177,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 	vniLabel, hasVNILabel := rd.Labels[evpnv1alpha1.DangerouslySetVNILabel]
 	switch {
 	case hasVNILabel:
-		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, fabric, vniLabel)
+		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, fabric, strategy, true, vniLabel)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}
@@ -188,7 +190,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 			return nil
 		}
 
-		vni, routeTarget, err = computeVNIRouteTargetFromClaim(rd, fabric, vniClaim)
+		vni, routeTarget, err = computeVNIRouteTargetFromClaim(rd, fabric, strategy, true, vniClaim)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}

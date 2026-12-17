@@ -110,6 +110,46 @@ var _ = Describe("RoutingDomain Controller", func() {
 			return fabric
 		}
 
+		// recreateFabric replaces the default Fabric under the same name, since routeTargetAllocation is immutable.
+		recreateFabric := func(allocation evpnv1alpha1.FabricRouteTargetAllocationSpec) {
+			original := &evpnv1alpha1.Fabric{}
+			Expect(k8sClient.Get(ctx, fabricKey, original)).To(Succeed())
+			Expect(k8sClient.Delete(ctx, original)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, fabricKey, &evpnv1alpha1.Fabric{}))).To(BeTrue())
+			}).Should(Succeed())
+			fabric := &evpnv1alpha1.Fabric{Name: fabricKey.Name, Namespace: fabricKey.Namespace, Spec: original.Spec}
+			fabric.Spec.Overlay.RouteTargetAllocation = allocation
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+		}
+
+		recreateRoutingDomain := func(labels map[string]string) {
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &overlayv1alpha1.RoutingDomain{Name: key.Name, Namespace: key.Namespace}))).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &overlayv1alpha1.RoutingDomain{}))).To(BeTrue())
+			}).Should(Succeed())
+			rd := &overlayv1alpha1.RoutingDomain{
+				GenerateName: "test-routing-domain-", Namespace: key.Namespace, Labels: labels,
+				Spec: overlayv1alpha1.RoutingDomainSpec{Name: "TEST"},
+			}
+			Expect(k8sClient.Create(ctx, rd)).To(Succeed())
+			key = client.ObjectKeyFromObject(rd)
+		}
+
+		expectVRFRouteTarget := func(want string) {
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				vrfs := &v1alpha1.VRFList{}
+				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				g.Expect(vrfs.Items).To(HaveLen(1))
+				g.Expect(vrfs.Items[0].Spec.RouteTargets).To(Equal([]v1alpha1.RouteTarget{{Value: want, AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN}, Action: v1alpha1.RouteTargetActionBoth}}))
+			}).Should(Succeed())
+		}
+
 		BeforeEach(func() {
 			networkKeys, attachmentKeys, interfaceKeys, defaultBGPKeys = nil, nil, nil, nil
 			deviceKeys = make([]client.ObjectKey, 0, 2)
@@ -761,6 +801,26 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 				g.Expect(evis.Items).To(BeEmpty())
 			}).Should(Succeed())
+		})
+
+		It("requires fixedGlobalAdministrator for the FixedGlobalAdministratorRawVNI strategy", func() {
+			original := &evpnv1alpha1.Fabric{}
+			Expect(k8sClient.Get(ctx, fabricKey, original)).To(Succeed())
+			fabric := &evpnv1alpha1.Fabric{GenerateName: "raw-vni-fabric-", Namespace: key.Namespace, Spec: original.Spec}
+			fabric.Spec.Overlay.RouteTargetAllocation = evpnv1alpha1.FabricRouteTargetAllocationSpec{
+				Strategy: evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+			}
+			Expect(k8sClient.Create(ctx, fabric)).To(MatchError(ContainSubstring("fixedGlobalAdministrator must be set when strategy is FixedGlobalAdministrator or FixedGlobalAdministratorRawVNI")))
+		})
+
+		It("derives a raw-VNI VRF route target from the Fabric strategy", func() {
+			recreateFabric(evpnv1alpha1.FabricRouteTargetAllocationSpec{
+				Strategy:                 evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI,
+				FixedGlobalAdministrator: new(int32(1)),
+			})
+			recreateRoutingDomain(map[string]string{evpnv1alpha1.DangerouslySetVNILabel: "501"})
+			addAttachment(deviceKey, 100)
+			expectVRFRouteTarget("1:501")
 		})
 	})
 })
