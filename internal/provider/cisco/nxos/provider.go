@@ -622,6 +622,17 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 		}
 	}
 
+	var exportGatewayIP *bool
+	if af := req.BGP.Spec.AddressFamilies; af != nil && af.L2vpnEvpn != nil {
+		exportGatewayIP = af.L2vpnEvpn.ExportGatewayIP
+	}
+	if dom.Name == DefaultVRFName && exportGatewayIP != nil && *exportGatewayIP {
+		return apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+			Field:       "spec.addressFamilies.l2vpnEvpn.exportGatewayIP",
+			Description: "gateway IP export is only supported in a non-default VRF",
+		})
+	}
+
 	if dom.Name == DefaultVRFName && (cfg.Spec.AddressFamilies.Ipv4UnicastAdvertiseL2vpnEvpn() || cfg.Spec.AddressFamilies.Ipv6UnicastAdvertiseL2vpnEvpn()) {
 		return apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
 			Field:       "providerConfig.addressFamilies.advertiseL2vpnEvpn",
@@ -673,8 +684,12 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 			}
 
 			item.ExportGwIP = AdminStDisabled
+			// TODO(deprecated): Remove fallback once BGPConfig.spec.addressFamilies.*.exportGatewayIP is removed.
 			if cfg.Spec.AddressFamilies.Ipv4UnicastExportGatewayIP() {
 				item.ExportGwIP = AdminStEnabled
+			}
+			if exportGatewayIP != nil {
+				item.ExportGwIP = adminSt(*exportGatewayIP)
 			}
 			item.AdvertL2vpnEvpn = AdminStDisabled
 			if cfg.Spec.AddressFamilies.Ipv4UnicastAdvertiseL2vpnEvpn() {
@@ -713,8 +728,12 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 				})
 			}
 			item.ExportGwIP = AdminStDisabled
+			// TODO(deprecated): Remove fallback once BGPConfig.spec.addressFamilies.*.exportGatewayIP is removed.
 			if cfg.Spec.AddressFamilies.Ipv6UnicastExportGatewayIP() {
 				item.ExportGwIP = AdminStEnabled
+			}
+			if exportGatewayIP != nil {
+				item.ExportGwIP = adminSt(*exportGatewayIP)
 			}
 			item.AdvertL2vpnEvpn = AdminStDisabled
 			if cfg.Spec.AddressFamilies.Ipv6UnicastAdvertiseL2vpnEvpn() {

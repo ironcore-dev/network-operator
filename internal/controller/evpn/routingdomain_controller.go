@@ -442,6 +442,9 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 				}
 			}
 			bgp.Spec.AddressFamilies = &v1alpha1.BGPAddressFamilies{Ipv4Unicast: ipv4}
+			if rd.Spec.BGP != nil && rd.Spec.BGP.ExportGatewayIP {
+				bgp.Spec.AddressFamilies.L2vpnEvpn = &v1alpha1.BGPL2vpnEvpn{ExportGatewayIP: new(true)}
+			}
 			return controllerutil.SetControllerReference(rd, bgp, r.Scheme)
 		}); err != nil {
 			return nil, nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)

@@ -103,6 +103,10 @@ var _ = BeforeSuite(func() {
 	err = SetupNetworkVirtualizationEdgeConfigWebhookWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 
+	// TODO(deprecated): Remove registration if BGPConfig webhook is removed with BGPConfig.spec.addressFamilies.*.exportGatewayIP.
+	err = SetupBGPConfigWebhookWithManager(mgr)
+	Expect(err).NotTo(HaveOccurred())
+
 	// +kubebuilder:scaffold:webhook
 
 	go func() {

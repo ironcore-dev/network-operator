@@ -49,7 +49,7 @@ spec:
   # providerConfigRef:
   #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
   #   kind: BGPConfig
-  #   name: bgpconfig-export-gw
+  #   name: bgpconfig-adv-l2vpn-evpn
   vrfRef:
     name: vrf-cc-admin
   asNumber: 65000
@@ -57,6 +57,10 @@ spec:
   addressFamilies:
     ipv4Unicast:
       enabled: true
+    # Remote VTEPs need matching RT-2 MAC/IP routes for the gateway addresses.
+    # On NX-OS, Type-5 origination also requires advertiseL2vpnEvpn in BGPConfig.
+    l2vpnEvpn:
+      exportGatewayIP: true
 ---
 apiVersion: wireapi.dev/v1alpha1
 kind: BGP
