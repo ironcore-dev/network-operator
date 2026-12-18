@@ -1681,7 +1681,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `realized` _integer_ | realized is the number of Devices on which the VRF and the routed EVPNInstance of the RoutingDomain are ready. |  | Required: \{\} <br /> |
+| `realized` _integer_ | realized is the number of Devices on which the VRF and the routed EVPNInstance of the RoutingDomain are ready and its VRF BGP instance is configured. |  | Required: \{\} <br /> |
 | `total` _integer_ | total is the number of Devices selected by the NetworkAttachments of all Networks referencing the RoutingDomain. |  | Required: \{\} <br /> |
 
 

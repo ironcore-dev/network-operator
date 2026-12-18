@@ -46,7 +46,7 @@ type RoutingDomainStatus struct {
 
 // DeviceCounts describes on how many Devices a RoutingDomain is realized.
 type DeviceCounts struct {
-	// realized is the number of Devices on which the VRF and the routed EVPNInstance of the RoutingDomain are ready.
+	// realized is the number of Devices on which the VRF and the routed EVPNInstance of the RoutingDomain are ready and its VRF BGP instance is configured.
 	// +required
 	Realized int32 `json:"realized"`
 

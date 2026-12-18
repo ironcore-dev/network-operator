@@ -142,7 +142,8 @@ spec:
                 properties:
                   realized:
                     description: realized is the number of Devices on which the VRF
-                      and the routed EVPNInstance of the RoutingDomain are ready.
+                      and the routed EVPNInstance of the RoutingDomain are ready and
+                      its VRF BGP instance is configured.
                     format: int32
                     type: integer
                   total:

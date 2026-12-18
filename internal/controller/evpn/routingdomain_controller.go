@@ -199,7 +199,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return fmt.Errorf("delete stale resources for routing domain %q: %w", rd.Name, err)
 	}
 
-	reportRealized(rd, realized, len(devices), fmt.Sprintf("Waiting for VRF and EVPNInstance to become ready on %d Devices", len(devices)), pendingDeps, conflicts)
+	reportRealized(rd, realized, len(devices), fmt.Sprintf("Waiting for VRF, EVPNInstance and BGP to be realized on %d Devices", len(devices)), pendingDeps, conflicts)
 	return nil
 }
 
@@ -366,7 +366,7 @@ func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *ove
 
 // reconcileRoutingContext realizes the per-Device VRF, routed EVPNInstance and VRF-scoped BGP instance. The BGP
 // instance redistributes the VRF's connected routes and, on Cisco NX-OS, advertises them as EVPN Type-5 routes.
-// It returns the number of Devices on which the VRF and EVPNInstance are ready and the BGP instance is reconciled,
+// It returns the number of Devices on which the VRF and EVPNInstance are ready and the BGP instance is configured,
 // the sorted names of Devices whose BGP instance waits for the default BGP instance providing the AS number
 // and router ID, and of Devices whose BGP instance is not reconciled because they have multiple default BGP instances.
 func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (realized int, pendingDeps, conflicts []string, err error) {
@@ -503,7 +503,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 		}); err != nil {
 			return 0, nil, nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)
 		}
-		if conditions.IsReady(vrf) && conditions.IsReady(evi) {
+		if conditions.IsReady(vrf) && conditions.IsReady(evi) && conditions.IsConfigured(bgp) {
 			realized++
 		}
 	}
@@ -512,7 +512,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 	return realized, pendingDeps, conflicts, nil
 }
 
-// countRealized returns the number of the given Devices on which the existing VRF and routed EVPNInstance of the RoutingDomain are ready.
+// countRealized returns the number of the given Devices on which the existing VRF and routed EVPNInstance of the RoutingDomain are ready and its VRF BGP instance is configured.
 func (r *RoutingDomainReconciler) countRealized(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (int, error) {
 	vrfs := &v1alpha1.VRFList{}
 	if err := r.List(ctx, vrfs, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
@@ -522,16 +522,26 @@ func (r *RoutingDomainReconciler) countRealized(ctx context.Context, rd *overlay
 	if err := r.List(ctx, evis, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
 		return 0, fmt.Errorf("list EVPN instances controlled by RoutingDomain %q: %w", rd.Name, err)
 	}
-	ready := sets.New[string]()
+	bgps := &v1alpha1.BGPList{}
+	if err := r.List(ctx, bgps, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
+		return 0, fmt.Errorf("list BGP instances controlled by RoutingDomain %q: %w", rd.Name, err)
+	}
+	vrfReady := sets.New[string]()
 	for i := range vrfs.Items {
 		if conditions.IsReady(&vrfs.Items[i]) {
-			ready.Insert(vrfs.Items[i].Spec.DeviceRef.Name)
+			vrfReady.Insert(vrfs.Items[i].Spec.DeviceRef.Name)
+		}
+	}
+	bgpConfigured := sets.New[string]()
+	for i := range bgps.Items {
+		if conditions.IsConfigured(&bgps.Items[i]) {
+			bgpConfigured.Insert(bgps.Items[i].Spec.DeviceRef.Name)
 		}
 	}
 	realized := 0
 	for i := range evis.Items {
 		name := evis.Items[i].Spec.DeviceRef.Name
-		if _, ok := devices[name]; ok && ready.Has(name) && conditions.IsReady(&evis.Items[i]) {
+		if _, ok := devices[name]; ok && vrfReady.Has(name) && bgpConfigured.Has(name) && conditions.IsReady(&evis.Items[i]) {
 			realized++
 		}
 	}

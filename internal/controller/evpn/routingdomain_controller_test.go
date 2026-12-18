@@ -107,13 +107,34 @@ var _ = Describe("RoutingDomain Controller", func() {
 			return rd, claim
 		}
 
-		// markReady emulates the core controllers by reporting the readiness of the VRFs and EVPNInstances on the given Devices.
+		// markReady emulates the core controllers by reporting the readiness of the VRFs and EVPNInstances and the
+		// configuration of the VRF BGP instances on the given Devices. Devices without exactly one default BGP instance have no VRF BGP instance.
 		markReady := func(status metav1.ConditionStatus, deviceNames ...string) {
 			Eventually(func(g Gomega) {
 				vrfs := &v1alpha1.VRFList{}
 				evis := &v1alpha1.EVPNInstanceList{}
+				bgps := &v1alpha1.BGPList{}
 				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				g.Expect(k8sClient.List(ctx, bgps, client.InNamespace(key.Namespace))).To(Succeed())
+				defaultBGPs := map[string]int{}
+				var vrfBGPs []*v1alpha1.BGP
+				for i := range bgps.Items {
+					bgp := &bgps.Items[i]
+					switch {
+					case bgp.Spec.VrfRef == nil:
+						defaultBGPs[bgp.Spec.DeviceRef.Name]++
+					case bgp.Labels[evpnv1alpha1.RoutingDomainLabel] == key.Name && slices.Contains(deviceNames, bgp.Spec.DeviceRef.Name):
+						vrfBGPs = append(vrfBGPs, bgp)
+					}
+				}
+				wantBGPs := 0
+				for _, name := range deviceNames {
+					if defaultBGPs[name] == 1 {
+						wantBGPs++
+					}
+				}
+				g.Expect(vrfBGPs).To(HaveLen(wantBGPs))
 				var objs []interface {
 					client.Object
 					conditions.Setter
@@ -133,6 +154,29 @@ var _ = Describe("RoutingDomain Controller", func() {
 					conditions.Set(obj, metav1.Condition{Type: v1alpha1.ReadyCondition, Status: status, Reason: v1alpha1.ReadyReason})
 					g.Expect(k8sClient.Status().Update(ctx, obj)).To(Succeed())
 				}
+				for _, bgp := range vrfBGPs {
+					conditions.Set(bgp, metav1.Condition{Type: v1alpha1.ConfiguredCondition, Status: status, Reason: v1alpha1.ConfiguredReason})
+					g.Expect(k8sClient.Status().Update(ctx, bgp)).To(Succeed())
+				}
+			}).Should(Succeed())
+		}
+
+		// markBGPConfigured emulates the BGP controller by reporting the configuration of the VRF BGP instance on the given Device.
+		markBGPConfigured := func(status metav1.ConditionStatus, deviceName string) {
+			Eventually(func(g Gomega) {
+				bgps := &v1alpha1.BGPList{}
+				g.Expect(k8sClient.List(ctx, bgps, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				found := 0
+				for i := range bgps.Items {
+					bgp := &bgps.Items[i]
+					if bgp.Spec.DeviceRef.Name != deviceName {
+						continue
+					}
+					found++
+					conditions.Set(bgp, metav1.Condition{Type: v1alpha1.ConfiguredCondition, Status: status, Reason: v1alpha1.ConfiguredReason})
+					g.Expect(k8sClient.Status().Update(ctx, bgp)).To(Succeed())
+				}
+				g.Expect(found).To(Equal(1))
 			}).Should(Succeed())
 		}
 
@@ -771,6 +815,30 @@ var _ = Describe("RoutingDomain Controller", func() {
 			}).Should(Succeed())
 		})
 
+		It("counts a Device as realized only once its VRF BGP instance is configured", func() {
+			addAttachment(deviceKey, 100)
+			waitReady(deviceKey.Name)
+			By("Reporting the Device as not realized while its VRF BGP instance is not configured")
+			markBGPConfigured(metav1.ConditionFalse, deviceKey.Name)
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 0, Total: 1}))
+				g.Expect(rd.Status.Conditions).To(ContainElements(
+					SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse)),
+					SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", v1alpha1.WaitingForDependenciesReason)),
+				))
+			}).Should(Succeed())
+			By("Realizing the Device once its VRF BGP instance is configured")
+			markBGPConfigured(metav1.ConditionTrue, deviceKey.Name)
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 1, Total: 1}))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue))))
+			}).Should(Succeed())
+		})
+
 		It("propagates Fabric iBGP multipath to the VRF BGP instance", func() {
 			addAttachment(deviceKey, 100)
 			rd, _ := waitReady(deviceKey.Name)
@@ -851,6 +919,14 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(current.Spec).To(Equal(claim.Spec))
 				g.Expect(current.OwnerReferences).To(Equal(claim.OwnerReferences))
 				g.Expect(current.Status.Value).To(Equal(claim.Status.Value))
+			}).Should(Succeed())
+			By("Counting the remaining routing context only while its VRF BGP instance is configured")
+			markBGPConfigured(metav1.ConditionFalse, deviceKey.Name)
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 0, Total: 1}))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse))))
 			}).Should(Succeed())
 		})
 

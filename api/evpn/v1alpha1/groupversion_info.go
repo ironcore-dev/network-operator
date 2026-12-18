@@ -70,7 +70,7 @@ const (
 	// EncapsulationAllocatedCondition reports whether the encapsulation of a RoutingDomain has been claimed from its pool.
 	EncapsulationAllocatedCondition = "EncapsulationAllocated"
 
-	// RealizedCondition reports whether the VRF and routed EVPNInstance of a RoutingDomain are ready on at least one Device.
+	// RealizedCondition reports whether the VRF, routed EVPNInstance and BGP instance of a RoutingDomain are realized on at least one Device.
 	RealizedCondition = "Realized"
 )
 
