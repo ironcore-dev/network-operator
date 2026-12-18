@@ -16,7 +16,7 @@ import (
 
 var _ = Describe("PrefixSet Controller", func() {
 	Context("When reconciling a resource", func() {
-		const set = "CCLOUD"
+		const set = "ALLOWLIST"
 		var (
 			name string
 			key  client.ObjectKey

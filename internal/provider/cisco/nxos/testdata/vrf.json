@@ -2,8 +2,8 @@
   "inst-items": {
     "Inst-list": [
       {
-        "name": "CC-CLOUD01",
-        "descr": "CC-CLOUD01 VRF"
+        "name": "TENANT01",
+        "descr": "TENANT01 VRF"
       }
     ]
   }

@@ -1,4 +1,4 @@
 router bgp 65000
- vrf CC-CLOUD01
+ vrf TENANT01
   address-family ipv4 unicast
    advertise l2vpn evpn

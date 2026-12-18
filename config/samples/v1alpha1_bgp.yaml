@@ -41,7 +41,7 @@ metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-  name: bgp-vrf-cc-admin
+  name: bgp-vrf-admin
 spec:
   deviceRef:
     name: leaf1
@@ -51,7 +51,7 @@ spec:
   #   kind: BGPConfig
   #   name: bgpconfig-adv-l2vpn-evpn
   vrfRef:
-    name: vrf-cc-admin
+    name: vrf-admin
   asNumber: 65000
   routerId: 10.0.0.10
   addressFamilies:
