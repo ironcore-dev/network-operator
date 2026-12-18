@@ -669,10 +669,21 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
 					HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionFalse),
-					HaveField("Reason", v1alpha1.ErrorReason), HaveField("Message", ContainSubstring(conflicting.Name)),
+					HaveField("Reason", v1alpha1.WaitingForDependenciesReason), HaveField("Message", ContainSubstring(conflicting.Name)),
 				)))
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 0, Total: 2}))
 				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-bgp"}, &v1alpha1.BGP{})).To(Succeed())
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, conflicting) + "-bgp"}, &v1alpha1.BGP{}))).To(BeTrue())
+			}).Should(Succeed())
+			By("Counting only the Devices with a single default BGP instance as realized")
+			markReady(metav1.ConditionTrue, device.Name, conflicting.Name)
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.DeviceCount).To(Equal(&overlayv1alpha1.DeviceCounts{Realized: 1, Total: 2}))
+				g.Expect(rd.Status.Conditions).To(ContainElements(
+					SatisfyAll(HaveField("Type", evpnv1alpha1.RealizedCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Message", ContainSubstring("multiple default BGP instances on Devices: "+conflicting.Name))),
+					SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue)),
+				))
 			}).Should(Succeed())
 		})
 

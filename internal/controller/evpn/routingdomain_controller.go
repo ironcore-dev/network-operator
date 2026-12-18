@@ -186,7 +186,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		if countErr != nil {
 			return errors.Join(err, countErr)
 		}
-		reportRealized(rd, realized, len(devices), "Waiting for encapsulation allocation")
+		reportRealized(rd, realized, len(devices), "Waiting for encapsulation allocation", nil, nil)
 		return err
 	}
 
@@ -199,24 +199,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return fmt.Errorf("delete stale resources for routing domain %q: %w", rd.Name, err)
 	}
 
-	reportRealized(rd, realized, len(devices), fmt.Sprintf("Waiting for VRF and EVPNInstance to become ready on %d Devices", len(devices)))
-	// A Device without exactly one default BGP instance lacks the VRF BGP instance, so the routing context is incomplete.
-	switch {
-	case len(conflicts) > 0:
-		conditions.Set(rd, metav1.Condition{
-			Type:    evpnv1alpha1.RealizedCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.ErrorReason,
-			Message: "Multiple default BGP instances on Devices: " + strings.Join(conflicts, ", "),
-		})
-	case len(pendingDeps) > 0:
-		conditions.Set(rd, metav1.Condition{
-			Type:    evpnv1alpha1.RealizedCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: "Waiting for default BGP instance on Devices: " + strings.Join(pendingDeps, ", "),
-		})
-	}
+	reportRealized(rd, realized, len(devices), fmt.Sprintf("Waiting for VRF and EVPNInstance to become ready on %d Devices", len(devices)), pendingDeps, conflicts)
 	return nil
 }
 
@@ -270,17 +253,30 @@ func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd
 
 // reportRealized reports on how many of the desired Devices the RoutingDomain is realized.
 // The waiting message explains why the RoutingDomain is not realized on any Device.
-func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, waitingMessage string) {
+// Devices without exactly one default BGP instance lack the VRF BGP instance and are not counted as realized:
+// pendingDeps lists those waiting for a default BGP instance, conflicts those with multiple.
+func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, waitingMessage string, pendingDeps, conflicts []string) {
 	rd.Status.DeviceCount = &overlayv1alpha1.DeviceCounts{
 		Realized: int32(realized), // #nosec G115 -- the number of Devices is bounded by the API server.
 		Total:    int32(desired),  // #nosec G115 -- the number of Devices is bounded by the API server.
+	}
+	var details []string
+	if len(conflicts) > 0 {
+		details = append(details, "multiple default BGP instances on Devices: "+strings.Join(conflicts, ", "))
+	}
+	if len(pendingDeps) > 0 {
+		details = append(details, "waiting for default BGP instance on Devices: "+strings.Join(pendingDeps, ", "))
+	}
+	var suffix string
+	if len(details) > 0 {
+		suffix = " (" + strings.Join(details, "; ") + ")"
 	}
 	if realized == 0 {
 		conditions.Set(rd, metav1.Condition{
 			Type:    evpnv1alpha1.RealizedCondition,
 			Status:  metav1.ConditionFalse,
 			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: waitingMessage,
+			Message: waitingMessage + suffix,
 		})
 		return
 	}
@@ -288,7 +284,7 @@ func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, wa
 		Type:    evpnv1alpha1.RealizedCondition,
 		Status:  metav1.ConditionTrue,
 		Reason:  evpnv1alpha1.RealizedReason,
-		Message: fmt.Sprintf("Realized on %d of %d Devices", realized, desired),
+		Message: fmt.Sprintf("Realized on %d of %d Devices", realized, desired) + suffix,
 	})
 }
 
