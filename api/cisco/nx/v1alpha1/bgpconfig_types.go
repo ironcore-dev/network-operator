@@ -34,6 +34,9 @@ type BGPConfigAddressFamilies struct {
 	Ipv6Unicast *BGPConfigUnicastAddressFamily `json:"ipv6Unicast,omitempty"`
 }
 
+// TODO(deprecated): Remove Ipv4UnicastExportGatewayIP and Ipv6UnicastExportGatewayIP
+// once BGPConfig.spec.addressFamilies.*.exportGatewayIP is removed.
+
 // Ipv4UnicastExportGatewayIP reports whether export gateway IP is enabled for the IPv4 unicast address family.
 func (af *BGPConfigAddressFamilies) Ipv4UnicastExportGatewayIP() bool {
 	return af != nil && af.Ipv4Unicast != nil && af.Ipv4Unicast.ExportGatewayIP != nil && *af.Ipv4Unicast.ExportGatewayIP
@@ -66,8 +69,14 @@ type BGPL2vpnEvpn struct {
 // BGPConfigUnicastAddressFamily defines specific configuration shared
 // across unicast BGP address families.
 type BGPConfigUnicastAddressFamily struct {
-	// ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,
-	// required for symmetric IRB in VXLAN BGP EVPN topologies.
+	// TODO(deprecated): Remove ExportGatewayIP once consumers have migrated to
+	// BGP.spec.addressFamilies.l2vpnEvpn.exportGatewayIP.
+
+	// ExportGatewayIP advertises a gateway IP overlay index in EVPN Type-5 routes
+	// as described in RFC 9136. Used only when the core BGP field is unset.
+	//
+	// Deprecated: Use BGP.spec.addressFamilies.l2vpnEvpn.exportGatewayIP instead.
+	//
 	// +optional
 	ExportGatewayIP *bool `json:"exportGatewayIP,omitempty"`
 

@@ -626,6 +626,11 @@ func (in *BGPAggregateAttributeMap) DeepCopy() *BGPAggregateAttributeMap {
 func (in *BGPL2vpnEvpn) DeepCopyInto(out *BGPL2vpnEvpn) {
 	*out = *in
 	in.BGPAddressFamily.DeepCopyInto(&out.BGPAddressFamily)
+	if in.ExportGatewayIP != nil {
+		in, out := &in.ExportGatewayIP, &out.ExportGatewayIP
+		*out = new(bool)
+		**out = **in
+	}
 	if in.RouteTargetPolicy != nil {
 		in, out := &in.RouteTargetPolicy, &out.RouteTargetPolicy
 		*out = new(BGPRouteTargetPolicy)

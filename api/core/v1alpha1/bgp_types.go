@@ -14,6 +14,8 @@ import (
 
 // BGPSpec defines the desired state of BGP
 // +kubebuilder:validation:XValidation:rule="(!has(self.vrfRef) && !has(oldSelf.vrfRef)) || (has(self.vrfRef) && has(oldSelf.vrfRef) && self.vrfRef == oldSelf.vrfRef)",message="VrfRef is immutable"
+// +kubebuilder:validation:XValidation:rule="!has(self.addressFamilies) || !has(self.addressFamilies.l2vpnEvpn) || !has(self.addressFamilies.l2vpnEvpn.exportGatewayIP) || !self.addressFamilies.l2vpnEvpn.exportGatewayIP || has(self.vrfRef)",message="exportGatewayIP requires vrfRef when true"
+// +kubebuilder:validation:XValidation:rule="!has(self.addressFamilies) || !has(self.addressFamilies.l2vpnEvpn) || !has(self.addressFamilies.l2vpnEvpn.exportGatewayIP) || !self.addressFamilies.l2vpnEvpn.exportGatewayIP || ((has(self.addressFamilies.ipv4Unicast) && has(self.addressFamilies.ipv4Unicast.enabled) && self.addressFamilies.ipv4Unicast.enabled) || (has(self.addressFamilies.ipv6Unicast) && has(self.addressFamilies.ipv6Unicast.enabled) && self.addressFamilies.ipv6Unicast.enabled))",message="exportGatewayIP requires an enabled unicast address family when true"
 type BGPSpec struct {
 	// DeviceName is the name of the Device this object belongs to. The Device object must exist in the same namespace.
 	// Immutable.
@@ -109,8 +111,9 @@ type BGPAddressFamilies struct {
 	// +optional
 	Ipv6Unicast *BGPUnicastAddressFamily `json:"ipv6Unicast,omitempty"`
 
-	// L2vpnEvpn configures L2VPN EVPN address family support.
+	// L2vpnEvpn configures L2VPN EVPN address family support and Type-5 export settings.
 	// Enables exchange of Ethernet VPN routes for overlay network services.
+	// On VRF-scoped BGP instances, only the export settings take effect.
 	// +optional
 	L2vpnEvpn *BGPL2vpnEvpn `json:"l2vpnEvpn,omitempty"`
 }
@@ -183,9 +186,17 @@ type BGPAggregateAttributeMap struct {
 	RoutingPolicyRef LocalObjectReference `json:"routingPolicyRef"`
 }
 
-// BGPL2vpnEvpn defines the configuration for L2VPN EVPN address family.
+// BGPL2vpnEvpn defines L2VPN EVPN session and Type-5 export configuration.
 type BGPL2vpnEvpn struct {
 	BGPAddressFamily `json:",inline"`
+
+	// ExportGatewayIP advertises a gateway IP overlay index (RFC 9136) in Type-5
+	// routes originated from all enabled unicast address families of this VRF-scoped
+	// BGP instance, independently of Enabled. It does not select the gateway address
+	// or enable receiver-side resolution. Remote VTEPs need a matching RT-2 MAC/IP route.
+	// When not set, provider-specific settings or platform defaults apply.
+	// +optional
+	ExportGatewayIP *bool `json:"exportGatewayIP,omitempty"`
 
 	// RouteTargetPolicy configures route target filtering behavior for EVPN routes.
 	// Controls which routes are retained based on route target matching.

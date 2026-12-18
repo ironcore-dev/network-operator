@@ -42,7 +42,7 @@ name: ${KIND_CLUSTER_NAME}
 nodes:
 - role: control-plane
   labels:
-    topology.kubernetes.io/zone: eu-de-1a
+    topology.kubernetes.io/zone: zone-a
 EOF
 
 # 3. Add the registry config to the nodes

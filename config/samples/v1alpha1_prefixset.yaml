@@ -4,11 +4,11 @@ metadata:
   labels:
     app.kubernetes.io/name: network-operator
     app.kubernetes.io/managed-by: kustomize
-  name: ccloud-prefixset
+  name: example-prefixset
 spec:
   deviceRef:
     name: leaf1
-  name: CCLOUD
+  name: EXAMPLE
   entries:
     - sequence: 10
       prefix: 10.3.192.0/21

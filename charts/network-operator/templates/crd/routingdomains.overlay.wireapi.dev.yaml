@@ -52,6 +52,19 @@ spec:
           spec:
             description: spec defines the desired state of RoutingDomain
             properties:
+              bgp:
+                description: BGP configures the VRF-scoped BGP instances generated
+                  for this RoutingDomain.
+                properties:
+                  exportGatewayIP:
+                    default: false
+                    description: |-
+                      ExportGatewayIP enables gateway IP overlay index advertisement in EVPN Type-5
+                      routes. Remote VTEPs must support gateway IP resolution and have matching RT-2
+                      MAC/IP routes for the tenant next hops, typically via an L2VNI-backed peering
+                      segment. This does not enable receiver-side resolution. Defaults to false.
+                    type: boolean
+                type: object
               name:
                 description: name of the VRF created for the RoutingDomain.
                 maxLength: 32
