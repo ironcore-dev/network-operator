@@ -186,7 +186,7 @@ var _ = Describe("BGP Controller", func() {
 				Namespace:    metav1.NamespaceDefault,
 				Spec: v1alpha1.VRFSpec{
 					DeviceRef: v1alpha1.LocalObjectReference{Name: device.Name},
-					Name:      "CC-MGMT",
+					Name:      "MGMT",
 				},
 			}
 			Expect(k8sClient.Create(ctx, vrf)).To(Succeed())
@@ -207,7 +207,7 @@ var _ = Describe("BGP Controller", func() {
 			By("Ensuring the provider receives the VRF")
 			Eventually(func(g Gomega) {
 				g.Expect(testDevices.StateFor(device.Name).BGPVRF).ToNot(BeNil())
-				g.Expect(testDevices.StateFor(device.Name).BGPVRF.Spec.Name).To(Equal("CC-MGMT"))
+				g.Expect(testDevices.StateFor(device.Name).BGPVRF.Spec.Name).To(Equal("MGMT"))
 			}).Should(Succeed())
 
 			By("Ensuring ReadyCondition is True")

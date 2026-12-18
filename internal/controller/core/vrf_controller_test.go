@@ -44,7 +44,7 @@ var _ = Describe("VRF Controller", func() {
 				Namespace: metav1.NamespaceDefault,
 				Spec: v1alpha1.VRFSpec{
 					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
-					Name:      "CC-ADMIN-TEST",
+					Name:      "TENANT-TEST",
 					//nolint:staticcheck // Verifies legacy VRF VNI compatibility.
 					VNI:                100,
 					RouteDistinguisher: "127.0.0.1:30004",
@@ -79,7 +79,7 @@ var _ = Describe("VRF Controller", func() {
 
 			By("Verifying the resource is removed from the provider")
 			Eventually(func(g Gomega) {
-				g.Expect(testDevices.StateFor(name).VRF.Has("CC-ADMIN-TEST")).To(BeFalse(), "Provider should not have VRF configured anymore")
+				g.Expect(testDevices.StateFor(name).VRF.Has("TENANT-TEST")).To(BeFalse(), "Provider should not have VRF configured anymore")
 			}).Should(Succeed())
 
 			By("Waiting for the VRF to be fully deleted")
@@ -132,7 +132,7 @@ var _ = Describe("VRF Controller", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(testDevices.StateFor(name).VRF).ToNot(BeNil(), "Provider VRF should not be nil")
 				if testDevices.StateFor(name).VRF != nil {
-					g.Expect(testDevices.StateFor(name).VRF.Has("CC-ADMIN-TEST")).To(BeTrue(), "Provider should have VRF configured")
+					g.Expect(testDevices.StateFor(name).VRF.Has("TENANT-TEST")).To(BeTrue(), "Provider should have VRF configured")
 				}
 			}).Should(Succeed())
 		})

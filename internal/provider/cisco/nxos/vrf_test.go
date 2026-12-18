@@ -41,22 +41,22 @@ func init() {
 	af.CtrlItems.AfCtrlList.Set(ctrlIpv4)
 
 	dom := new(VRFDom)
-	dom.Name = "CC-CLOUD01"
+	dom.Name = "TENANT01"
 	dom.Rd = NewOption("rd:as4-nn2:4269539332:101")
 	dom.AfItems.DomAfList.Set(af)
 
 	vrf := new(VRF)
-	vrf.Name = "CC-CLOUD01"
-	vrf.Descr = NewOption("CC-CLOUD01 VRF")
+	vrf.Name = "TENANT01"
+	vrf.Descr = NewOption("TENANT01 VRF")
 	Register("vrf", vrf)
 
 	vrfEncap := new(VRFEncap)
-	vrfEncap.Name = "CC-CLOUD01"
+	vrfEncap.Name = "TENANT01"
 	vrfEncap.L3Vni = true
 	vrfEncap.Encap = NewOption("vxlan-101")
 	Register("vrf_encap", vrfEncap)
 
-	domItems := &VRFDomItems{Name: "CC-CLOUD01"}
+	domItems := &VRFDomItems{Name: "TENANT01"}
 	domItems.DomList.Set(dom)
 	Register("vrf_dom", domItems)
 }

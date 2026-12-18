@@ -2,12 +2,12 @@ apiVersion: wireapi.dev/v1alpha1
 kind: StaticRoute
 metadata:
   labels:
-  name: str-cc-admin
+  name: str-admin
 spec:
   deviceRef:
     name: leaf1
   vrfRef:
-    name: vrf-cc-admin
+    name: vrf-admin
   prefix: "192.168.1.0/24"
   nextHops:
     - address: "10.8.0.1"

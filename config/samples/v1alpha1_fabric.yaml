@@ -6,16 +6,16 @@ metadata:
     app.kubernetes.io/managed-by: kustomize
   name: fabric
 spec:
-  # Selects all devices in the qa-de-1a zone as fabric members.
+  # Selects all devices in the zone-a zone as fabric members.
   deviceSelector:
     matchLabels:
-      topology.kubernetes.io/zone: qa-de-1a
+      topology.kubernetes.io/zone: zone-a
   # Loopback addresses are allocated from the referenced IPAddressPool.
   loopbacks:
     ipAddressPoolRef:
       name: loopback-pool
   # OSPF underlay using numbered /31 point-to-point links.
-  # Interfaces with role "fabric" in the qa-de-1a zone participate.
+  # Interfaces with role "fabric" in the zone-a zone participate.
   underlay:
     protocol: OSPF # or ISIS
     interfaceSelector:

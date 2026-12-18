@@ -2,11 +2,11 @@
   "inst-items": {
     "Inst-list": [
       {
-        "name": "CC-CLOUD01",
+        "name": "TENANT01",
         "dom-items": {
           "Dom-list": [
             {
-              "name": "CC-CLOUD01",
+              "name": "TENANT01",
               "rd": "rd:as4-nn2:4269539332:101",
               "af-items": {
                 "DomAf-list": [
