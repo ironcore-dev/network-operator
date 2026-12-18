@@ -18,6 +18,15 @@ spec:
     - jsonPath: .spec.name
       name: Routing Domain
       type: string
+    - jsonPath: .status.networkCount
+      name: Networks
+      type: integer
+    - jsonPath: .status.deviceCount.total
+      name: Devices
+      type: integer
+    - jsonPath: .status.deviceCount.realized
+      name: Realized
+      type: integer
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string
@@ -126,6 +135,55 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              deviceCount:
+                description: deviceCount reports the total number of Devices selected
+                  by the NetworkAttachments of Networks referencing the RoutingDomain,
+                  and how many of those Devices have the RoutingDomain realized.
+                properties:
+                  realized:
+                    description: realized is the number of Devices on which the VRF
+                      and the routed EVPNInstance of the RoutingDomain are ready and
+                      its VRF BGP instance is configured.
+                    format: int32
+                    type: integer
+                  total:
+                    description: total is the number of Devices selected by the NetworkAttachments
+                      of all Networks referencing the RoutingDomain.
+                    format: int32
+                    type: integer
+                required:
+                - realized
+                - total
+                type: object
+              encapsulations:
+                description: encapsulations lists the encapsulations allocated for
+                  the RoutingDomain in a stable order.
+                items:
+                  description: RoutingDomainEncapsulation describes a single encapsulation
+                    allocated for a RoutingDomain.
+                  properties:
+                    id:
+                      description: id is the identifier for the encapsulation method.
+                        For VXLAN, this is the VNI.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    type:
+                      description: type is the encapsulation method.
+                      enum:
+                      - VXLAN
+                      type: string
+                  required:
+                  - id
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              networkCount:
+                description: networkCount is the number of Networks referencing the
+                  RoutingDomain.
+                format: int32
+                type: integer
             type: object
         required:
         - spec
