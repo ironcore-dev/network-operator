@@ -1,0 +1,56 @@
+# BGP global instance with IPv4 and IPv6 unicast address families
+-- bgps/bgp --
+apiVersion: networking.metal.ironcore.dev/v1alpha1
+kind: BGP
+metadata:
+  name: bgp
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  asNumber: 65000
+  routerId: 10.0.0.1
+  addressFamilies:
+    ipv4Unicast:
+      enabled: true
+    ipv6Unicast:
+      enabled: true
+
+-- state/preload --
+{}
+
+-- state/expect --
+{
+  "network-instance": [
+    {
+      "name": "default",
+      "protocols": {
+        "bgp": {
+          "admin-state": "enable",
+          "autonomous-system": 65000,
+          "router-id": "10.0.0.1",
+          "afi-safi": [
+            {
+              "afi-safi-name": "srl_nokia-common:ipv4-unicast",
+              "admin-state": "enable"
+            },
+            {
+              "afi-safi-name": "srl_nokia-common:ipv6-unicast",
+              "admin-state": "enable"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
+
+-- state/delete --
+{
+  "network-instance": [
+    {
+      "name": "default",
+      "protocols": {}
+    }
+  ]
+}
