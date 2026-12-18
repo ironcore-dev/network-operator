@@ -1,0 +1,149 @@
+-- vrfs/tenant --
+apiVersion: wireapi.dev/v1alpha1
+kind: VRF
+metadata:
+  name: tenant
+spec:
+  deviceRef:
+    name: device
+  name: TENANT
+
+-- bgpconfigs/tenant --
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
+kind: BGPConfig
+metadata:
+  name: tenant
+spec:
+  addressFamilies:
+    ipv4Unicast:
+      advertiseL2vpnEvpn: true
+    ipv6Unicast:
+      advertiseL2vpnEvpn: true
+
+-- bgps/overlay --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGP
+metadata:
+  name: overlay
+spec:
+  deviceRef:
+    name: device
+  asNumber: 65000
+  routerId: "10.0.0.1"
+  addressFamilies:
+    l2vpnEvpn:
+      enabled: true
+
+-- bgps/tenant --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGP
+metadata:
+  name: tenant
+spec:
+  deviceRef:
+    name: device
+  vrfRef:
+    name: tenant
+  providerConfigRef:
+    apiVersion: nx.cisco.wireapi.dev/v1alpha1
+    kind: BGPConfig
+    name: tenant
+  asNumber: 65000
+  routerId: "10.0.0.1"
+  addressFamilies:
+    ipv4Unicast:
+      enabled: true
+    ipv6Unicast:
+      enabled: true
+    l2vpnEvpn:
+      exportGatewayIP: true
+
+-- state/preload --
+{"System":{"procsys-items":{"bootTime":"1700000000"}}}
+
+-- state/expect --
+{
+  "System": {
+    "procsys-items": {"bootTime": "1700000000"},
+    "fm-items": {
+      "bgp-items": {"adminSt": "enabled"},
+      "evpn-items": {"adminSt": "enabled"}
+    },
+    "inst-items": {
+      "Inst-list": [{
+        "name": "TENANT",
+        "descr": "DME_UNSET_PROPERTY_MARKER",
+        "dom-items": {"Dom-list": [{"name": "TENANT", "rd": "DME_UNSET_PROPERTY_MARKER"}]}
+      }]
+    },
+    "bgp-items": {
+      "inst-items": {
+        "adminSt": "enabled",
+        "asn": "65000",
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "rtrId": "10.0.0.1",
+              "rtrIdAuto": "disabled",
+              "peercont-items": {
+                "PeerCont-list": [
+                  {"name": "__operator-managed--default__"},
+                  {"name": "__operator-managed--TENANT__"}
+                ]
+              },
+              "af-items": {
+                "DomAf-list": [{
+                  "maxEcmp": 1,
+                  "maxExtEcmp": 1,
+                  "exportGwIp": "disabled",
+                  "advertL2vpnEvpn": "disabled",
+                  "type": "l2vpn-evpn",
+                  "advPip": "disabled",
+                  "retainRttAll": "disabled",
+                  "retainRttRtMap": "DME_UNSET_PROPERTY_MARKER"
+                }]
+              }
+            },
+            {
+              "name": "TENANT",
+              "rtrId": "10.0.0.1",
+              "rtrIdAuto": "disabled",
+              "af-items": {
+                "DomAf-list": [
+                  {
+                    "maxEcmp": 1,
+                    "maxExtEcmp": 1,
+                    "exportGwIp": "enabled",
+                    "advertL2vpnEvpn": "enabled",
+                    "type": "ipv4-ucast"
+                  },
+                  {
+                    "maxEcmp": 1,
+                    "maxExtEcmp": 1,
+                    "exportGwIp": "enabled",
+                    "advertL2vpnEvpn": "enabled",
+                    "type": "ipv6-ucast"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "System": {
+    "procsys-items": {"bootTime": "1700000000"},
+    "fm-items": {
+      "bgp-items": {"adminSt": "enabled"},
+      "evpn-items": {"adminSt": "enabled"}
+    },
+    "inst-items": {"Inst-list": []},
+    "bgp-items": {}
+  }
+}

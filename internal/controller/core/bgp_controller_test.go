@@ -6,6 +6,7 @@ package core
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -434,6 +435,47 @@ var _ = Describe("BGP Controller", func() {
 				g.Expect(err).To(HaveOccurred())
 				g.Expect(err.Error()).To(ContainSubstring("VrfRef is immutable"))
 			}).Should(Succeed())
+		})
+
+		It("Should validate gateway IP export", func() {
+			ipv4 := &v1alpha1.BGPUnicastAddressFamily{Enabled: true}
+			for _, tc := range []struct {
+				name   string
+				vrf    bool
+				ipv4   *v1alpha1.BGPUnicastAddressFamily
+				export bool
+				valid  bool
+			}{
+				{name: "export in a VRF", vrf: true, ipv4: ipv4, export: true, valid: true},
+				{name: "disabled export in the default VRF", export: false, valid: true},
+				{name: "export in the default VRF", ipv4: ipv4, export: true, valid: false},
+				{name: "export without an enabled unicast family", vrf: true, export: true, valid: false},
+			} {
+				By("Creating a BGP with " + tc.name)
+				bgp := &v1alpha1.BGP{
+					GenerateName: "test-bgp-",
+					Namespace:    metav1.NamespaceDefault,
+					Spec: v1alpha1.BGPSpec{
+						DeviceRef: v1alpha1.LocalObjectReference{Name: device.Name},
+						ASNumber:  intstr.FromInt(65000),
+						RouterID:  "10.0.0.10",
+						AddressFamilies: &v1alpha1.BGPAddressFamilies{
+							Ipv4Unicast: tc.ipv4,
+							L2vpnEvpn:   &v1alpha1.BGPL2vpnEvpn{ExportGatewayIP: new(tc.export)},
+						},
+					},
+				}
+				if tc.vrf {
+					bgp.Spec.VrfRef = &v1alpha1.LocalObjectReference{Name: "vrf"}
+				}
+				err := k8sClient.Create(ctx, bgp)
+				if !tc.valid {
+					Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected an invalid error, got %v", err)
+					continue
+				}
+				Expect(err).NotTo(HaveOccurred())
+				Expect(k8sClient.Delete(ctx, bgp)).To(Succeed())
+			}
 		})
 	})
 })

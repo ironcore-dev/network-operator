@@ -16,6 +16,21 @@ type RoutingDomainSpec struct {
 	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Name is immutable"
 	Name string `json:"name"`
+
+	// BGP configures the VRF-scoped BGP instances generated for this RoutingDomain.
+	// +optional
+	BGP *RoutingDomainBGPSpec `json:"bgp,omitempty"`
+}
+
+// RoutingDomainBGPSpec configures the BGP instances generated for a RoutingDomain.
+type RoutingDomainBGPSpec struct {
+	// ExportGatewayIP enables gateway IP overlay index advertisement in EVPN Type-5
+	// routes. Remote VTEPs must support gateway IP resolution and have matching RT-2
+	// MAC/IP routes for the tenant next hops, typically via an L2VNI-backed peering
+	// segment. This does not enable receiver-side resolution. Defaults to false.
+	// +optional
+	// +kubebuilder:default=false
+	ExportGatewayIP bool `json:"exportGatewayIP,omitempty"`
 }
 
 // RoutingDomainStatus defines the observed state of RoutingDomain.
