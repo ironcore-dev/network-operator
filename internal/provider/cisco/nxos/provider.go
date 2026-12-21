@@ -4639,10 +4639,25 @@ func (p *Provider) EnsureAAA(ctx context.Context, req *provider.EnsureAAARequest
 			Local:    MapLocalFromMethodList(methods),
 			Realm:    MapRealmFromMethodType(methods[0].Type),
 		}
-		if methods[0].Type == v1alpha1.AAAMethodTypeGroup {
+		localFirst := methods[0].Type == v1alpha1.AAAMethodTypeLocal &&
+			len(methods) > 1 && methods[1].Type == v1alpha1.AAAMethodTypeGroup
+		switch {
+		case methods[0].Type == v1alpha1.AAAMethodTypeGroup:
 			auth.Realm = MapRealmFromGroup(methods[0].GroupName, req.AAA.Spec.ServerGroups)
 			auth.ProviderGroup = methods[0].GroupName
+		case localFirst:
+			if !cfg.Spec.FlexibleLoginOrder {
+				return apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+					Field:       "spec.authentication.methods",
+					Description: "Local before Group requires flexibleLoginOrder to be enabled",
+				})
+			}
+			auth.ProviderGroup = methods[1].GroupName
 		}
+	}
+	auth.FlexibleLoginOrder = AAAValueNo
+	if cfg.Spec.FlexibleLoginOrder {
+		auth.FlexibleLoginOrder = AAAValueYes
 	}
 	sb.Update(auth)
 
@@ -4730,7 +4745,7 @@ func (p *Provider) DeleteAAA(ctx context.Context, req *provider.DeleteAAARequest
 	sb.Update(
 		&AAADefaultAcc{Realm: AAARealmLocal, LocalRbac: true},
 		&AAADefaultAuthor{CmdType: "config", LocalRbac: true},
-		&AAADefaultAuth{Realm: AAARealmLocal, Local: AAAValueYes, Fallback: AAAValueYes},
+		&AAADefaultAuth{Realm: AAARealmLocal, Local: AAAValueYes, Fallback: AAAValueYes, FlexibleLoginOrder: AAAValueNo},
 		&AAAConsoleAuth{Realm: AAARealmLocal, Local: AAAValueYes, Fallback: AAAValueYes},
 		// Trying to delete the RadiusProviderGroup-list fails with 'default group radius delete not allowed',
 		// hence we replace with the default value.

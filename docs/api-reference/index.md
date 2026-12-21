@@ -421,6 +421,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `loginErrorEnable` _boolean_ | LoginErrorEnable enables login error messages. |  | Optional: \{\} <br /> |
+| `flexibleLoginOrder` _boolean_ | FlexibleLoginOrder enables local-first default login on NX-OS 10.7(1)F and later. |  | Optional: \{\} <br /> |
 | `keyEncryption` _[TACACSKeyEncryption](#tacacskeyencryption)_ | KeyEncryption specifies the default encryption type for TACACS+ keys. | Type7 | Enum: [Type6 Type7 Clear] <br /> |
 | `radiusKeyEncryption` _[RADIUSKeyEncryption](#radiuskeyencryption)_ | RADIUSKeyEncryption specifies the default encryption type for RADIUS server keys. | Type7 | Enum: [Type6 Type7 Clear] <br /> |
 

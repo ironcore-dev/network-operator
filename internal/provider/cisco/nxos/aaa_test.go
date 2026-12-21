@@ -3,6 +3,15 @@
 
 package nxos
 
+import (
+	"testing"
+
+	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	"github.com/ironcore-dev/network-operator/internal/apistatus"
+	"github.com/ironcore-dev/network-operator/internal/provider"
+	"github.com/ironcore-dev/network-operator/internal/transport/gnmiext"
+)
+
 func init() {
 	Register("aaa_tacacs_server", &TacacsPlusProvider{
 		Name:    "10.1.1.1",
@@ -20,11 +29,20 @@ func init() {
 	Register("aaa_tacacs_group", tacacsGroup)
 
 	Register("aaa_defaultauth", &AAADefaultAuth{
-		Realm:         AAARealmTacacs,
-		ProviderGroup: "TACACS-SERVERS",
-		Fallback:      AAAValueYes,
-		Local:         AAAValueYes,
-		ErrEn:         true,
+		Realm:              AAARealmTacacs,
+		ProviderGroup:      "TACACS-SERVERS",
+		Fallback:           AAAValueYes,
+		Local:              AAAValueYes,
+		ErrEn:              true,
+		FlexibleLoginOrder: AAAValueNo,
+	})
+
+	Register("aaa_defaultauth_flexible", &AAADefaultAuth{
+		Realm:              AAARealmLocal,
+		ProviderGroup:      "TACACS-SERVERS",
+		Fallback:           AAAValueYes,
+		Local:              AAAValueYes,
+		FlexibleLoginOrder: AAAValueYes,
 	})
 
 	Register("aaa_consoleauth", &AAAConsoleAuth{
@@ -43,4 +61,21 @@ func init() {
 		Realm:         AAARealmTacacs,
 		ProviderGroup: "TACACS-SERVERS",
 	})
+}
+
+func TestEnsureAAARejectsLocalFirstWithoutFlexibleLoginOrder(t *testing.T) {
+	aaa := new(v1alpha1.AAA)
+	aaa.Spec.Authentication = &v1alpha1.AAAAuthentication{Methods: []v1alpha1.AAAMethod{
+		{Type: v1alpha1.AAAMethodTypeLocal},
+		{Type: v1alpha1.AAAMethodTypeGroup, GroupName: "GR_TACACS"},
+	}}
+
+	// Validation must fail before any gNMI calls.
+	p := &Provider{client: &gnmiext.ClientMock{}}
+	err := p.EnsureAAA(t.Context(), &provider.EnsureAAARequest{AAA: aaa})
+	se, ok := apistatus.FromError(err)
+	if !ok || se.Code != apistatus.CodeInvalidArgument || len(se.FieldViolations) != 1 ||
+		se.FieldViolations[0].Field != "spec.authentication.methods" {
+		t.Fatalf("EnsureAAA() error = %v, want InvalidArgument for spec.authentication.methods", err)
+	}
 }

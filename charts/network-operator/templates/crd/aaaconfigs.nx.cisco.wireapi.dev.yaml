@@ -81,6 +81,10 @@ spec:
                 required:
                 - methods
                 type: object
+              flexibleLoginOrder:
+                description: FlexibleLoginOrder enables local-first default login
+                  on NX-OS 10.7(1)F and later.
+                type: boolean
               keyEncryption:
                 default: Type7
                 description: KeyEncryption specifies the default encryption type for

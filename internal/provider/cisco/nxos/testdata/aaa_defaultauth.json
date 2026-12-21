@@ -6,7 +6,8 @@
         "providerGroup": "TACACS-SERVERS",
         "fallback": "yes",
         "local": "yes",
-        "errEn": true
+        "errEn": true,
+        "flexibleLoginOrder": "no"
       }
     }
   }

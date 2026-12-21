@@ -1,0 +1,14 @@
+{
+  "userext-items": {
+    "authrealm-items": {
+      "defaultauth-items": {
+        "realm": "local",
+        "providerGroup": "TACACS-SERVERS",
+        "fallback": "yes",
+        "local": "yes",
+        "errEn": false,
+        "flexibleLoginOrder": "yes"
+      }
+    }
+  }
+}
