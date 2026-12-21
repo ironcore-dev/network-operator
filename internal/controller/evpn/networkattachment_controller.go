@@ -542,7 +542,7 @@ func (r *NetworkAttachmentReconciler) resolveDevices(ctx context.Context, na *ov
 // VNI is read from the Fabric-owned pool Claim.
 func (r *NetworkAttachmentReconciler) resolveVNIRouteTarget(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, network *overlayv1alpha1.Network, fabric *evpnv1alpha1.Fabric) (uint64, string, error) {
 	if vniLabel, hasVNILabel := network.Labels[evpnv1alpha1.DangerouslySetVNILabel]; hasVNILabel {
-		vni, routeTarget, err := computeVNIRouteTargetFromLabel(na, fabric, vniLabel)
+		vni, routeTarget, err := computeVNIRouteTargetFromLabel(na, fabric, fabric.Spec.Overlay.RouteTargetAllocation.Strategy, false, vniLabel)
 		if err != nil {
 			return 0, "", fmt.Errorf("compute VNI route target: %w", err)
 		}
@@ -552,7 +552,7 @@ func (r *NetworkAttachmentReconciler) resolveVNIRouteTarget(ctx context.Context,
 	if err != nil {
 		return 0, "", fmt.Errorf("resolve VNI claim for network attachment %q: %w", na.Name, err)
 	}
-	vni, routeTarget, err := computeVNIRouteTargetFromClaim(na, fabric, claim)
+	vni, routeTarget, err := computeVNIRouteTargetFromClaim(na, fabric, fabric.Spec.Overlay.RouteTargetAllocation.Strategy, false, claim)
 	if err != nil {
 		return 0, "", fmt.Errorf("compute VNI route target: %w", err)
 	}

@@ -165,6 +165,26 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return fmt.Errorf("resolve fabric for routing domain %q: %w", rd.Name, err)
 	}
 
+	// The DangerouslySetRouteTargetStrategyLabel replaces the Fabric's strategy for the VRF route target.
+	// An unsupported value stops before any VRF write so the previously applied route target stays in place.
+	strategy := fabric.Spec.Overlay.RouteTargetAllocation.Strategy
+	if value, ok := rd.Labels[evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel]; ok {
+		switch s := evpnv1alpha1.RouteTargetAllocationStrategy(value); s {
+		case evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+			evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator,
+			evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministratorRawVNI:
+			strategy = s
+		default:
+			conditions.Set(rd, metav1.Condition{
+				Type:    v1alpha1.ReadyCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason,
+				Message: fmt.Sprintf("Label %q has unsupported route target allocation strategy %q", evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel, value),
+			})
+			return reconcile.TerminalError(fmt.Errorf("label %q has unsupported route target allocation strategy %q", evpnv1alpha1.DangerouslySetRouteTargetStrategyLabel, value))
+		}
+	}
+
 	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
 	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
 	// auto-derived from the VNI in both cases. The webhook enforces label immutability
@@ -175,7 +195,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 	vniLabel, hasVNILabel := rd.Labels[evpnv1alpha1.DangerouslySetVNILabel]
 	switch {
 	case hasVNILabel:
-		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, fabric, vniLabel)
+		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, fabric, strategy, true, vniLabel)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}
@@ -188,7 +208,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 			return nil
 		}
 
-		vni, routeTarget, err = computeVNIRouteTargetFromClaim(rd, fabric, vniClaim)
+		vni, routeTarget, err = computeVNIRouteTargetFromClaim(rd, fabric, strategy, true, vniClaim)
 		if err != nil {
 			return fmt.Errorf("compute VNI route target: %w", err)
 		}
