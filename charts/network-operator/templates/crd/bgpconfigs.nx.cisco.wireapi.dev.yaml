@@ -61,8 +61,10 @@ spec:
                         type: boolean
                       exportGatewayIP:
                         description: |-
-                          ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,
-                          required for symmetric IRB in VXLAN BGP EVPN topologies.
+                          ExportGatewayIP advertises a gateway IP overlay index in EVPN Type-5 routes
+                          as described in RFC 9136. Used only when the core BGP field is unset.
+
+                          Deprecated: Use BGP.spec.addressFamilies.l2vpnEvpn.exportGatewayIP instead.
                         type: boolean
                     type: object
                   ipv6Unicast:
@@ -77,8 +79,10 @@ spec:
                         type: boolean
                       exportGatewayIP:
                         description: |-
-                          ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,
-                          required for symmetric IRB in VXLAN BGP EVPN topologies.
+                          ExportGatewayIP advertises a gateway IP overlay index in EVPN Type-5 routes
+                          as described in RFC 9136. Used only when the core BGP field is unset.
+
+                          Deprecated: Use BGP.spec.addressFamilies.l2vpnEvpn.exportGatewayIP instead.
                         type: boolean
                     type: object
                   l2vpnEvpn:

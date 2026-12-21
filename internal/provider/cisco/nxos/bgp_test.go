@@ -21,7 +21,7 @@ func init() {
 
 	Register("bgp_dom", &BGPDom{Name: DefaultVRFName, RtrID: "1.1.1.1", RtrIDAuto: AdminStDisabled})
 
-	Register("bgp_dom_vrf", &BGPDom{Name: "CC-MGMT", RtrID: "1.1.1.1", RtrIDAuto: AdminStDisabled})
+	Register("bgp_dom_vrf", &BGPDom{Name: "MGMT", RtrID: "1.1.1.1", RtrIDAuto: AdminStDisabled})
 
 	Register("bgp_dom_af", &BGPDomAfItem{
 		VRFName:         DefaultVRFName,
@@ -121,7 +121,7 @@ func init() {
 	Register("bgw_peer", bgwPeer)
 
 	bgpPeerRp := &BGPPeerAddr{
-		VRFName: "CC-MGMT",
+		VRFName: "MGMT",
 		AdminSt: AdminStEnabled,
 		Asn:     "65000",
 		AsnType: PeerAsnTypeNone,

@@ -799,6 +799,11 @@ func main() { //nolint:gocyclo
 			setupLog.Error(err, "unable to create webhook", "webhook", "NetworkVirtualizationEdgeConfig")
 			os.Exit(1)
 		}
+		// TODO(deprecated): Remove registration if BGPConfig webhook is removed with BGPConfig.spec.addressFamilies.*.exportGatewayIP.
+		if err := webhooknxv1alpha1.SetupBGPConfigWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "BGPConfig")
+			os.Exit(1)
+		}
 
 		if err := webhookpoolv1alpha1.SetupIndexPoolWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "IndexPool")

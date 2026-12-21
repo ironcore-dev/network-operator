@@ -509,7 +509,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `exportGatewayIP` _boolean_ | ExportGatewayIP enables advertising the gateway IP in EVPN Type-5 routes,<br />required for symmetric IRB in VXLAN BGP EVPN topologies. |  | Optional: \{\} <br /> |
+| `exportGatewayIP` _boolean_ | ExportGatewayIP advertises a gateway IP overlay index in EVPN Type-5 routes<br />as described in RFC 9136. Used only when the core BGP field is unset.<br />Deprecated: Use BGP.spec.addressFamilies.l2vpnEvpn.exportGatewayIP instead. |  | Optional: \{\} <br /> |
 | `advertiseL2vpnEvpn` _boolean_ | AdvertiseL2vpnEvpn enables advertising EVPN routes within the VRF<br />unicast address family. Required on border gateway nodes for cross-site<br />EVPN Type-5 IP prefix route advertisement. |  | Optional: \{\} <br /> |
 
 
@@ -2039,6 +2039,22 @@ RoutingDomain is the Schema for the routingdomains API
 | `status` _[RoutingDomainStatus](#routingdomainstatus)_ | status defines the observed state of RoutingDomain |  | Optional: \{\} <br /> |
 
 
+#### RoutingDomainBGPSpec
+
+
+
+RoutingDomainBGPSpec configures the BGP instances generated for a RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomainSpec](#routingdomainspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `exportGatewayIP` _boolean_ | ExportGatewayIP enables gateway IP overlay index advertisement in EVPN Type-5<br />routes. Remote VTEPs must support gateway IP resolution and have matching RT-2<br />MAC/IP routes for the tenant next hops, typically via an L2VNI-backed peering<br />segment. This does not enable receiver-side resolution. Defaults to false. | false | Optional: \{\} <br /> |
+
+
 #### RoutingDomainSpec
 
 
@@ -2053,6 +2069,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `name` _string_ | name of the VRF created for the RoutingDomain. |  | MaxLength: 32 <br />MinLength: 1 <br />Required: \{\} <br /> |
+| `bgp` _[RoutingDomainBGPSpec](#routingdomainbgpspec)_ | BGP configures the VRF-scoped BGP instances generated for this RoutingDomain. |  | Optional: \{\} <br /> |
 
 
 #### RoutingDomainStatus
@@ -3123,7 +3140,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `ipv4Unicast` _[BGPUnicastAddressFamily](#bgpunicastaddressfamily)_ | Ipv4Unicast configures IPv4 unicast address family support.<br />Enables exchange of IPv4 unicast routes between BGP peers. |  | Optional: \{\} <br /> |
 | `ipv6Unicast` _[BGPUnicastAddressFamily](#bgpunicastaddressfamily)_ | Ipv6Unicast configures IPv6 unicast address family support.<br />Enables exchange of IPv6 unicast routes between BGP peers. |  | Optional: \{\} <br /> |
-| `l2vpnEvpn` _[BGPL2vpnEvpn](#bgpl2vpnevpn)_ | L2vpnEvpn configures L2VPN EVPN address family support.<br />Enables exchange of Ethernet VPN routes for overlay network services. |  | Optional: \{\} <br /> |
+| `l2vpnEvpn` _[BGPL2vpnEvpn](#bgpl2vpnevpn)_ | L2vpnEvpn configures L2VPN EVPN address family support and Type-5 export settings.<br />Enables exchange of Ethernet VPN routes for overlay network services.<br />On VRF-scoped BGP instances, only the export settings take effect. |  | Optional: \{\} <br /> |
 
 
 #### BGPAddressFamily
@@ -3221,7 +3238,7 @@ _Appears in:_
 
 
 
-BGPL2vpnEvpn defines the configuration for L2VPN EVPN address family.
+BGPL2vpnEvpn defines L2VPN EVPN session and Type-5 export configuration.
 
 
 
@@ -3232,6 +3249,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `enabled` _boolean_ | Enabled determines whether this address family is activated for BGP sessions.<br />When false, the address family is not negotiated with peers. |  | Optional: \{\} <br /> |
 | `multipath` _[BGPMultipath](#bgpmultipath)_ | Multipath configures address family specific multipath behavior.<br />When specified, overrides global multipath settings for this address family. |  | Optional: \{\} <br /> |
+| `exportGatewayIP` _boolean_ | ExportGatewayIP advertises a gateway IP overlay index (RFC 9136) in Type-5<br />routes originated from all enabled unicast address families of this VRF-scoped<br />BGP instance, independently of Enabled. It does not select the gateway address<br />or enable receiver-side resolution. Remote VTEPs need a matching RT-2 MAC/IP route.<br />When not set, provider-specific settings or platform defaults apply. |  | Optional: \{\} <br /> |
 | `routeTargetPolicy` _[BGPRouteTargetPolicy](#bgproutetargetpolicy)_ | RouteTargetPolicy configures route target filtering behavior for EVPN routes.<br />Controls which routes are retained based on route target matching. |  | Optional: \{\} <br /> |
 
 

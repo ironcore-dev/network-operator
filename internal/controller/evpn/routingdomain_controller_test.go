@@ -499,7 +499,40 @@ var _ = Describe("RoutingDomain Controller", func() {
 				g.Expect(bgp.Spec.ProviderConfigRef).To(Equal(&v1alpha1.TypedLocalObjectReference{
 					APIVersion: nxv1alpha1.GroupVersion.String(), Kind: "BGPConfig", Name: name,
 				}))
+				g.Expect(bgp.Spec.AddressFamilies.L2vpnEvpn).To(BeNil())
 			}).Should(Succeed())
+
+			By("Opting in to gateway IP export without activating a VRF EVPN session")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				rd.Spec.BGP = &overlayv1alpha1.RoutingDomainBGPSpec{ExportGatewayIP: true}
+				g.Expect(k8sClient.Update(ctx, rd)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: name}, bgp)).To(Succeed())
+				g.Expect(bgp.Spec.AddressFamilies.L2vpnEvpn).To(Equal(&v1alpha1.BGPL2vpnEvpn{ExportGatewayIP: new(true)}))
+				g.Expect(bgp.Spec.AddressFamilies.Ipv4Unicast.Enabled).To(BeTrue())
+				cfg := &nxv1alpha1.BGPConfig{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: name}, cfg)).To(Succeed())
+				g.Expect(cfg.Spec.AddressFamilies.Ipv4UnicastAdvertiseL2vpnEvpn()).To(BeTrue())
+				// TODO(deprecated): Remove assertion once BGPConfig.spec.addressFamilies.*.exportGatewayIP is removed.
+				g.Expect(cfg.Spec.AddressFamilies.Ipv4UnicastExportGatewayIP()).To(BeFalse())
+			}).Should(Succeed())
+
+			By("Disabling and removing opt-in")
+			for _, settings := range []*overlayv1alpha1.RoutingDomainBGPSpec{{ExportGatewayIP: false}, nil} {
+				Eventually(func(g Gomega) {
+					g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+					rd.Spec.BGP = settings
+					g.Expect(k8sClient.Update(ctx, rd)).To(Succeed())
+				}).Should(Succeed())
+				Eventually(func(g Gomega) {
+					bgp := &v1alpha1.BGP{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: name}, bgp)).To(Succeed())
+					g.Expect(bgp.Spec.AddressFamilies.L2vpnEvpn).To(BeNil())
+				}).Should(Succeed())
+			}
 		})
 
 		It("waits for the default BGP instance and follows its router ID", func() {

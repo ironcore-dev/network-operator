@@ -7,6 +7,10 @@ metadata:
   name: routingdomain-sample
 spec:
   name: routingdomain-sample
+  # Opt in only when remote VTEPs can resolve tenant next hops via RT-2 MAC/IP
+  # routes from an L2VNI-backed peering segment. This does not enable resolution.
+  # bgp:
+  #   exportGatewayIP: true
 ---
 apiVersion: overlay.wireapi.dev/v1alpha1
 kind: RoutingDomain

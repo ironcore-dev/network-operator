@@ -359,13 +359,22 @@ spec:
                     type: object
                   l2vpnEvpn:
                     description: |-
-                      L2vpnEvpn configures L2VPN EVPN address family support.
+                      L2vpnEvpn configures L2VPN EVPN address family support and Type-5 export settings.
                       Enables exchange of Ethernet VPN routes for overlay network services.
+                      On VRF-scoped BGP instances, only the export settings take effect.
                     properties:
                       enabled:
                         description: |-
                           Enabled determines whether this address family is activated for BGP sessions.
                           When false, the address family is not negotiated with peers.
+                        type: boolean
+                      exportGatewayIP:
+                        description: |-
+                          ExportGatewayIP advertises a gateway IP overlay index (RFC 9136) in Type-5
+                          routes originated from all enabled unicast address families of this VRF-scoped
+                          BGP instance, independently of Enabled. It does not select the gateway address
+                          or enable receiver-side resolution. Remote VTEPs need a matching RT-2 MAC/IP route.
+                          When not set, provider-specific settings or platform defaults apply.
                         type: boolean
                       multipath:
                         description: |-
@@ -525,6 +534,17 @@ spec:
             - message: VrfRef is immutable
               rule: (!has(self.vrfRef) && !has(oldSelf.vrfRef)) || (has(self.vrfRef)
                 && has(oldSelf.vrfRef) && self.vrfRef == oldSelf.vrfRef)
+            - message: exportGatewayIP requires vrfRef when true
+              rule: '!has(self.addressFamilies) || !has(self.addressFamilies.l2vpnEvpn)
+                || !has(self.addressFamilies.l2vpnEvpn.exportGatewayIP) || !self.addressFamilies.l2vpnEvpn.exportGatewayIP
+                || has(self.vrfRef)'
+            - message: exportGatewayIP requires an enabled unicast address family
+                when true
+              rule: '!has(self.addressFamilies) || !has(self.addressFamilies.l2vpnEvpn)
+                || !has(self.addressFamilies.l2vpnEvpn.exportGatewayIP) || !self.addressFamilies.l2vpnEvpn.exportGatewayIP
+                || ((has(self.addressFamilies.ipv4Unicast) && has(self.addressFamilies.ipv4Unicast.enabled)
+                && self.addressFamilies.ipv4Unicast.enabled) || (has(self.addressFamilies.ipv6Unicast)
+                && has(self.addressFamilies.ipv6Unicast.enabled) && self.addressFamilies.ipv6Unicast.enabled))'
           status:
             description: |-
               Status of the resource. This is set and updated automatically.

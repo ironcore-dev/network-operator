@@ -28,9 +28,9 @@ spec:
   isCA: true
   subject:
     organizations:
-      - SAP SE
+      - Example Org
   dnsNames:
-    - net.cloud.sap
+    - example.com
   issuerRef:
     kind: Issuer
     name: network-operator
