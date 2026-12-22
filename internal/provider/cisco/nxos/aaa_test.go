@@ -64,18 +64,27 @@ func init() {
 }
 
 func TestEnsureAAARejectsLocalFirstWithoutFlexibleLoginOrder(t *testing.T) {
-	aaa := new(v1alpha1.AAA)
-	aaa.Spec.Authentication = &v1alpha1.AAAAuthentication{Methods: []v1alpha1.AAAMethod{
-		{Type: v1alpha1.AAAMethodTypeLocal},
-		{Type: v1alpha1.AAAMethodTypeGroup, GroupName: "GR_TACACS"},
-	}}
+	group := v1alpha1.AAAMethod{Type: v1alpha1.AAAMethodTypeGroup, GroupName: "GR_TACACS"}
+	tests := []struct {
+		name    string
+		methods []v1alpha1.AAAMethod
+	}{
+		{"local group", []v1alpha1.AAAMethod{{Type: v1alpha1.AAAMethodTypeLocal}, group}},
+		{"local none group", []v1alpha1.AAAMethod{{Type: v1alpha1.AAAMethodTypeLocal}, {Type: v1alpha1.AAAMethodTypeNone}, group}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			aaa := new(v1alpha1.AAA)
+			aaa.Spec.Authentication = &v1alpha1.AAAAuthentication{Methods: tt.methods}
 
-	// Validation must fail before any gNMI calls.
-	p := &Provider{client: &gnmiext.ClientMock{}}
-	err := p.EnsureAAA(t.Context(), &provider.EnsureAAARequest{AAA: aaa})
-	se, ok := apistatus.FromError(err)
-	if !ok || se.Code != apistatus.CodeInvalidArgument || len(se.FieldViolations) != 1 ||
-		se.FieldViolations[0].Field != "spec.authentication.methods" {
-		t.Fatalf("EnsureAAA() error = %v, want InvalidArgument for spec.authentication.methods", err)
+			// Validation must fail before any gNMI calls.
+			p := &Provider{client: &gnmiext.ClientMock{}}
+			err := p.EnsureAAA(t.Context(), &provider.EnsureAAARequest{AAA: aaa})
+			se, ok := apistatus.FromError(err)
+			if !ok || se.Code != apistatus.CodeInvalidArgument || len(se.FieldViolations) != 1 ||
+				se.FieldViolations[0].Field != "spec.authentication.methods" {
+				t.Fatalf("EnsureAAA() error = %v, want InvalidArgument for spec.authentication.methods", err)
+			}
+		})
 	}
 }

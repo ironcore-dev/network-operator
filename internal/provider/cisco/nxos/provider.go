@@ -4639,20 +4639,21 @@ func (p *Provider) EnsureAAA(ctx context.Context, req *provider.EnsureAAARequest
 			Local:    MapLocalFromMethodList(methods),
 			Realm:    MapRealmFromMethodType(methods[0].Type),
 		}
-		localFirst := methods[0].Type == v1alpha1.AAAMethodTypeLocal &&
-			len(methods) > 1 && methods[1].Type == v1alpha1.AAAMethodTypeGroup
+		gi := slices.IndexFunc(methods, func(m v1alpha1.AAAMethod) bool {
+			return m.Type == v1alpha1.AAAMethodTypeGroup
+		})
 		switch {
-		case methods[0].Type == v1alpha1.AAAMethodTypeGroup:
+		case gi == 0:
 			auth.Realm = MapRealmFromGroup(methods[0].GroupName, req.AAA.Spec.ServerGroups)
 			auth.ProviderGroup = methods[0].GroupName
-		case localFirst:
+		case gi > 0 && methods[0].Type == v1alpha1.AAAMethodTypeLocal:
 			if !cfg.Spec.FlexibleLoginOrder {
 				return apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
 					Field:       "spec.authentication.methods",
 					Description: "Local before Group requires flexibleLoginOrder to be enabled",
 				})
 			}
-			auth.ProviderGroup = methods[1].GroupName
+			auth.ProviderGroup = methods[gi].GroupName
 		}
 	}
 	auth.FlexibleLoginOrder = AAAValueNo
