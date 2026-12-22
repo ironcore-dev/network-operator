@@ -18,6 +18,10 @@ type AAAConfigSpec struct {
 	// +optional
 	LoginErrorEnable bool `json:"loginErrorEnable,omitempty"`
 
+	// FlexibleLoginOrder enables local-first default login on NX-OS 10.7(1)F and later.
+	// +optional
+	FlexibleLoginOrder bool `json:"flexibleLoginOrder,omitempty"`
+
 	// KeyEncryption specifies the default encryption type for TACACS+ keys.
 	// +kubebuilder:default=Type7
 	KeyEncryption TACACSKeyEncryption `json:"keyEncryption,omitempty"`

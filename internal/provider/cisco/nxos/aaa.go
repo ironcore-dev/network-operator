@@ -150,11 +150,12 @@ func (r *RadiusProviderRef) Key() string { return r.Name }
 
 // AAADefaultAuth represents AAA default authentication configuration.
 type AAADefaultAuth struct {
-	Realm         string `json:"realm"`
-	ProviderGroup string `json:"providerGroup"`
-	Fallback      string `json:"fallback"`
-	Local         string `json:"local"`
-	ErrEn         bool   `json:"errEn"`
+	Realm              string `json:"realm"`
+	ProviderGroup      string `json:"providerGroup"`
+	Fallback           string `json:"fallback"`
+	Local              string `json:"local"`
+	ErrEn              bool   `json:"errEn"`
+	FlexibleLoginOrder string `json:"flexibleLoginOrder,omitempty"`
 }
 
 func (*AAADefaultAuth) XPath() string {

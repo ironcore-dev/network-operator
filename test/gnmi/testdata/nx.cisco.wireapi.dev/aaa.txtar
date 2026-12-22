@@ -115,7 +115,8 @@ spec:
           "providerGroup": "GR_TACACS",
           "fallback": "yes",
           "local": "yes",
-          "errEn": true
+          "errEn": true,
+          "flexibleLoginOrder": "no"
         },
         "consoleauth-items": {
           "realm": "local",
@@ -184,7 +185,8 @@ spec:
           "providerGroup": "",
           "fallback": "yes",
           "local": "yes",
-          "errEn": false
+          "errEn": false,
+          "flexibleLoginOrder": "no"
         }
       },
       "radiusext-items": {
