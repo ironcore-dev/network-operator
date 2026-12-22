@@ -24,6 +24,8 @@ var (
 	_ gnmiext.DataElement = (*BGPDomItems)(nil)
 	_ gnmiext.DataElement = (*BGPDomAfItems)(nil)
 	_ gnmiext.DataElement = (*BGPDomAfItem)(nil)
+	_ gnmiext.DataElement = (*BGPInterLeakPItems)(nil)
+	_ gnmiext.DataElement = (*BGPInterLeakP)(nil)
 	_ gnmiext.DataElement = (*BGPPeerGroup)(nil)
 	_ gnmiext.DataElement = (*BGPPeerIf)(nil)
 	_ gnmiext.DataElement = (*BGPPeerIfOperItems)(nil)
@@ -119,10 +121,6 @@ type BGPDomAfItem struct {
 	RetainRttAll   AdminSt        `json:"retainRttAll,omitempty"`
 	RetainRttRtMap Option[string] `json:"retainRttRtMap"`
 
-	InterLeakPItems struct {
-		InterLeakPList gnmiext.List[InterLeakPKey, *InterLeakP] `json:"InterLeakP-list,omitzero"`
-	} `json:"interleak-items,omitzero"`
-
 	AggAddrItems struct {
 		AggAddrList gnmiext.List[string, *BGPAggAddr] `json:"AggAddr-list,omitzero"`
 	} `json:"aggaddr-items,omitzero"`
@@ -144,10 +142,7 @@ func (af BGPDomAfItem) MarshalJSON() ([]byte, error) {
 			ExportGwIP      AdminSt       `json:"exportGwIp"`
 			AdvertL2vpnEvpn AdminSt       `json:"advertL2vpnEvpn"`
 			Type            AddressFamily `json:"type"`
-			InterLeakPItems struct {
-				InterLeakPList gnmiext.List[InterLeakPKey, *InterLeakP] `json:"InterLeakP-list,omitzero"`
-			} `json:"interleak-items,omitzero"`
-			AggAddrItems struct {
+			AggAddrItems    struct {
 				AggAddrList gnmiext.List[string, *BGPAggAddr] `json:"AggAddr-list,omitzero"`
 			} `json:"aggaddr-items,omitzero"`
 		}{
@@ -156,7 +151,6 @@ func (af BGPDomAfItem) MarshalJSON() ([]byte, error) {
 			ExportGwIP:      af.ExportGwIP,
 			AdvertL2vpnEvpn: af.AdvertL2vpnEvpn,
 			Type:            af.Type,
-			InterLeakPItems: af.InterLeakPItems,
 			AggAddrItems:    af.AggAddrItems,
 		})
 	}
@@ -197,24 +191,69 @@ func (af *BGPDomAfItem) XPath() string {
 
 // NewInterLeakPDirect creates an InterLeakP entry for redistributing directly
 // connected routes into a BGP address family.
-func NewInterLeakPDirect(rtMap string) *InterLeakP {
-	return &InterLeakP{
-		Asn:   interLeakNone,
-		Inst:  interLeakNone,
-		Proto: RtLeakProtoDirect,
-		RtMap: rtMap,
+func NewInterLeakPDirect(vrf string, af AddressFamily, rtMap string) *BGPInterLeakP {
+	return &BGPInterLeakP{
+		VRFName: vrf,
+		AFType:  af,
+		Asn:     interLeakNone,
+		Inst:    interLeakNone,
+		Proto:   RtLeakProtoDirect,
+		RtMap:   rtMap,
 	}
 }
 
 // NewInterLeakPStatic creates an InterLeakP entry for redistributing static
 // routes into a BGP address family.
-func NewInterLeakPStatic(rtMap string) *InterLeakP {
-	return &InterLeakP{
-		Asn:   interLeakNone,
-		Inst:  interLeakNone,
-		Proto: RtLeakProtoStatic,
-		RtMap: rtMap,
+func NewInterLeakPStatic(vrf string, af AddressFamily, rtMap string) *BGPInterLeakP {
+	return &BGPInterLeakP{
+		VRFName: vrf,
+		AFType:  af,
+		Asn:     interLeakNone,
+		Inst:    interLeakNone,
+		Proto:   RtLeakProtoStatic,
+		RtMap:   rtMap,
 	}
+}
+
+// NewInterLeakPHMM creates an InterLeakP entry for redistributing Host Mobility
+// Manager (HMM) host routes into a BGP address family.
+func NewInterLeakPHMM(vrf string, af AddressFamily, rtMap string) *BGPInterLeakP {
+	return &BGPInterLeakP{
+		VRFName: vrf,
+		AFType:  af,
+		Asn:     interLeakNone,
+		Inst:    interLeakNone,
+		Proto:   RtLeakProtoHMM,
+		RtMap:   rtMap,
+	}
+}
+
+// BGPInterLeakP is a redistribution entry under a BGP domain address family.
+type BGPInterLeakP struct {
+	VRFName string        `json:"-"`
+	AFType  AddressFamily `json:"-"`
+	InterLeakP
+}
+
+func (*BGPInterLeakP) IsListItem() {}
+
+func (l *BGPInterLeakP) XPath() string {
+	return "System/bgp-items/inst-items/dom-items/Dom-list[name=" + l.VRFName + "]/af-items/DomAf-list[type=" + string(l.AFType) + "]/interleak-items/InterLeakP-list[proto=" + string(l.Proto) + "][inst=" + l.Inst + "][asn=" + l.Asn + "]"
+}
+
+// bgpManagedRtLeakProtos are owned by the BGP API in enabled address families.
+// Missing entries are removed even if configured manually; other protocols are preserved.
+var bgpManagedRtLeakProtos = []RtLeakProto{RtLeakProtoDirect, RtLeakProtoStatic, RtLeakProtoHMM}
+
+// BGPInterLeakPItems is the redistribution list container for a BGP address family.
+type BGPInterLeakPItems struct {
+	VRFName        string                                      `json:"-"`
+	AFType         AddressFamily                               `json:"-"`
+	InterLeakPList gnmiext.List[InterLeakPKey, *BGPInterLeakP] `json:"InterLeakP-list,omitzero"`
+}
+
+func (l *BGPInterLeakPItems) XPath() string {
+	return "System/bgp-items/inst-items/dom-items/Dom-list[name=" + l.VRFName + "]/af-items/DomAf-list[type=" + string(l.AFType) + "]/interleak-items"
 }
 
 // BGPAggAddr is a BGP aggregate-address entry under a VRF address family. It is

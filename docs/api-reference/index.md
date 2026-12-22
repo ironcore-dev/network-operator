@@ -3550,6 +3550,23 @@ _Appears in:_
 | `routingPolicyRef` _[LocalObjectReference](#localobjectreference)_ | RoutingPolicyRef references a RoutingPolicy to apply during redistribution. |  | Required: \{\} <br /> |
 
 
+#### BGPRedistributeHostRoutes
+
+
+
+BGPRedistributeHostRoutes configures redistribution of locally learned host
+routes into a BGP address family.
+
+
+
+_Appears in:_
+- [BGPUnicastAddressFamily](#bgpunicastaddressfamily)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `routingPolicyRef` _[LocalObjectReference](#localobjectreference)_ | RoutingPolicyRef references a RoutingPolicy to apply during redistribution. |  | Required: \{\} <br /> |
+
+
 #### BGPRedistributeStaticRoutes
 
 
@@ -3638,6 +3655,7 @@ _Appears in:_
 | `multipath` _[BGPMultipath](#bgpmultipath)_ | Multipath configures address family specific multipath behavior.<br />When specified, overrides global multipath settings for this address family. |  | Optional: \{\} <br /> |
 | `redistributeDirectRoutes` _[BGPRedistributeDirectRoutes](#bgpredistributedirectroutes)_ | RedistributeDirectRoutes controls redistribution of directly connected<br />routes into this BGP address family. |  | Optional: \{\} <br /> |
 | `redistributeStaticRoutes` _[BGPRedistributeStaticRoutes](#bgpredistributestaticroutes)_ | RedistributeStaticRoutes controls redistribution of static routes into<br />this BGP address family. |  | Optional: \{\} <br /> |
+| `redistributeHostRoutes` _[BGPRedistributeHostRoutes](#bgpredistributehostroutes)_ | RedistributeHostRoutes controls redistribution of locally learned host routes<br />(e.g. ARP/ND-learned /32 or /128 host mobility routes such as Cisco NX-OS HMM<br />or Arista EOS attached-host) into this BGP address family. Support is provider-dependent. |  | Optional: \{\} <br /> |
 | `aggregateAddresses` _[BGPAggregateAddress](#bgpaggregateaddress) array_ | AggregateAddresses configures BGP aggregate-address entries for this address family.<br />Each entry summarizes a group of more-specific prefixes into a single advertisement. |  | Optional: \{\} <br /> |
 
 
@@ -5456,6 +5474,7 @@ _Appears in:_
 - [BGPPeerReference](#bgppeerreference)
 - [BGPPeerSpec](#bgppeerspec)
 - [BGPRedistributeDirectRoutes](#bgpredistributedirectroutes)
+- [BGPRedistributeHostRoutes](#bgpredistributehostroutes)
 - [BGPRedistributeStaticRoutes](#bgpredistributestaticroutes)
 - [BGPSpec](#bgpspec)
 - [BannerSpec](#bannerspec)

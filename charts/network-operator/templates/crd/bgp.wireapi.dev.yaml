@@ -192,6 +192,30 @@ spec:
                         required:
                         - routingPolicyRef
                         type: object
+                      redistributeHostRoutes:
+                        description: |-
+                          RedistributeHostRoutes controls redistribution of locally learned host routes
+                          (e.g. ARP/ND-learned /32 or /128 host mobility routes such as Cisco NX-OS HMM
+                          or Arista EOS attached-host) into this BGP address family. Support is provider-dependent.
+                        properties:
+                          routingPolicyRef:
+                            description: RoutingPolicyRef references a RoutingPolicy
+                              to apply during redistribution.
+                            properties:
+                              name:
+                                description: |-
+                                  Name of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                maxLength: 63
+                                minLength: 1
+                                type: string
+                            required:
+                            - name
+                            type: object
+                            x-kubernetes-map-type: atomic
+                        required:
+                        - routingPolicyRef
+                        type: object
                       redistributeStaticRoutes:
                         description: |-
                           RedistributeStaticRoutes controls redistribution of static routes into
@@ -314,6 +338,30 @@ spec:
                         description: |-
                           RedistributeDirectRoutes controls redistribution of directly connected
                           routes into this BGP address family.
+                        properties:
+                          routingPolicyRef:
+                            description: RoutingPolicyRef references a RoutingPolicy
+                              to apply during redistribution.
+                            properties:
+                              name:
+                                description: |-
+                                  Name of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                maxLength: 63
+                                minLength: 1
+                                type: string
+                            required:
+                            - name
+                            type: object
+                            x-kubernetes-map-type: atomic
+                        required:
+                        - routingPolicyRef
+                        type: object
+                      redistributeHostRoutes:
+                        description: |-
+                          RedistributeHostRoutes controls redistribution of locally learned host routes
+                          (e.g. ARP/ND-learned /32 or /128 host mobility routes such as Cisco NX-OS HMM
+                          or Arista EOS attached-host) into this BGP address family. Support is provider-dependent.
                         properties:
                           routingPolicyRef:
                             description: RoutingPolicyRef references a RoutingPolicy

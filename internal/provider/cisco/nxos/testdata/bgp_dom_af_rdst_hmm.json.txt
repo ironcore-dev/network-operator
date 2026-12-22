@@ -1,0 +1,6 @@
+router bgp 65000
+ vrf TENANT01
+  address-family ipv4 unicast
+   redistribute direct route-map ROUTE_MAP_DIRECT
+   redistribute static route-map ROUTE_MAP_STATIC
+   redistribute hmm route-map ROUTE_MAP_HMM

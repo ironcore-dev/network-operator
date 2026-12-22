@@ -640,6 +640,7 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 	sb.Patch(marker)
 
 	var safis gnmiext.List[AddressFamily, *BGPDomAfItem]
+	redistribution := make(map[AddressFamily]gnmiext.List[InterLeakPKey, *BGPInterLeakP])
 	if req.BGP.Spec.AddressFamilies != nil {
 		if af := req.BGP.Spec.AddressFamilies.Ipv4Unicast; af != nil && af.Enabled {
 			item := new(BGPDomAfItem)
@@ -648,12 +649,17 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 			if err := item.SetMultipath(af.Multipath); err != nil {
 				return err
 			}
+			var leaks gnmiext.List[InterLeakPKey, *BGPInterLeakP]
 			if rp := req.RedistributeDirectRoutePolicies[v1alpha1.BGPAddressFamilyIpv4Unicast]; rp != nil {
-				item.InterLeakPItems.InterLeakPList.Set(NewInterLeakPDirect(rp.Spec.Name))
+				leaks.Set(NewInterLeakPDirect(dom.Name, item.Type, rp.Spec.Name))
 			}
 			if rp := req.RedistributeStaticRoutePolicies[v1alpha1.BGPAddressFamilyIpv4Unicast]; rp != nil {
-				item.InterLeakPItems.InterLeakPList.Set(NewInterLeakPStatic(rp.Spec.Name))
+				leaks.Set(NewInterLeakPStatic(dom.Name, item.Type, rp.Spec.Name))
 			}
+			if rp := req.RedistributeHostRoutePolicies[v1alpha1.BGPAddressFamilyIpv4Unicast]; rp != nil {
+				leaks.Set(NewInterLeakPHMM(dom.Name, item.Type, rp.Spec.Name))
+			}
+			redistribution[item.Type] = leaks
 
 			aggAddrs := req.AggregateAttributeMaps[v1alpha1.BGPAddressFamilyIpv4Unicast]
 			for _, aggAddr := range af.AggregateAddresses {
@@ -690,12 +696,17 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 			if err := item.SetMultipath(af.Multipath); err != nil {
 				return err
 			}
+			var leaks gnmiext.List[InterLeakPKey, *BGPInterLeakP]
 			if rp := req.RedistributeDirectRoutePolicies[v1alpha1.BGPAddressFamilyIpv6Unicast]; rp != nil {
-				item.InterLeakPItems.InterLeakPList.Set(NewInterLeakPDirect(rp.Spec.Name))
+				leaks.Set(NewInterLeakPDirect(dom.Name, item.Type, rp.Spec.Name))
 			}
 			if rp := req.RedistributeStaticRoutePolicies[v1alpha1.BGPAddressFamilyIpv6Unicast]; rp != nil {
-				item.InterLeakPItems.InterLeakPList.Set(NewInterLeakPStatic(rp.Spec.Name))
+				leaks.Set(NewInterLeakPStatic(dom.Name, item.Type, rp.Spec.Name))
 			}
+			if rp := req.RedistributeHostRoutePolicies[v1alpha1.BGPAddressFamilyIpv6Unicast]; rp != nil {
+				leaks.Set(NewInterLeakPHMM(dom.Name, item.Type, rp.Spec.Name))
+			}
+			redistribution[item.Type] = leaks
 			aggAddrs := req.AggregateAttributeMaps[v1alpha1.BGPAddressFamilyIpv6Unicast]
 			for _, aggAddr := range af.AggregateAddresses {
 				var attrMap string
@@ -755,6 +766,32 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 	}
 	for _, item := range safis {
 		sb.Patch(item)
+		leaks, ok := redistribution[item.Type]
+		if !ok {
+			continue
+		}
+		currentLeaks := &BGPInterLeakPItems{VRFName: dom.Name, AFType: item.Type}
+		if err := p.client.GetConfig(ctx, currentLeaks); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+			return err
+		}
+		for _, leak := range leaks {
+			if cur, ok := currentLeaks.InterLeakPList.Get(leak.Key()); ok && cur.InterLeakP == leak.InterLeakP {
+				continue
+			}
+			sb.Patch(leak)
+		}
+		// Delete stale redistribution entries because parent patches only merge lists.
+		for _, leak := range currentLeaks.InterLeakPList {
+			if !slices.Contains(bgpManagedRtLeakProtos, leak.Proto) {
+				continue
+			}
+			if _, ok := leaks.Get(leak.Key()); !ok {
+				// Restore the parent keys required to build the delete XPath.
+				leak.VRFName = dom.Name
+				leak.AFType = item.Type
+				sb.Delete(leak)
+			}
+		}
 	}
 	for _, item := range current.DomAfList {
 		if _, ok := safis.Get(item.Key()); !ok {
@@ -4058,7 +4095,7 @@ func (p *Provider) EnsureNVE(ctx context.Context, req *provider.NVERequest) erro
 
 	if req.NVE.Spec.AnycastGateway != nil {
 		f3 := new(Feature)
-		f3.Name = "hmm"
+		f3.Name = FeatureHMM
 		f3.AdminSt = AdminStEnabled
 		sb.Update(f3)
 	}

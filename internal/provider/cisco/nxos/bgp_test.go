@@ -51,16 +51,9 @@ func init() {
 		AdvertL2vpnEvpn: AdminStEnabled,
 	})
 
-	rdstItem := &BGPDomAfItem{VRFName: DefaultVRFName, Type: AddressFamilyIPv4Unicast, ExportGwIP: AdminStDisabled, AdvertL2vpnEvpn: AdminStDisabled}
-	rdstItem.InterLeakPItems.InterLeakPList.Set(NewInterLeakPDirect("ROUTE_MAP"))
-	Register("bgp_dom_af_rdst", rdstItem)
-
-	// Direct and static redistribution coexist on a single address family as
-	// distinct InterLeakP-list entries (keyed by proto).
-	rdstStaticItem := &BGPDomAfItem{VRFName: DefaultVRFName, Type: AddressFamilyIPv4Unicast, ExportGwIP: AdminStDisabled, AdvertL2vpnEvpn: AdminStDisabled}
-	rdstStaticItem.InterLeakPItems.InterLeakPList.Set(NewInterLeakPDirect("ROUTE_MAP_DIRECT"))
-	rdstStaticItem.InterLeakPItems.InterLeakPList.Set(NewInterLeakPStatic("ROUTE_MAP_STATIC"))
-	Register("bgp_dom_af_rdst_static", rdstStaticItem)
+	Register("bgp_dom_af_rdst", NewInterLeakPDirect(DefaultVRFName, AddressFamilyIPv4Unicast, "ROUTE_MAP"))
+	Register("bgp_dom_af_rdst_static", NewInterLeakPStatic(DefaultVRFName, AddressFamilyIPv4Unicast, "ROUTE_MAP_STATIC"))
+	Register("bgp_dom_af_rdst_hmm", NewInterLeakPHMM(DefaultVRFName, AddressFamilyIPv4Unicast, "ROUTE_MAP_HMM"))
 
 	aggAddrItem := &BGPDomAfItem{VRFName: DefaultVRFName, Type: AddressFamilyIPv4Unicast, ExportGwIP: AdminStDisabled, AdvertL2vpnEvpn: AdminStDisabled}
 	aggAddrItem.AggAddrItems.AggAddrList.Set(&BGPAggAddr{Addr: "10.0.0.0/8", SummaryOnly: AdminStEnabled, AsSet: AdminStDisabled, AttrMap: NewOption("AGGREGATE_MAP")})
@@ -285,5 +278,21 @@ func TestBGPPeerAfItemIPv4Idempotent(t *testing.T) {
 	}
 	if !reflect.DeepEqual(want, got) {
 		t.Errorf("desired ipv4-ucast item %+v differs from device item %+v, every reconcile would send a Set", want, got)
+	}
+}
+
+// TestBGPInterLeakPIdempotent compares a desired redistribution entry with the entry
+// NX-OS returns for it, as the gnmiext client does before deciding to send a Set.
+func TestBGPInterLeakPIdempotent(t *testing.T) {
+	want := NewInterLeakPHMM("ADMIN", AddressFamilyIPv4Unicast, "RM_HMM")
+	// NX-OS returns additional properties, which are dropped on unmarshal.
+	device := `{"asn":"none","inst":"none","proto":"hmm","rtMap":"RM_HMM","scope":"inter","srv6PrefixType":"unspecified"}`
+	// The gnmiext client deep-copies the desired entry before fetching it.
+	got := *want
+	if err := json.Unmarshal([]byte(device), &got); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if !reflect.DeepEqual(want, &got) {
+		t.Errorf("desired entry %+v differs from device entry %+v, every reconcile would send a Set", want, &got)
 	}
 }

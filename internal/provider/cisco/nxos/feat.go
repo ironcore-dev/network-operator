@@ -16,6 +16,9 @@ const FeatureDHCP = "dhcp"
 // FeatureEVPN is the NX-OS feature name for EVPN ("nv overlay evpn").
 const FeatureEVPN = "evpn"
 
+// FeatureHMM is the NX-OS feature name for Host Mobility Manager ("feature fabric forwarding").
+const FeatureHMM = "hmm"
+
 // FeatureNVO is the NX-OS feature name for NV Overlay ("feature nv overlay").
 const FeatureNVO = "nvo"
 
