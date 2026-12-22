@@ -45,6 +45,16 @@ spec:
           spec:
             description: spec defines the desired state of the EVPNInstanceConfig
             properties:
+              ingressReplication:
+                default: Disabled
+                description: |-
+                  IngressReplication controls per-VNI ingress replication of BUM traffic.
+                  When set to BGP, remote VTEP peers are learnt via BGP EVPN (Type-3 IMET routes).
+                  Mutually exclusive with the multicastGroupAddress of the EVPNInstance.
+                enum:
+                - Disabled
+                - BGP
+                type: string
               multisiteIngressReplication:
                 default: Disabled
                 description: |-

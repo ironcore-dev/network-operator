@@ -772,6 +772,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `multisiteIngressReplication` _[MultisiteIngReplMode](#multisiteingreplmode)_ | MultisiteIngressReplication controls per-VNI multisite ingress replication.<br />When enabled, BUM traffic for this VNI is replicated to remote VTEP peers<br />in the multisite domain via ingress replication.<br />Typically used on Border Gateway (BGW) nodes. | Disabled | Enum: [Disabled Enabled EnabledOptimized] <br />Optional: \{\} <br /> |
+| `ingressReplication` _[IngressReplicationMode](#ingressreplicationmode)_ | IngressReplication controls per-VNI ingress replication of BUM traffic.<br />When set to BGP, remote VTEP peers are learnt via BGP EVPN (Type-3 IMET routes).<br />Mutually exclusive with the multicastGroupAddress of the EVPNInstance. | Disabled | Enum: [Disabled BGP] <br />Optional: \{\} <br /> |
 
 
 #### EVPNMultihoming
@@ -839,6 +840,24 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `frrAnycastSourceIP` _string_ | FRRAnycastSourceIP sets the EVPN ES fast-reroute anycast source IP<br />(evpn esi multihoming / frr-anycast-src-ip). It is applied to the device-global<br />EVPN multihoming configuration. Omit to leave it unmanaged. |  | Format: ip <br />Optional: \{\} <br /> |
+
+
+#### IngressReplicationMode
+
+_Underlying type:_ _string_
+
+IngressReplicationMode defines the per-VNI ingress-replication mode.
+
+_Validation:_
+- Enum: [Disabled BGP]
+
+_Appears in:_
+- [EVPNInstanceConfigSpec](#evpninstanceconfigspec)
+
+| Field | Description |
+| --- | --- |
+| `Disabled` | IngressReplicationDisabled disables ingress replication (default).<br /> |
+| `BGP` | IngressReplicationBGP enables ingress replication with peers learnt via BGP EVPN.<br /> |
 
 
 #### InterconnectInterfaceReference

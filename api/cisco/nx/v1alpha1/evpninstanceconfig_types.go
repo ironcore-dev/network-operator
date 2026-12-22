@@ -21,7 +21,25 @@ type EVPNInstanceConfigSpec struct {
 	// +optional
 	// +kubebuilder:default=Disabled
 	MultisiteIngressReplication MultisiteIngReplMode `json:"multisiteIngressReplication,omitempty"`
+
+	// IngressReplication controls per-VNI ingress replication of BUM traffic.
+	// When set to BGP, remote VTEP peers are learnt via BGP EVPN (Type-3 IMET routes).
+	// Mutually exclusive with the multicastGroupAddress of the EVPNInstance.
+	// +optional
+	// +kubebuilder:default=Disabled
+	IngressReplication IngressReplicationMode `json:"ingressReplication,omitempty"`
 }
+
+// IngressReplicationMode defines the per-VNI ingress-replication mode.
+// +kubebuilder:validation:Enum=Disabled;BGP
+type IngressReplicationMode string
+
+const (
+	// IngressReplicationDisabled disables ingress replication (default).
+	IngressReplicationDisabled IngressReplicationMode = "Disabled"
+	// IngressReplicationBGP enables ingress replication with peers learnt via BGP EVPN.
+	IngressReplicationBGP IngressReplicationMode = "BGP"
+)
 
 // MultisiteIngReplMode defines the per-VNI multisite ingress-replication mode.
 // +kubebuilder:validation:Enum=Disabled;Enabled;EnabledOptimized

@@ -7,3 +7,5 @@ metadata:
   name: evpninstanceconfig-multisite
 spec:
   multisiteIngressReplication: EnabledOptimized
+  # Mutually exclusive with the EVPNInstance's multicastGroupAddress.
+  # ingressReplication: BGP

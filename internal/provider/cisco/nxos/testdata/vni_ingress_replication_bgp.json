@@ -1,0 +1,27 @@
+{
+  "eps-items": {
+    "epId-items": {
+      "Ep-list": [
+        {
+          "epId": "1",
+          "nws-items": {
+            "vni-items": {
+              "Nw-list": [
+                {
+                  "associateVrfFlag": false,
+                  "mcastGroup": "DME_UNSET_PROPERTY_MARKER",
+                  "multisiteIngRepl": "disable",
+                  "vni": 100010,
+                  "suppressARP": "",
+                  "IngRepl-items": {
+                    "proto": "bgp"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}
