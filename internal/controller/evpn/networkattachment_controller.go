@@ -384,19 +384,23 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 		return err
 	}
 
-	fabric, err := resolveFabric(ctx, r.Client, na, na.GetNamespace(), devices)
+	fabrics, err := resolveFabrics(ctx, r.Client, na, na.GetNamespace(), devices)
 	if err != nil {
 		return err
 	}
 
-	forwardingContextRef := v1alpha1.TypedLocalObjectRefFromObject(fabric)
-	if !equality.Semantic.DeepEqual(na.Status.ForwardingContextRef, forwardingContextRef) {
-		// Persist the forwarding context reference before mutation; the status update retriggers reconciliation.
-		na.Status.ForwardingContextRef = forwardingContextRef
+	unique := uniqueFabrics(fabrics)
+	forwardingContextRefs := make([]v1alpha1.TypedLocalObjectReference, len(unique))
+	for i, fabric := range unique {
+		forwardingContextRefs[i] = *v1alpha1.TypedLocalObjectRefFromObject(fabric)
+	}
+	if !equality.Semantic.DeepEqual(na.Status.ForwardingContextRefs, forwardingContextRefs) {
+		// Persist the forwarding context references before mutation; the status update retriggers reconciliation.
+		na.Status.ForwardingContextRefs = forwardingContextRefs
 		return nil
 	}
 
-	vni, routeTarget, err := r.resolveVNIRouteTarget(ctx, na, network, fabric)
+	vni, routeTargets, err := r.resolveVNIRouteTarget(ctx, na, network, fabrics)
 	if err != nil {
 		return err
 	}
@@ -423,7 +427,7 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 		return nil
 	}
 
-	if err := r.reconcileVLAN(ctx, na, devices, fabric); err != nil {
+	if err := r.reconcileVLAN(ctx, na, devices, fabrics); err != nil {
 		return err
 	}
 	rd, err := r.resolveRoutingDomain(ctx, na, network)
@@ -431,16 +435,16 @@ func (r *NetworkAttachmentReconciler) reconcile(ctx context.Context, na *overlay
 		return err
 	}
 
-	gateways, err := r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+	gateways, err := r.reconcileGateway(ctx, network, na, fabrics, rd, devices)
 	if err != nil {
 		return err
 	}
 
-	if err := r.reconcileEVPNInstance(ctx, na, devices, fabric, vni, routeTarget, gateways); err != nil {
+	if err := r.reconcileEVPNInstance(ctx, na, devices, fabrics, vni, routeTargets, gateways); err != nil {
 		return err
 	}
 
-	if err := r.reconcileDHCPRelay(ctx, network, na, fabric, rd, devices); err != nil {
+	if err := r.reconcileDHCPRelay(ctx, network, na, fabrics, rd, devices); err != nil {
 		return err
 	}
 
@@ -537,55 +541,49 @@ func (r *NetworkAttachmentReconciler) resolveDevices(ctx context.Context, na *ov
 	return devices, nil
 }
 
-// resolveVNIRouteTarget resolves the VNI and derived route target for a Network.
+// resolveVNIRouteTarget resolves the VNI and derived route targets, keyed by Device name, for a Network.
 // A VNI pinned via DangerouslySetVNILabel bypasses pool allocation; otherwise the
-// VNI is read from the Fabric-owned pool Claim.
-func (r *NetworkAttachmentReconciler) resolveVNIRouteTarget(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, network *overlayv1alpha1.Network, fabric *evpnv1alpha1.Fabric) (uint64, string, error) {
+// VNI is read from the pool Claim.
+func (r *NetworkAttachmentReconciler) resolveVNIRouteTarget(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, network *overlayv1alpha1.Network, fabrics map[string]*evpnv1alpha1.Fabric) (uint64, map[string]string, error) {
 	if vniLabel, hasVNILabel := network.Labels[evpnv1alpha1.DangerouslySetVNILabel]; hasVNILabel {
-		vni, routeTarget, err := computeVNIRouteTargetFromLabel(na, fabric, vniLabel)
+		vni, routeTargets, err := computeVNIRouteTargetFromLabel(na, fabrics, vniLabel)
 		if err != nil {
-			return 0, "", fmt.Errorf("compute VNI route target: %w", err)
+			return 0, nil, fmt.Errorf("compute VNI route target: %w", err)
 		}
-		return vni, routeTarget, nil
+		return vni, routeTargets, nil
 	}
-	claim, err := r.resolveVNIClaim(ctx, na, network, fabric)
+	claim, err := r.resolveVNIClaim(ctx, na, network, uniqueFabrics(fabrics))
 	if err != nil {
-		return 0, "", fmt.Errorf("resolve VNI claim for network attachment %q: %w", na.Name, err)
+		return 0, nil, fmt.Errorf("resolve VNI claim for network attachment %q: %w", na.Name, err)
 	}
-	vni, routeTarget, err := computeVNIRouteTargetFromClaim(na, fabric, claim)
+	vni, routeTargets, err := computeVNIRouteTargetFromClaim(na, fabrics, claim)
 	if err != nil {
-		return 0, "", fmt.Errorf("compute VNI route target: %w", err)
+		return 0, nil, fmt.Errorf("compute VNI route target: %w", err)
 	}
-	return vni, routeTarget, nil
+	return vni, routeTargets, nil
 }
 
-func (r *NetworkAttachmentReconciler) resolveVNIClaim(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, network *overlayv1alpha1.Network, fabric *evpnv1alpha1.Fabric) (*poolv1alpha1.Claim, error) {
+func (r *NetworkAttachmentReconciler) resolveVNIClaim(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, network *overlayv1alpha1.Network, fabrics []*evpnv1alpha1.Fabric) (*poolv1alpha1.Claim, error) {
 	claim := &poolv1alpha1.Claim{
 		Name:      "vni-" + hash(network),
 		Namespace: na.Namespace,
 	}
-	if err := r.Get(ctx, client.ObjectKeyFromObject(claim), claim); err != nil {
-		if apierrors.IsNotFound(err) {
-			conditions.Set(na, metav1.Condition{
-				Type:    v1alpha1.ReadyCondition,
-				Status:  metav1.ConditionFalse,
-				Reason:  v1alpha1.WaitingForDependenciesReason,
-				Message: fmt.Sprintf("Waiting for VNI claim %q to be created", claim.Name),
-			})
-			return nil, reconcile.TerminalError(fmt.Errorf("VNI claim %q not found", claim.Name))
-		}
-		return nil, fmt.Errorf("get VNI claim %q: %w", claim.Name, err)
+	getErr := r.Get(ctx, client.ObjectKeyFromObject(claim), claim)
+	if getErr != nil && !apierrors.IsNotFound(getErr) {
+		return nil, fmt.Errorf("get VNI claim %q: %w", claim.Name, getErr)
 	}
-
-	if owner := metav1.GetControllerOf(claim); owner == nil ||
-		owner.APIVersion != evpnv1alpha1.GroupVersion.String() || owner.Kind != "Fabric" || owner.UID != fabric.UID {
+	// A missing Claim has no pool reference, so only the Fabrics are compared.
+	if err := checkVNIPool(na, fabrics, claim); err != nil {
+		return nil, err
+	}
+	if getErr != nil {
 		conditions.Set(na, metav1.Condition{
 			Type:    v1alpha1.ReadyCondition,
 			Status:  metav1.ConditionFalse,
-			Reason:  evpnv1alpha1.StretchedNetworkNotSupportedReason,
-			Message: fmt.Sprintf("VNI claim %q is not bound to fabric %q", claim.Name, fabric.Name),
+			Reason:  v1alpha1.WaitingForDependenciesReason,
+			Message: fmt.Sprintf("Waiting for VNI claim %q to be created", claim.Name),
 		})
-		return nil, reconcile.TerminalError(fmt.Errorf("VNI claim %q is not bound to fabric %q", claim.Name, fabric.Name))
+		return nil, reconcile.TerminalError(fmt.Errorf("VNI claim %q not found", claim.Name))
 	}
 
 	allocated := conditions.Get(claim, poolv1alpha1.AllocatedCondition)
@@ -747,7 +745,7 @@ func (r *NetworkAttachmentReconciler) persistInterfaceOwnership(na *overlayv1alp
 	return false
 }
 
-func (r *NetworkAttachmentReconciler) reconcileVLAN(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric) error {
+func (r *NetworkAttachmentReconciler) reconcileVLAN(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, devices map[string]*v1alpha1.Device, fabrics map[string]*evpnv1alpha1.Fabric) error {
 	for _, device := range devices {
 		vlan := &v1alpha1.VLAN{Name: "attachment-" + hash(na, device) + "-vlan", Namespace: na.Namespace}
 		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, vlan, func() error {
@@ -756,7 +754,7 @@ func (r *NetworkAttachmentReconciler) reconcileVLAN(ctx context.Context, na *ove
 			}
 			vlan.Labels[evpnv1alpha1.NetworkLabel] = na.Spec.NetworkRef.Name
 			vlan.Labels[evpnv1alpha1.NetworkAttachmentLabel] = na.Name
-			vlan.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+			vlan.Labels[evpnv1alpha1.FabricLabel] = fabrics[device.Name].Name
 			vlan.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
 			vlan.Spec.ID = int16(na.Spec.Encapsulation.ID) // #nosec G115 -- the API limits VLAN IDs to 1..4094.
 			vlan.Spec.AdminState = v1alpha1.AdminStateUp
@@ -768,7 +766,7 @@ func (r *NetworkAttachmentReconciler) reconcileVLAN(ctx context.Context, na *ove
 	return nil
 }
 
-func (r *NetworkAttachmentReconciler) reconcileEVPNInstance(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string, gateways map[string]*v1alpha1.Interface) error {
+func (r *NetworkAttachmentReconciler) reconcileEVPNInstance(ctx context.Context, na *overlayv1alpha1.NetworkAttachment, devices map[string]*v1alpha1.Device, fabrics map[string]*evpnv1alpha1.Fabric, vni uint64, routeTargets map[string]string, gateways map[string]*v1alpha1.Interface) error {
 	for _, device := range devices {
 		prefix := "attachment-" + hash(na, device)
 		gw := gateways[device.Name]
@@ -780,12 +778,12 @@ func (r *NetworkAttachmentReconciler) reconcileEVPNInstance(ctx context.Context,
 			}
 			evi.Labels[evpnv1alpha1.NetworkLabel] = na.Spec.NetworkRef.Name
 			evi.Labels[evpnv1alpha1.NetworkAttachmentLabel] = na.Name
-			evi.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+			evi.Labels[evpnv1alpha1.FabricLabel] = fabrics[device.Name].Name
 			evi.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
 			evi.Spec.VNI = int32(vni) // #nosec G115 -- VNI validation bounds the value to int32.
 			evi.Spec.Type = v1alpha1.EVPNInstanceTypeBridged
 			evi.Spec.RouteDistinguisher = "Auto"
-			evi.Spec.RouteTargets = []v1alpha1.EVPNRouteTarget{{Value: routeTarget, Action: v1alpha1.RouteTargetActionBoth}}
+			evi.Spec.RouteTargets = []v1alpha1.EVPNRouteTarget{{Value: routeTargets[device.Name], Action: v1alpha1.RouteTargetActionBoth}}
 			evi.Spec.VLANRef = &v1alpha1.LocalObjectReference{Name: prefix + "-vlan"}
 			switch {
 			case gw != nil && conditions.IsConfigured(gw):
@@ -804,7 +802,7 @@ func (r *NetworkAttachmentReconciler) reconcileEVPNInstance(ctx context.Context,
 // reconcileGateway creates or updates a routed VLAN interface on each selected Device to serve as the anycast gateway for the NetworkAttachment within a RoutingDomain.
 // The Fabric sets the underlay MTU to 9216 to accommodate VXLAN encapsulation overhead.
 // The MTU of the SVI is set to 9000.
-func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, network *overlayv1alpha1.Network, na *overlayv1alpha1.NetworkAttachment, fabric *evpnv1alpha1.Fabric, routingDomain *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (map[string]*v1alpha1.Interface, error) {
+func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, network *overlayv1alpha1.Network, na *overlayv1alpha1.NetworkAttachment, fabrics map[string]*evpnv1alpha1.Fabric, routingDomain *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (map[string]*v1alpha1.Interface, error) {
 	if routingDomain == nil {
 		return map[string]*v1alpha1.Interface{}, nil
 	}
@@ -818,7 +816,7 @@ func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, netw
 			sviGW.Labels[evpnv1alpha1.NetworkLabel] = network.Name
 			sviGW.Labels[evpnv1alpha1.NetworkAttachmentLabel] = na.Name
 			sviGW.Labels[evpnv1alpha1.RoutingDomainLabel] = routingDomain.Name
-			sviGW.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+			sviGW.Labels[evpnv1alpha1.FabricLabel] = fabrics[device.Name].Name
 
 			sviGW.Spec.Name = fmt.Sprintf("Vlan%d", na.Spec.Encapsulation.ID)
 			sviGW.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
@@ -841,7 +839,7 @@ func (r *NetworkAttachmentReconciler) reconcileGateway(ctx context.Context, netw
 	return gateways, nil
 }
 
-func (r *NetworkAttachmentReconciler) reconcileDHCPRelay(ctx context.Context, network *overlayv1alpha1.Network, na *overlayv1alpha1.NetworkAttachment, fabric *evpnv1alpha1.Fabric, routingDomain *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) error {
+func (r *NetworkAttachmentReconciler) reconcileDHCPRelay(ctx context.Context, network *overlayv1alpha1.Network, na *overlayv1alpha1.NetworkAttachment, fabrics map[string]*evpnv1alpha1.Fabric, routingDomain *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) error {
 	if !dhcpRelayDesired(network, routingDomain) {
 		return nil
 	}
@@ -854,7 +852,7 @@ func (r *NetworkAttachmentReconciler) reconcileDHCPRelay(ctx context.Context, ne
 			relay.Labels[evpnv1alpha1.NetworkLabel] = network.Name
 			relay.Labels[evpnv1alpha1.NetworkAttachmentLabel] = na.Name
 			relay.Labels[evpnv1alpha1.RoutingDomainLabel] = routingDomain.Name
-			relay.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+			relay.Labels[evpnv1alpha1.FabricLabel] = fabrics[device.Name].Name
 
 			relay.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
 			relay.Spec.InterfaceRef = &v1alpha1.LocalObjectReference{Name: sviGatewayName(routingDomain, na, device)}

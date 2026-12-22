@@ -1860,7 +1860,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the NetworkAttachment resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
-| `forwardingContextRef` _[TypedLocalObjectReference](#typedlocalobjectreference)_ | forwardingContextRef references the forwarding context realizing this attachment. |  | Optional: \{\} <br /> |
+| `forwardingContextRefs` _[TypedLocalObjectReference](#typedlocalobjectreference) array_ | forwardingContextRefs references the forwarding contexts realizing this attachment, sorted by name. |  | Optional: \{\} <br /> |
 | `interfaces` _[NetworkAttachmentInterfaceStatus](#networkattachmentinterfacestatus) array_ | interfaces records Interface/VLAN memberships owned by this attachment.<br />Entries may represent memberships being provisioned or cleaned up. |  | Optional: \{\} <br /> |
 
 

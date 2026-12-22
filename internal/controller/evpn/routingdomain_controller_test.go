@@ -4,7 +4,9 @@
 package evpn
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -97,7 +99,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			return rd, claim
 		}
 
-		addFabric := func(selector metav1.LabelSelector) *evpnv1alpha1.Fabric {
+		addFabric := func(selector metav1.LabelSelector, mutate ...func(*evpnv1alpha1.FabricSpec)) *evpnv1alpha1.Fabric {
 			original := &evpnv1alpha1.Fabric{}
 			Expect(k8sClient.Get(ctx, fabricKey, original)).To(Succeed())
 			fabric := &evpnv1alpha1.Fabric{
@@ -105,6 +107,9 @@ var _ = Describe("RoutingDomain Controller", func() {
 				Spec: original.Spec,
 			}
 			fabric.Spec.DeviceSelector = selector
+			for _, f := range mutate {
+				f(&fabric.Spec)
+			}
 			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
 			fabricKeys = append(fabricKeys, client.ObjectKeyFromObject(fabric))
 			return fabric
@@ -214,6 +219,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 				Eventually(func(g Gomega) {
 					g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, fabricKey, &evpnv1alpha1.Fabric{}))).To(BeTrue())
 				}).Should(Succeed())
+				// Envtest has no garbage collector; delete the Fabric-owned loopback Claims.
 				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: fabricKey.Name})).To(Succeed())
 				Eventually(func(g Gomega) {
 					claims := &poolv1alpha1.ClaimList{}
@@ -221,6 +227,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 					g.Expect(claims.Items).To(BeEmpty())
 				}).Should(Succeed())
 			}
+			// The Network and RoutingDomain finalizers deleted their Claims; Claim finalization recycles the Index allocations.
 			Eventually(func(g Gomega) {
 				indices := &poolv1alpha1.IndexList{}
 				g.Expect(k8sClient.List(ctx, indices, client.InNamespace(key.Namespace))).To(Succeed())
@@ -273,7 +280,7 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(claim.Name).To(Equal("vni-" + hash(rd)))
 			Expect(claim.Spec.PoolRef).To(Equal(fabric.Spec.VNIPool))
 			Expect(claim.OwnerReferences).To(ContainElement(SatisfyAll(HaveField("Kind", "RoutingDomain"), HaveField("UID", rd.UID))))
-			Expect(metav1.IsControlledBy(claim, fabric)).To(BeTrue())
+			Expect(claim.OwnerReferences).To(ContainElement(SatisfyAll(HaveField("UID", fabric.UID), HaveField("Controller", BeNil()))))
 
 			By("Creating only one shared VRF and routed EVPNInstance per Device")
 			vrfs := &v1alpha1.VRFList{}
@@ -358,10 +365,12 @@ var _ = Describe("RoutingDomain Controller", func() {
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(resource), resource)).To(Succeed())
 				versions[i] = resource.GetResourceVersion()
 			}
-			current, err := r.reconcileVNIClaim(ctx, rd, fabric)
+			current, err := r.reconcileVNIClaim(ctx, rd, []*evpnv1alpha1.Fabric{fabric})
 			Expect(err).NotTo(HaveOccurred())
 			Expect(current).NotTo(BeNil())
-			waiting, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, uint64(vni), routeTarget)
+			fabrics := map[string]*evpnv1alpha1.Fabric{device.Name: fabric, other.Name: fabric}
+			routeTargets := map[string]string{device.Name: routeTarget, other.Name: routeTarget}
+			waiting, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabrics, uint64(vni), routeTargets)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(waiting).To(BeEmpty())
 			Expect(conflicts).To(BeEmpty())
@@ -710,23 +719,110 @@ var _ = Describe("RoutingDomain Controller", func() {
 			addAttachment(deviceKey, 100)
 			_, claim := waitReady()
 			other := addFabric(metav1.LabelSelector{MatchLabels: map[string]string{"other-routing-fabric": key.Name}})
-			By("Moving the Device without rebinding the existing Claim")
+			By("Moving the Device and handing the existing Claim over to the other Fabric")
 			Eventually(func(g Gomega) {
 				device := &v1alpha1.Device{}
 				g.Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
 				device.Labels = other.Spec.DeviceSelector.MatchLabels
 				g.Expect(k8sClient.Update(ctx, device)).To(Succeed())
 			}).Should(Succeed())
+			rd := &overlayv1alpha1.RoutingDomain{}
+			Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
 			Eventually(func(g Gomega) {
-				rd := &overlayv1alpha1.RoutingDomain{}
 				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
-				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.StretchedNetworkNotSupportedReason))))
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason))))
 				current := &poolv1alpha1.Claim{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), current)).To(Succeed())
 				g.Expect(current.UID).To(Equal(claim.UID))
 				g.Expect(current.Spec).To(Equal(claim.Spec))
-				g.Expect(current.OwnerReferences).To(Equal(claim.OwnerReferences))
 				g.Expect(current.Status.Value).To(Equal(claim.Status.Value))
+				g.Expect(current.OwnerReferences).To(ContainElement(SatisfyAll(HaveField("Kind", "RoutingDomain"), HaveField("UID", rd.UID))))
+				var fabricRefs []metav1.OwnerReference
+				g.Expect(current.OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+				g.Expect(fabricRefs).To(HaveExactElements(SatisfyAll(HaveField("UID", other.UID), HaveField("Controller", BeNil()))))
+			}).Should(Succeed())
+		})
+
+		// addDevice creates a Device with the given labels.
+		addDevice := func(labels map[string]string) client.ObjectKey {
+			device := &v1alpha1.Device{
+				GenerateName: "routing-device-", Namespace: key.Namespace, Labels: labels,
+				Spec: v1alpha1.DeviceSpec{Provider: "test-provider", Endpoint: v1alpha1.Endpoint{Address: "192.0.2.2:9339"}},
+			}
+			Expect(k8sClient.Create(ctx, device)).To(Succeed())
+			deviceKeys = append(deviceKeys, client.ObjectKeyFromObject(device))
+			return client.ObjectKeyFromObject(device)
+		}
+
+		It("reconciles Networks spanning two Fabrics", func() {
+			fabric := &evpnv1alpha1.Fabric{}
+			Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
+			other := addFabric(metav1.LabelSelector{MatchLabels: map[string]string{"other-routing-fabric": key.Name}}, func(spec *evpnv1alpha1.FabricSpec) {
+				spec.Overlay.IBGP.ASNumber = intstr.FromInt(65001)
+			})
+			otherDeviceKey := addDevice(other.Spec.DeviceSelector.MatchLabels)
+			addDefaultBGP(otherDeviceKey, "192.0.2.11", 65001)
+			addAttachment(deviceKey, 100)
+			addAttachment(otherDeviceKey, 101)
+			rd, claim := waitReady()
+			vni, err := strconv.ParseInt(claim.Status.Value, 10, 32)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Owning the Claim by the RoutingDomain and both Fabrics")
+			Expect(claim.OwnerReferences).To(ContainElement(SatisfyAll(HaveField("Kind", "RoutingDomain"), HaveField("UID", rd.UID))))
+			fabrics := []*evpnv1alpha1.Fabric{fabric, other}
+			slices.SortFunc(fabrics, func(a, b *evpnv1alpha1.Fabric) int { return cmp.Compare(a.Name, b.Name) })
+			var fabricRefs []metav1.OwnerReference
+			Expect(claim.OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+			Expect(fabricRefs).To(HaveExactElements(
+				SatisfyAll(HaveField("UID", fabrics[0].UID), HaveField("Controller", BeNil())),
+				SatisfyAll(HaveField("UID", fabrics[1].UID), HaveField("Controller", BeNil())),
+			))
+
+			By("Labeling each Device's VRF with its own Fabric and deriving route targets from its ASN")
+			wantFabric := map[string]string{deviceKey.Name: fabric.Name, otherDeviceKey.Name: other.Name}
+			wantRouteTarget := map[string]string{
+				deviceKey.Name:      fmt.Sprintf("65000:%d", int64(1<<28)|vni),
+				otherDeviceKey.Name: fmt.Sprintf("65001:%d", int64(1<<28)|vni),
+			}
+			vrfs := &v1alpha1.VRFList{}
+			Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+			Expect(vrfs.Items).To(HaveLen(2))
+			for i := range vrfs.Items {
+				vrf := &vrfs.Items[i]
+				Expect(vrf.Labels).To(HaveKeyWithValue(evpnv1alpha1.FabricLabel, wantFabric[vrf.Spec.DeviceRef.Name]))
+				Expect(vrf.Spec.RouteTargets).To(HaveExactElements(HaveField("Value", wantRouteTarget[vrf.Spec.DeviceRef.Name])))
+			}
+		})
+
+		It("reports a FabricConflict for Fabrics with different VNI pools", func() {
+			By("Attaching a Device that does not yet resolve to a Fabric")
+			labels := map[string]string{"other-routing-fabric": key.Name}
+			otherDeviceKey := addDevice(labels)
+			addAttachment(otherDeviceKey, 101)
+			addAttachment(deviceKey, 100)
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.FabricResolutionFailedReason))))
+			}).Should(Succeed())
+
+			By("Adding a Fabric with another VNI pool for that Device")
+			addFabric(metav1.LabelSelector{MatchLabels: labels}, func(spec *evpnv1alpha1.FabricSpec) {
+				spec.VNIPool.Name = "other-vni-pool"
+			})
+			Eventually(func(g Gomega) {
+				rd := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.FabricConflictReason))))
+			}).Should(Succeed())
+			Consistently(func(g Gomega) {
+				claims := &poolv1alpha1.ClaimList{}
+				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				g.Expect(claims.Items).To(BeEmpty())
+				vrfs := &v1alpha1.VRFList{}
+				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				g.Expect(vrfs.Items).To(BeEmpty())
 			}).Should(Succeed())
 		})
 

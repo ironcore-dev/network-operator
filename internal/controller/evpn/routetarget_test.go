@@ -4,6 +4,7 @@
 package evpn
 
 import (
+	"maps"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -89,15 +90,15 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.value, tt.allocation)
-				vni, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
+				vni, rts, err := computeVNIRouteTargetFromClaim(claim, map[string]*evpnv1alpha1.Fabric{"leaf": fabric}, claim)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
 				if vni != tt.wantVNI {
 					t.Fatalf("vni = %d, want %d", vni, tt.wantVNI)
 				}
-				if rt != tt.wantRT {
-					t.Fatalf("rt = %q, want %q", rt, tt.wantRT)
+				if rt := rts["leaf"]; len(rts) != 1 || rt != tt.wantRT {
+					t.Fatalf("route targets = %v, want leaf: %q", rts, tt.wantRT)
 				}
 			})
 		}
@@ -130,12 +131,12 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, tt.vni, tt.allocation)
-				_, rt, err := computeVNIRouteTargetFromClaim(claim, fabric, claim)
+				_, rts, err := computeVNIRouteTargetFromClaim(claim, map[string]*evpnv1alpha1.Fabric{"leaf": fabric}, claim)
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}
-				if rt != "" {
-					t.Fatalf("rt = %q, want empty", rt)
+				if rts != nil {
+					t.Fatalf("route targets = %v, want nil", rts)
 				}
 				condition := conditions.Get(claim, v1alpha1.ReadyCondition)
 				if condition == nil || condition.Reason != tt.reason {
@@ -168,15 +169,15 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
-				vni, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				vni, rts, err := computeVNIRouteTargetFromLabel(claim, map[string]*evpnv1alpha1.Fabric{"leaf": fabric}, tt.vni)
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
 				if vni != tt.wantVNI {
 					t.Fatalf("vni = %d, want %d", vni, tt.wantVNI)
 				}
-				if rt != tt.wantRT {
-					t.Fatalf("rt = %q, want %q", rt, tt.wantRT)
+				if rt := rts["leaf"]; len(rts) != 1 || rt != tt.wantRT {
+					t.Fatalf("route targets = %v, want leaf: %q", rts, tt.wantRT)
 				}
 			})
 		}
@@ -202,18 +203,52 @@ func TestComputeVNIRouteTarget(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fabric, claim := buildFabricAndClaim(t, tt.asn, "", tt.allocation)
-				_, rt, err := computeVNIRouteTargetFromLabel(claim, fabric, tt.vni)
+				_, rts, err := computeVNIRouteTargetFromLabel(claim, map[string]*evpnv1alpha1.Fabric{"leaf": fabric}, tt.vni)
 				if err == nil {
 					t.Fatalf("expected error, got nil")
 				}
-				if rt != "" {
-					t.Fatalf("rt = %q, want empty", rt)
+				if rts != nil {
+					t.Fatalf("route targets = %v, want nil", rts)
 				}
 				condition := conditions.Get(claim, v1alpha1.ReadyCondition)
 				if condition == nil || condition.Reason != tt.reason {
 					t.Fatalf("Ready condition = %+v, want reason %q", condition, tt.reason)
 				}
 			})
+		}
+	})
+
+	t.Run("derives route targets per Device Fabric", func(t *testing.T) {
+		fabric1, claim := buildFabricAndClaim(t, intstr.FromInt(65001), "10000", evpnv1alpha1.FabricRouteTargetAllocationSpec{})
+		fabric2, _ := buildFabricAndClaim(t, intstr.FromInt(65002), "", evpnv1alpha1.FabricRouteTargetAllocationSpec{})
+		fabric1.Name, fabric2.Name = "fabric1", "fabric2"
+		vni, rts, err := computeVNIRouteTargetFromClaim(claim, map[string]*evpnv1alpha1.Fabric{"leaf1": fabric1, "leaf2": fabric2}, claim)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if vni != 10000 {
+			t.Fatalf("vni = %d, want 10000", vni)
+		}
+		want := map[string]string{"leaf1": "65001:268445456", "leaf2": "65002:268445456"}
+		if !maps.Equal(rts, want) {
+			t.Fatalf("route targets = %v, want %v", rts, want)
+		}
+	})
+
+	t.Run("rejects route targets when one Fabric is unsupported", func(t *testing.T) {
+		fabric1, claim := buildFabricAndClaim(t, intstr.FromInt(65001), "10000", evpnv1alpha1.FabricRouteTargetAllocationSpec{})
+		fabric2, _ := buildFabricAndClaim(t, intstr.FromInt(65536), "", evpnv1alpha1.FabricRouteTargetAllocationSpec{})
+		fabric1.Name, fabric2.Name = "fabric1", "fabric2"
+		_, rts, err := computeVNIRouteTargetFromClaim(claim, map[string]*evpnv1alpha1.Fabric{"leaf1": fabric1, "leaf2": fabric2}, claim)
+		if err == nil {
+			t.Fatalf("expected error, got nil")
+		}
+		if rts != nil {
+			t.Fatalf("route targets = %v, want nil", rts)
+		}
+		condition := conditions.Get(claim, v1alpha1.ReadyCondition)
+		if condition == nil || condition.Reason != evpnv1alpha1.UnsupportedASNumberReason {
+			t.Fatalf("Ready condition = %+v, want reason %q", condition, evpnv1alpha1.UnsupportedASNumberReason)
 		}
 	})
 }

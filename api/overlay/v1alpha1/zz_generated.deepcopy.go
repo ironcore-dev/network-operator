@@ -457,10 +457,10 @@ func (in *NetworkAttachmentStatus) DeepCopyInto(out *NetworkAttachmentStatus) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
-	if in.ForwardingContextRef != nil {
-		in, out := &in.ForwardingContextRef, &out.ForwardingContextRef
-		*out = new(corev1alpha1.TypedLocalObjectReference)
-		**out = **in
+	if in.ForwardingContextRefs != nil {
+		in, out := &in.ForwardingContextRefs, &out.ForwardingContextRefs
+		*out = make([]corev1alpha1.TypedLocalObjectReference, len(*in))
+		copy(*out, *in)
 	}
 	if in.Interfaces != nil {
 		in, out := &in.Interfaces, &out.Interfaces

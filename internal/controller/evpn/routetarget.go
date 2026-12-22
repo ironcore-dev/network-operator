@@ -19,7 +19,7 @@ import (
 // maxVNI is the inclusive upper bound for a VXLAN Network Identifier usable for RFC 8365 auto-derivation.
 const maxVNI = 16777214
 
-func computeVNIRouteTargetFromClaim(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim) (vni uint64, rt string, err error) {
+func computeVNIRouteTargetFromClaim(owner conditions.Setter, fabrics map[string]*evpnv1alpha1.Fabric, claim *poolv1alpha1.Claim) (vni uint64, routeTargets map[string]string, err error) {
 	vni, err = strconv.ParseUint(claim.Status.Value, 10, 24)
 	if err != nil || vni == 0 || vni > maxVNI {
 		conditions.Set(owner, metav1.Condition{
@@ -28,13 +28,13 @@ func computeVNIRouteTargetFromClaim(owner conditions.Setter, fabric *evpnv1alpha
 			Reason:  evpnv1alpha1.InvalidVNIReason,
 			Message: fmt.Sprintf("Claim %q has invalid VNI %q", claim.Name, claim.Status.Value),
 		})
-		return 0, "", reconcile.TerminalError(fmt.Errorf("claim %q has invalid VNI %q", claim.Name, claim.Status.Value))
+		return 0, nil, reconcile.TerminalError(fmt.Errorf("claim %q has invalid VNI %q", claim.Name, claim.Status.Value))
 	}
-	rt, err = computeVNIRouteTarget(owner, fabric, vni)
-	return vni, rt, err
+	routeTargets, err = computeVNIRouteTargets(owner, fabrics, vni)
+	return vni, routeTargets, err
 }
 
-func computeVNIRouteTargetFromLabel(owner conditions.Setter, fabric *evpnv1alpha1.Fabric, label string) (vni uint64, rt string, err error) {
+func computeVNIRouteTargetFromLabel(owner conditions.Setter, fabrics map[string]*evpnv1alpha1.Fabric, label string) (vni uint64, routeTargets map[string]string, err error) {
 	vni, err = strconv.ParseUint(label, 10, 24)
 	if err != nil || vni == 0 || vni > maxVNI {
 		conditions.Set(owner, metav1.Condition{
@@ -43,10 +43,27 @@ func computeVNIRouteTargetFromLabel(owner conditions.Setter, fabric *evpnv1alpha
 			Reason:  evpnv1alpha1.InvalidVNIReason,
 			Message: fmt.Sprintf("Pinned VNI %q is invalid", label),
 		})
-		return 0, "", reconcile.TerminalError(fmt.Errorf("parse pinned VNI %q: %w", label, err))
+		return 0, nil, reconcile.TerminalError(fmt.Errorf("parse pinned VNI %q: %w", label, err))
 	}
-	rt, err = computeVNIRouteTarget(owner, fabric, vni)
-	return vni, rt, err
+	routeTargets, err = computeVNIRouteTargets(owner, fabrics, vni)
+	return vni, routeTargets, err
+}
+
+// computeVNIRouteTargets computes the route target once per distinct Fabric and returns it keyed by Device name.
+func computeVNIRouteTargets(owner conditions.Setter, fabrics map[string]*evpnv1alpha1.Fabric, vni uint64) (map[string]string, error) {
+	byFabric := make(map[string]string)
+	for _, fabric := range uniqueFabrics(fabrics) {
+		rt, err := computeVNIRouteTarget(owner, fabric, vni)
+		if err != nil {
+			return nil, err
+		}
+		byFabric[fabric.Name] = rt
+	}
+	routeTargets := make(map[string]string, len(fabrics))
+	for device, fabric := range fabrics {
+		routeTargets[device] = byFabric[fabric.Name]
+	}
+	return routeTargets, nil
 }
 
 // computeVNIRouteTarget computes the auto-derived route target for a VNI using the Fabric's allocation strategy.

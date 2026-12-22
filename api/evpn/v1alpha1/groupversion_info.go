@@ -85,8 +85,11 @@ const (
 	// DeviceResolutionFailedReason indicates that selected Interfaces reference unresolved Devices.
 	DeviceResolutionFailedReason = "DeviceResolutionFailed"
 
-	// FabricResolutionFailedReason indicates that selected Devices do not resolve to exactly one Fabric.
+	// FabricResolutionFailedReason indicates that a selected Device does not match exactly one Fabric.
 	FabricResolutionFailedReason = "FabricResolutionFailed"
+
+	// FabricConflictReason indicates that the Fabrics involved in an object reference different VNI pools.
+	FabricConflictReason = "FabricConflict"
 
 	// EncapsulationConflictReason indicates that attachments request the same encapsulation on a Device.
 	EncapsulationConflictReason = "EncapsulationConflict"
@@ -108,10 +111,6 @@ const (
 
 	// ResourceConflictReason indicates that an existing resource prevents attachment realization.
 	ResourceConflictReason = "ResourceConflict"
-
-	// StretchedNetworkNotSupportedReason indicates that a Network
-	// resolves to multiple Fabrics or a Fabric other than the one owning its VNI Claim.
-	StretchedNetworkNotSupportedReason = "StretchedNetworkNotSupported"
 )
 
 // VTEP label and reason constants.

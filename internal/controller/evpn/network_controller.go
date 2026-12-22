@@ -154,7 +154,7 @@ func (r *NetworkReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manag
 				UpdateFunc: func(e event.UpdateEvent) bool {
 					oldNA := e.ObjectOld.(*overlayv1alpha1.NetworkAttachment)
 					newNA := e.ObjectNew.(*overlayv1alpha1.NetworkAttachment)
-					return !equality.Semantic.DeepEqual(oldNA.Status.ForwardingContextRef, newNA.Status.ForwardingContextRef) ||
+					return !equality.Semantic.DeepEqual(oldNA.Status.ForwardingContextRefs, newNA.Status.ForwardingContextRefs) ||
 						!equality.Semantic.DeepEqual(oldNA.DeletionTimestamp, newNA.DeletionTimestamp) ||
 						!equality.Semantic.DeepEqual(oldNA.Status.Interfaces, newNA.Status.Interfaces)
 				},
@@ -163,7 +163,7 @@ func (r *NetworkReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manag
 				},
 			}),
 		).
-		// Claims are Fabric-owned, so map their allocation and deletion changes to the Network explicitly.
+		// Claims are mapped to their Network via labels, so enqueue allocation and deletion changes explicitly.
 		Watches(
 			&poolv1alpha1.Claim{},
 			handler.EnqueueRequestsFromMapFunc(r.claimToNetworks),
@@ -200,30 +200,15 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 		return fmt.Errorf("list network attachments for network %q: %w", net.Name, err)
 	}
 
-	var forwardingContextRef *v1alpha1.TypedLocalObjectReference
+	var refs []v1alpha1.TypedLocalObjectReference
 	for i := range attachments.Items {
-		na := &attachments.Items[i]
-		if !na.DeletionTimestamp.IsZero() {
-			continue
+		if attachments.Items[i].DeletionTimestamp.IsZero() {
+			refs = append(refs, attachments.Items[i].Status.ForwardingContextRefs...)
 		}
-		ref := na.Status.ForwardingContextRef
-		if ref == nil {
-			continue
-		}
-		if forwardingContextRef != nil && *forwardingContextRef != *ref {
-			conditions.Set(net, metav1.Condition{
-				Type:    v1alpha1.ReadyCondition,
-				Status:  metav1.ConditionFalse,
-				Reason:  evpnv1alpha1.StretchedNetworkNotSupportedReason,
-				Message: "NetworkAttachments resolve to different forwarding contexts",
-			})
-			return nil
-		}
-		forwardingContextRef = ref
 	}
 
 	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
-	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
+	// otherwise the VNI is allocated from the Fabrics' pool via a Claim. The route target is
 	// auto-derived from the VNI in both cases. The webhook enforces label immutability
 	// and rejects pinned-VNI conflicts visible at validation time.
 	_, hasVNILabel := net.Labels[evpnv1alpha1.DangerouslySetVNILabel]
@@ -238,51 +223,50 @@ func (r *NetworkReconciler) reconcile(ctx context.Context, net *overlayv1alpha1.
 		if err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("get VNI claim %q: %w", claim.Name, err)
 		}
-		if err == nil && forwardingContextRef == nil {
-			owner := metav1.GetControllerOf(claim)
-			if owner == nil {
+		if err == nil && len(refs) == 0 {
+			for _, owner := range claim.OwnerReferences {
+				if owner.APIVersion == evpnv1alpha1.GroupVersion.String() && owner.Kind == "Fabric" {
+					refs = append(refs, v1alpha1.TypedLocalObjectReference{APIVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name})
+				}
+			}
+			if len(refs) == 0 {
 				conditions.Set(net, metav1.Condition{
 					Type:    v1alpha1.ReadyCondition,
 					Status:  metav1.ConditionFalse,
 					Reason:  evpnv1alpha1.FabricResolutionFailedReason,
-					Message: fmt.Sprintf("VNI claim %q has no Fabric controller owner", claim.Name),
+					Message: fmt.Sprintf("VNI claim %q has no Fabric owner", claim.Name),
 				})
 				return nil
 			}
-			forwardingContextRef = &v1alpha1.TypedLocalObjectReference{
-				APIVersion: owner.APIVersion,
-				Kind:       owner.Kind,
-				Name:       owner.Name,
-			}
-		}
-
-		if forwardingContextRef == nil {
-			conditions.Set(net, metav1.Condition{
-				Type:    v1alpha1.ReadyCondition,
-				Status:  metav1.ConditionFalse,
-				Reason:  v1alpha1.WaitingForDependenciesReason,
-				Message: "Waiting for NetworkAttachments to resolve a forwarding context",
-			})
-			return nil
 		}
 	}
 
-	fabric := &evpnv1alpha1.Fabric{}
-	if err := r.Get(ctx, client.ObjectKey{Namespace: net.Namespace, Name: forwardingContextRef.Name}, fabric); err != nil {
-		if apierrors.IsNotFound(err) {
-			conditions.Set(net, metav1.Condition{
-				Type:    v1alpha1.ReadyCondition,
-				Status:  metav1.ConditionFalse,
-				Reason:  evpnv1alpha1.FabricResolutionFailedReason,
-				Message: fmt.Sprintf("Fabric %q not found", forwardingContextRef.Name),
-			})
-			return nil
-		}
-		return fmt.Errorf("get fabric %q: %w", forwardingContextRef.Name, err)
+	if len(refs) == 0 {
+		conditions.Set(net, metav1.Condition{
+			Type:    v1alpha1.ReadyCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.WaitingForDependenciesReason,
+			Message: "Waiting for NetworkAttachments to resolve a forwarding context",
+		})
+		return nil
+	}
+
+	fabrics, err := collectFabrics(ctx, r.Client, net.Namespace, refs)
+	if err != nil {
+		return err
+	}
+	if len(fabrics) == 0 {
+		conditions.Set(net, metav1.Condition{
+			Type:    v1alpha1.ReadyCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.FabricResolutionFailedReason,
+			Message: "Referenced Fabrics not found",
+		})
+		return nil
 	}
 
 	if !hasVNILabel {
-		allocatedClaim, err := resolveVNIClaim(ctx, r.Client, net, fabric, claim, map[string]string{
+		allocatedClaim, err := resolveVNIClaim(ctx, r.Client, net, fabrics, claim, map[string]string{
 			evpnv1alpha1.NetworkLabel: net.Name,
 		})
 		if err != nil {
