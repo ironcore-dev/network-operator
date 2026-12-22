@@ -1712,6 +1712,23 @@ _Appears in:_
 | `servers` _string array_ | servers is a list of DHCP server IPv4 addresses to which DHCP messages are relayed. |  | MinItems: 1 <br />items:Format: ipv4 <br />Required: \{\} <br /> |
 
 
+#### DeviceCounts
+
+
+
+DeviceCounts describes on how many Devices a RoutingDomain is realized.
+
+
+
+_Appears in:_
+- [RoutingDomainStatus](#routingdomainstatus)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `realized` _integer_ | realized is the number of Devices on which the VRF, the routed EVPNInstance and the VRF BGP instance of the RoutingDomain are configured. |  | Required: \{\} <br /> |
+| `total` _integer_ | total is the number of Devices selected by the NetworkAttachments of all Networks referencing the RoutingDomain. |  | Required: \{\} <br /> |
+
+
 #### Encapsulation
 
 
@@ -2082,6 +2099,40 @@ RoutingDomain is the Schema for the routingdomains API
 | `status` _[RoutingDomainStatus](#routingdomainstatus)_ | status defines the observed state of RoutingDomain |  | Optional: \{\} <br /> |
 
 
+#### RoutingDomainEncapsulation
+
+
+
+RoutingDomainEncapsulation describes a single encapsulation allocated for a RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomainStatus](#routingdomainstatus)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `type` _[RoutingDomainEncapsulationType](#routingdomainencapsulationtype)_ | type is the encapsulation method. |  | Enum: [VXLAN] <br />Required: \{\} <br /> |
+| `id` _integer_ | id is the identifier for the encapsulation method. For VXLAN, this is the VNI. |  | Minimum: 1 <br />Required: \{\} <br /> |
+
+
+#### RoutingDomainEncapsulationType
+
+_Underlying type:_ _string_
+
+RoutingDomainEncapsulationType is the encapsulation method used by a RoutingDomain.
+
+_Validation:_
+- Enum: [VXLAN]
+
+_Appears in:_
+- [RoutingDomainEncapsulation](#routingdomainencapsulation)
+
+| Field | Description |
+| --- | --- |
+| `VXLAN` | RoutingDomainEncapsulationTypeVXLAN uses VXLAN with an L3 VNI.<br /> |
+
+
 #### RoutingDomainSpec
 
 
@@ -2111,6 +2162,9 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
+| `encapsulations` _[RoutingDomainEncapsulation](#routingdomainencapsulation) array_ | encapsulations lists the encapsulations allocated for the RoutingDomain in a stable order. |  | Optional: \{\} <br /> |
+| `networkCount` _integer_ | networkCount is the number of Networks referencing the RoutingDomain. |  | Optional: \{\} <br /> |
+| `deviceCount` _[DeviceCounts](#devicecounts)_ | deviceCount reports the total number of Devices selected by the NetworkAttachments of Networks referencing the RoutingDomain, and how many of those Devices have the RoutingDomain realized. |  | Optional: \{\} <br /> |
 | `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the RoutingDomain resource.<br />Each condition has a unique type and reflects the status of a specific aspect of the resource.<br />The status of each condition is one of True, False, or Unknown. |  | Optional: \{\} <br /> |
 
 

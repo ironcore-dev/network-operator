@@ -20,6 +20,19 @@ type RoutingDomainSpec struct {
 
 // RoutingDomainStatus defines the observed state of RoutingDomain.
 type RoutingDomainStatus struct {
+	// encapsulations lists the encapsulations allocated for the RoutingDomain in a stable order.
+	// +optional
+	// +listType=atomic
+	Encapsulations []RoutingDomainEncapsulation `json:"encapsulations,omitempty"`
+
+	// networkCount is the number of Networks referencing the RoutingDomain.
+	// +optional
+	NetworkCount int32 `json:"networkCount,omitempty"`
+
+	// deviceCount reports the total number of Devices selected by the NetworkAttachments of Networks referencing the RoutingDomain, and how many of those Devices have the RoutingDomain realized.
+	// +optional
+	DeviceCount *DeviceCounts `json:"deviceCount,omitempty"`
+
 	// conditions represent the current state of the RoutingDomain resource.
 	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
 	// The status of each condition is one of True, False, or Unknown.
@@ -31,9 +44,44 @@ type RoutingDomainStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
+// DeviceCounts describes on how many Devices a RoutingDomain is realized.
+type DeviceCounts struct {
+	// realized is the number of Devices on which the VRF, the routed EVPNInstance and the VRF BGP instance of the RoutingDomain are configured.
+	// +required
+	Realized int32 `json:"realized"`
+
+	// total is the number of Devices selected by the NetworkAttachments of all Networks referencing the RoutingDomain.
+	// +required
+	Total int32 `json:"total"`
+}
+
+// RoutingDomainEncapsulationType is the encapsulation method used by a RoutingDomain.
+// +kubebuilder:validation:Enum=VXLAN
+type RoutingDomainEncapsulationType string
+
+const (
+	// RoutingDomainEncapsulationTypeVXLAN uses VXLAN with an L3 VNI.
+	RoutingDomainEncapsulationTypeVXLAN RoutingDomainEncapsulationType = "VXLAN"
+)
+
+// RoutingDomainEncapsulation describes a single encapsulation allocated for a RoutingDomain.
+type RoutingDomainEncapsulation struct {
+	// type is the encapsulation method.
+	// +required
+	Type RoutingDomainEncapsulationType `json:"type"`
+
+	// id is the identifier for the encapsulation method. For VXLAN, this is the VNI.
+	// +required
+	// +kubebuilder:validation:Minimum=1
+	ID int32 `json:"id"`
+}
+
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Routing Domain",type=string,JSONPath=`.spec.name`
+// +kubebuilder:printcolumn:name="Networks",type=integer,JSONPath=`.status.networkCount`
+// +kubebuilder:printcolumn:name="Devices",type=integer,JSONPath=`.status.deviceCount.total`
+// +kubebuilder:printcolumn:name="Realized",type=integer,JSONPath=`.status.deviceCount.realized`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 

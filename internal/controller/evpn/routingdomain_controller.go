@@ -5,6 +5,7 @@ package evpn
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -115,7 +116,7 @@ func (r *RoutingDomainReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 
 	orig := rd.DeepCopy()
-	if conditions.InitializeConditions(rd, v1alpha1.ReadyCondition) {
+	if conditions.InitializeConditions(rd, v1alpha1.ReadyCondition, evpnv1alpha1.EncapsulationAllocatedCondition, evpnv1alpha1.RealizedCondition) {
 		log.V(1).Info("Initializing status conditions")
 		return ctrl.Result{}, r.Status().Update(ctx, rd)
 	}
@@ -145,56 +146,51 @@ func (r *RoutingDomainReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 }
 
 func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) error {
-	devices, err := r.resolveDevices(ctx, rd)
+	defer conditions.RecomputeReady(rd)
+
+	networkCount, devices, err := r.resolveDevicesAndNetworks(ctx, rd)
 	if err != nil {
-		return fmt.Errorf("resolve devices for routing domain %q: %w", rd.Name, err)
+		return fmt.Errorf("resolve devices and networks for routing domain %q: %w", rd.Name, err)
 	}
+	rd.Status.NetworkCount = int32(networkCount) // #nosec G115 -- the number of Networks is bounded by the API server.
 
 	if len(devices) == 0 {
+		msg := "RoutingDomain is not in use by any Network or no Devices are selected"
 		conditions.Set(rd, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
+			Type:    evpnv1alpha1.EncapsulationAllocatedCondition,
 			Status:  metav1.ConditionFalse,
 			Reason:  evpnv1alpha1.NoResourcesReason,
-			Message: "RoutingDomain is not in use by any Network or no Devices are selected",
+			Message: msg,
 		})
+		conditions.Set(rd, metav1.Condition{
+			Type:    evpnv1alpha1.RealizedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.NoResourcesReason,
+			Message: msg,
+		})
+		rd.Status.Encapsulations = nil
+		rd.Status.DeviceCount = &overlayv1alpha1.DeviceCounts{}
 		return r.deleteStaleResources(ctx, rd, nil)
 	}
 
-	fabric, err := resolveFabric(ctx, r.Client, rd, rd.GetNamespace(), devices)
-	if err != nil {
-		return fmt.Errorf("resolve fabric for routing domain %q: %w", rd.Name, err)
+	vni, routeTarget, fabric, err := r.reconcileEncapsulation(ctx, rd, devices)
+	if err != nil && !errors.Is(err, reconcile.TerminalError(nil)) {
+		// Transient errors keep the last observed status.
+		return err
+	}
+	if fabric == nil {
+		// Without an encapsulation the routing context is left untouched, so Realized
+		// reports the routing context that is still present on the Devices.
+		rd.Status.Encapsulations = nil
+		realized, countErr := r.countRealized(ctx, rd, devices)
+		if countErr != nil {
+			return errors.Join(err, countErr)
+		}
+		reportRealized(rd, realized, len(devices), "Waiting for encapsulation allocation", nil, nil)
+		return err
 	}
 
-	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
-	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
-	// auto-derived from the VNI in both cases. The webhook enforces label immutability
-	// and rejects pinned-VNI conflicts visible at validation time.
-	var vni uint64
-	var routeTarget string
-
-	vniLabel, hasVNILabel := rd.Labels[evpnv1alpha1.DangerouslySetVNILabel]
-	switch {
-	case hasVNILabel:
-		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, fabric, vniLabel)
-		if err != nil {
-			return fmt.Errorf("compute VNI route target: %w", err)
-		}
-	default:
-		vniClaim, err := r.reconcileVNIClaim(ctx, rd, fabric)
-		if err != nil {
-			return fmt.Errorf("reconcile VNI claim for routing domain %q: %w", rd.Name, err)
-		}
-		if vniClaim == nil { // binding conflict or waiting for allocation
-			return nil
-		}
-
-		vni, routeTarget, err = computeVNIRouteTargetFromClaim(rd, fabric, vniClaim)
-		if err != nil {
-			return fmt.Errorf("compute VNI route target: %w", err)
-		}
-	}
-
-	pendingDeps, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, vni, routeTarget)
+	realized, pendingDeps, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, vni, routeTarget)
 	if err != nil {
 		return fmt.Errorf("reconcile routing context for routing domain %q: %w", rd.Name, err)
 	}
@@ -203,38 +199,98 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return fmt.Errorf("delete stale resources for routing domain %q: %w", rd.Name, err)
 	}
 
-	if len(conflicts) > 0 {
-		conditions.Set(rd, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.ErrorReason,
-			Message: "Multiple default BGP instances on Devices: " + strings.Join(conflicts, ", "),
-		})
-		return nil
-	}
-
-	if len(pendingDeps) > 0 {
-		conditions.Set(rd, metav1.Condition{
-			Type:    v1alpha1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  v1alpha1.WaitingForDependenciesReason,
-			Message: "Waiting for default BGP instance on Devices: " + strings.Join(pendingDeps, ", "),
-		})
-		return nil
-	}
-
-	conditions.Set(rd, metav1.Condition{
-		Type:    v1alpha1.ReadyCondition,
-		Status:  metav1.ConditionTrue,
-		Reason:  v1alpha1.ReadyReason,
-		Message: "Routing domain realized",
-	})
-
+	reportRealized(rd, realized, len(devices), fmt.Sprintf("Waiting for VRF, EVPNInstance and BGP to be realized on %d Devices", len(devices)), pendingDeps, conflicts)
 	return nil
 }
 
-// resolveDevices returns the deduplicated set of Devices selected by the NetworkAttachments of all Networks that reference the given RoutingDomain.
-func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (map[string]*v1alpha1.Device, error) {
+// reconcileEncapsulation claims the VNI of the RoutingDomain and reports it as the VXLAN encapsulation.
+// It returns a nil Fabric if the encapsulation is not allocated yet; the EncapsulationAllocated condition reports why.
+func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (uint64, string, *evpnv1alpha1.Fabric, error) {
+	fabric, err := resolveFabric(ctx, r.Client, rd, evpnv1alpha1.EncapsulationAllocatedCondition, rd.GetNamespace(), devices)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("resolve fabric for routing domain %q: %w", rd.Name, err)
+	}
+
+	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
+	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
+	// auto-derived from the VNI in both cases. The webhook enforces label immutability
+	// and rejects pinned-VNI conflicts visible at validation time.
+	var vni uint64
+	var routeTarget, message string
+	if vniLabel, ok := rd.Labels[evpnv1alpha1.DangerouslySetVNILabel]; ok {
+		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabric, vniLabel)
+		if err != nil {
+			return 0, "", nil, fmt.Errorf("compute VNI route target: %w", err)
+		}
+		message = fmt.Sprintf("Using VNI %d pinned via label %q", vni, evpnv1alpha1.DangerouslySetVNILabel)
+	} else {
+		vniClaim, err := r.reconcileVNIClaim(ctx, rd, fabric)
+		if err != nil {
+			return 0, "", nil, fmt.Errorf("reconcile VNI claim for routing domain %q: %w", rd.Name, err)
+		}
+		if vniClaim == nil { // binding conflict or waiting for allocation
+			return 0, "", nil, nil
+		}
+		vni, routeTarget, err = computeVNIRouteTargetFromClaim(rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabric, vniClaim)
+		if err != nil {
+			return 0, "", nil, fmt.Errorf("compute VNI route target: %w", err)
+		}
+		message = fmt.Sprintf("Allocated VNI %d from Claim %q", vni, vniClaim.Name)
+	}
+
+	rd.Status.Encapsulations = []overlayv1alpha1.RoutingDomainEncapsulation{{
+		Type: overlayv1alpha1.RoutingDomainEncapsulationTypeVXLAN,
+		ID:   int32(vni), // #nosec G115 -- VNI validation bounds the value to int32.
+	}}
+	conditions.Set(rd, metav1.Condition{
+		Type:    evpnv1alpha1.EncapsulationAllocatedCondition,
+		Status:  metav1.ConditionTrue,
+		Reason:  poolv1alpha1.AllocatedReason,
+		Message: message,
+	})
+	return vni, routeTarget, fabric, nil
+}
+
+// reportRealized reports on how many of the desired Devices the RoutingDomain is realized.
+// The waiting message explains why the RoutingDomain is not realized on any Device.
+// Devices without exactly one default BGP instance lack the VRF BGP instance and are not counted as realized:
+// pendingDeps lists those waiting for a default BGP instance, conflicts those with multiple.
+func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, waitingMessage string, pendingDeps, conflicts []string) {
+	rd.Status.DeviceCount = &overlayv1alpha1.DeviceCounts{
+		Realized: int32(realized), // #nosec G115 -- the number of Devices is bounded by the API server.
+		Total:    int32(desired),  // #nosec G115 -- the number of Devices is bounded by the API server.
+	}
+	var details []string
+	if len(conflicts) > 0 {
+		details = append(details, "multiple default BGP instances on Devices: "+strings.Join(conflicts, ", "))
+	}
+	if len(pendingDeps) > 0 {
+		details = append(details, "waiting for default BGP instance on Devices: "+strings.Join(pendingDeps, ", "))
+	}
+	var suffix string
+	if len(details) > 0 {
+		suffix = " (" + strings.Join(details, "; ") + ")"
+	}
+	if realized == 0 {
+		conditions.Set(rd, metav1.Condition{
+			Type:    evpnv1alpha1.RealizedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.WaitingForDependenciesReason,
+			Message: waitingMessage + suffix,
+		})
+		return
+	}
+	conditions.Set(rd, metav1.Condition{
+		Type:    evpnv1alpha1.RealizedCondition,
+		Status:  metav1.ConditionTrue,
+		Reason:  evpnv1alpha1.RealizedReason,
+		Message: fmt.Sprintf("Realized on %d of %d Devices", realized, desired) + suffix,
+	})
+}
+
+// resolveDevicesAndNetworks returns the number of Networks that reference the given RoutingDomain
+// and the deduplicated set of Devices selected by their NetworkAttachments.
+func (r *RoutingDomainReconciler) resolveDevicesAndNetworks(ctx context.Context, rd *overlayv1alpha1.RoutingDomain) (networkCount int, devices map[string]*v1alpha1.Device, err error) {
 	log := ctrl.LoggerFrom(ctx)
 	networks := &overlayv1alpha1.NetworkList{}
 	if err := r.List(
@@ -243,9 +299,9 @@ func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overla
 		client.InNamespace(rd.Namespace),
 		client.MatchingFields{networkRoutingDomainRefIndexKey: rd.Name},
 	); err != nil {
-		return nil, fmt.Errorf("list Networks for routing domain %q: %w", rd.Name, err)
+		return 0, nil, fmt.Errorf("list Networks for routing domain %q: %w", rd.Name, err)
 	}
-	devices := map[string]*v1alpha1.Device{}
+	devices = map[string]*v1alpha1.Device{}
 	for n := range networks.Items {
 		net := &networks.Items[n]
 		attachments := &overlayv1alpha1.NetworkAttachmentList{}
@@ -255,7 +311,7 @@ func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overla
 			client.InNamespace(net.Namespace),
 			client.MatchingFields{networkAttachmentNetworkRefKey: net.Name},
 		); err != nil {
-			return nil, fmt.Errorf("list NetworkAttachments for network %q: %w", net.Name, err)
+			return 0, nil, fmt.Errorf("list NetworkAttachments for network %q: %w", net.Name, err)
 		}
 
 		for a := range attachments.Items {
@@ -266,7 +322,7 @@ func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overla
 			intfs := &v1alpha1.InterfaceList{}
 			selector, err := metav1.LabelSelectorAsSelector(&na.Spec.InterfaceSelector)
 			if err != nil {
-				return nil, reconcile.TerminalError(fmt.Errorf("parse InterfaceSelector for NetworkAttachment %q: %w", na.Name, err))
+				return 0, nil, reconcile.TerminalError(fmt.Errorf("parse InterfaceSelector for NetworkAttachment %q: %w", na.Name, err))
 			}
 			if err := r.List(
 				ctx,
@@ -274,7 +330,7 @@ func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overla
 				client.InNamespace(na.Namespace),
 				client.MatchingLabelsSelector{Selector: selector},
 			); err != nil {
-				return nil, fmt.Errorf("list Interfaces for NetworkAttachment %q: %w", na.Name, err)
+				return 0, nil, fmt.Errorf("list Interfaces for NetworkAttachment %q: %w", na.Name, err)
 			}
 			if len(intfs.Items) == 0 {
 				log.Info("No Interfaces found for NetworkAttachment", "NetworkAttachment", na.Name, "InterfaceSelector", na.Spec.InterfaceSelector)
@@ -288,13 +344,13 @@ func (r *RoutingDomainReconciler) resolveDevices(ctx context.Context, rd *overla
 				}
 				device := &v1alpha1.Device{}
 				if err := r.Get(ctx, client.ObjectKey{Name: name, Namespace: na.Namespace}, device); err != nil {
-					return nil, fmt.Errorf("get Device %q for NetworkAttachment %q: %w", name, na.Name, err)
+					return 0, nil, fmt.Errorf("get Device %q for NetworkAttachment %q: %w", name, na.Name, err)
 				}
 				devices[name] = device
 			}
 		}
 	}
-	return devices, nil
+	return len(networks.Items), devices, nil
 }
 
 func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, fabric *evpnv1alpha1.Fabric) (*poolv1alpha1.Claim, error) {
@@ -303,16 +359,17 @@ func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *ove
 		Namespace: rd.Namespace,
 	}
 
-	return resolveVNIClaim(ctx, r.Client, rd, fabric, claim, map[string]string{
+	return resolveVNIClaim(ctx, r.Client, rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabric, claim, map[string]string{
 		evpnv1alpha1.RoutingDomainLabel: rd.Name,
 	})
 }
 
 // reconcileRoutingContext realizes the per-Device VRF, routed EVPNInstance and VRF-scoped BGP instance. The BGP
 // instance redistributes the VRF's connected routes and, on Cisco NX-OS, advertises them as EVPN Type-5 routes.
-// It returns the sorted names of Devices whose BGP instance waits for the default BGP instance providing the AS number
+// It returns the number of Devices on which the VRF, EVPNInstance and BGP instance are configured,
+// the sorted names of Devices whose BGP instance waits for the default BGP instance providing the AS number
 // and router ID, and of Devices whose BGP instance is not reconciled because they have multiple default BGP instances.
-func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (pendingDeps, conflicts []string, err error) {
+func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (realized int, pendingDeps, conflicts []string, err error) {
 	for _, device := range devices {
 		prefix := "routing-" + hash(rd, device)
 		vrf := &v1alpha1.VRF{Name: prefix + "-vrf", Namespace: rd.Namespace}
@@ -336,7 +393,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			}
 			return controllerutil.SetControllerReference(rd, vrf, r.Scheme)
 		}); err != nil {
-			return nil, nil, fmt.Errorf("reconcile VRF %q for routing domain %q: %w", vrf.Name, rd.Name, err)
+			return 0, nil, nil, fmt.Errorf("reconcile VRF %q for routing domain %q: %w", vrf.Name, rd.Name, err)
 		}
 
 		evi := &v1alpha1.EVPNInstance{Name: prefix + "-evi", Namespace: rd.Namespace}
@@ -353,13 +410,13 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			evi.Spec.VRFRef = &v1alpha1.LocalObjectReference{Name: vrf.Name}
 			return controllerutil.SetControllerReference(rd, evi, r.Scheme)
 		}); err != nil {
-			return nil, nil, fmt.Errorf("reconcile EVPN instance %q for routing domain %q: %w", evi.Name, rd.Name, err)
+			return 0, nil, nil, fmt.Errorf("reconcile EVPN instance %q for routing domain %q: %w", evi.Name, rd.Name, err)
 		}
 
 		// The VRF BGP instance shares the AS number and router ID of the BGP instance in the default VRF.
 		defaultBGPs, err := r.listDefaultBGPs(ctx, device)
 		if err != nil {
-			return nil, nil, err
+			return 0, nil, nil, err
 		}
 		switch len(defaultBGPs) {
 		case 0:
@@ -388,7 +445,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			}}
 			return controllerutil.SetControllerReference(rd, rp, r.Scheme)
 		}); err != nil {
-			return nil, nil, fmt.Errorf("reconcile RoutingPolicy %q for routing domain %q: %w", rp.Name, rd.Name, err)
+			return 0, nil, nil, fmt.Errorf("reconcile RoutingPolicy %q for routing domain %q: %w", rp.Name, rd.Name, err)
 		}
 
 		var providerConfigRef *v1alpha1.TypedLocalObjectReference
@@ -406,7 +463,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 				}
 				return controllerutil.SetControllerReference(rd, cfg, r.Scheme)
 			}); err != nil {
-				return nil, nil, fmt.Errorf("reconcile BGPConfig %q for routing domain %q: %w", cfg.Name, rd.Name, err)
+				return 0, nil, nil, fmt.Errorf("reconcile BGPConfig %q for routing domain %q: %w", cfg.Name, rd.Name, err)
 			}
 			providerConfigRef = &v1alpha1.TypedLocalObjectReference{
 				APIVersion: nxv1alpha1.GroupVersion.String(),
@@ -444,12 +501,51 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			bgp.Spec.AddressFamilies = &v1alpha1.BGPAddressFamilies{Ipv4Unicast: ipv4}
 			return controllerutil.SetControllerReference(rd, bgp, r.Scheme)
 		}); err != nil {
-			return nil, nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)
+			return 0, nil, nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)
+		}
+		if conditions.IsConfigured(vrf) && conditions.IsConfigured(evi) && conditions.IsConfigured(bgp) {
+			realized++
 		}
 	}
 	slices.Sort(pendingDeps)
 	slices.Sort(conflicts)
-	return pendingDeps, conflicts, nil
+	return realized, pendingDeps, conflicts, nil
+}
+
+// countRealized returns the number of the given Devices on which the existing VRF, routed EVPNInstance and VRF BGP instance of the RoutingDomain are configured.
+func (r *RoutingDomainReconciler) countRealized(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (int, error) {
+	vrfs := &v1alpha1.VRFList{}
+	if err := r.List(ctx, vrfs, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
+		return 0, fmt.Errorf("list VRFs controlled by RoutingDomain %q: %w", rd.Name, err)
+	}
+	evis := &v1alpha1.EVPNInstanceList{}
+	if err := r.List(ctx, evis, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
+		return 0, fmt.Errorf("list EVPN instances controlled by RoutingDomain %q: %w", rd.Name, err)
+	}
+	bgps := &v1alpha1.BGPList{}
+	if err := r.List(ctx, bgps, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
+		return 0, fmt.Errorf("list BGP instances controlled by RoutingDomain %q: %w", rd.Name, err)
+	}
+	vrfConfigured := sets.New[string]()
+	for i := range vrfs.Items {
+		if conditions.IsConfigured(&vrfs.Items[i]) {
+			vrfConfigured.Insert(vrfs.Items[i].Spec.DeviceRef.Name)
+		}
+	}
+	bgpConfigured := sets.New[string]()
+	for i := range bgps.Items {
+		if conditions.IsConfigured(&bgps.Items[i]) {
+			bgpConfigured.Insert(bgps.Items[i].Spec.DeviceRef.Name)
+		}
+	}
+	realized := 0
+	for i := range evis.Items {
+		name := evis.Items[i].Spec.DeviceRef.Name
+		if _, ok := devices[name]; ok && vrfConfigured.Has(name) && bgpConfigured.Has(name) && conditions.IsConfigured(&evis.Items[i]) {
+			realized++
+		}
+	}
+	return realized, nil
 }
 
 // listDefaultBGPs returns the BGP instances in the default VRF of the given Device.
