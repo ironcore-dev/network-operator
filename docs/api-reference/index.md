@@ -377,6 +377,7 @@ Package v1alpha1 contains API Schema definitions for the nx.cisco.wireapi.dev v1
 - [BGPConfig](#bgpconfig)
 - [BGPPeerConfig](#bgppeerconfig)
 - [BorderGateway](#bordergateway)
+- [DHCPRelayConfig](#dhcprelayconfig)
 - [EVPNInstanceConfig](#evpninstanceconfig)
 - [EthernetSegmentConfig](#ethernetsegmentconfig)
 - [InterfaceConfig](#interfaceconfig)
@@ -727,8 +728,10 @@ _Appears in:_
 
 
 
-DHCP groups DHCP-related system settings. These require the dhcp feature,
-which the operator enables automatically when a setting here is active.
+DHCP groups DHCP-related system settings. They only exist while the dhcp feature is
+enabled; the operator enables it when any setting here is active or explicitly set.
+An unset relay flag below is applied as its NX-OS default, and deleting the System
+resets all of them to the NX-OS default.
 
 
 
@@ -738,6 +741,46 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `relayServerIdOverrideDisable` _boolean_ | RelayServerIDOverrideDisable enables the global command<br />"ip dhcp relay information option server-id-override-disable".<br />It prevents the DHCP relay agent from overriding the Server-ID (Option 54) in<br />relayed requests, which otherwise causes DHCP servers to drop the request.<br />Disabled by default. Enabling it activates the dhcp feature automatically. | false | Optional: \{\} <br /> |
+| `relayInformationOption` _boolean_ | RelayInformationOption controls the global command<br />"ip dhcp relay information option", which inserts DHCP option 82<br />(relay agent information) into relayed requests. NX-OS default: disabled.<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
+| `relayInformationOptionVPN` _boolean_ | RelayInformationOptionVPN controls the global command<br />"ip dhcp relay information option vpn", which includes the VRF name in<br />DHCP option 82. NX-OS default: disabled.<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
+| `relayIPv4Enabled` _boolean_ | RelayIPv4Enabled controls the global IPv4 DHCP relay ("ip dhcp relay").<br />NX-OS default: enabled; false issues "no ip dhcp relay".<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
+| `relayIPv6Enabled` _boolean_ | RelayIPv6Enabled controls the global IPv6 DHCP relay ("ipv6 dhcp relay").<br />NX-OS default: enabled; false issues "no ipv6 dhcp relay".<br />If unset, the NX-OS default is applied. |  | Optional: \{\} <br /> |
+
+
+#### DHCPRelayConfig
+
+
+
+DHCPRelayConfig is the Schema for the DHCPRelayConfig API
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `nx.cisco.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `DHCPRelayConfig` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[DHCPRelayConfigSpec](#dhcprelayconfigspec)_ | spec defines the desired state of the DHCP relay provider configuration |  | Required: \{\} <br /> |
+
+
+#### DHCPRelayConfigSpec
+
+
+
+DHCPRelayConfigSpec defines the Cisco NX-OS specific DHCP relay configuration
+for the interface referenced by the owning DHCPRelay.
+
+
+
+_Appears in:_
+- [DHCPRelayConfig](#dhcprelayconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `informationTrusted` _boolean_ | InformationTrusted enables "ip dhcp relay information trusted" on the relay interface,<br />instructing the relay to accept incoming DHCP packets that already contain relay-agent<br />information (Option 82).<br />Disabled by default. | false | Optional: \{\} <br /> |
+| `sourceInterfaceName` _string_ | SourceInterfaceName is the interface used as the DHCP relay source<br />("ip dhcp relay source-interface"), typically a loopback (e.g. "Loopback10"). |  | MaxLength: 100 <br />Optional: \{\} <br /> |
 
 
 #### EVPNInstanceConfig

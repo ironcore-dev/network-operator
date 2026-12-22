@@ -92,6 +92,11 @@ spec:
     name: leaf1
   interfaceRef:
     name: svi100
+  # See ./cisco/nx/v1alpha1_dhcprelayconfig.yaml
+  # providerConfigRef:
+  #   apiVersion: nx.cisco.wireapi.dev/v1alpha1
+  #   kind: DHCPRelayConfig
+  #   name: leaf1-dhcprelayconfig
   servers:
     - "10.0.0.10"
 ---

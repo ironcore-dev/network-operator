@@ -3650,8 +3650,8 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 		sb.Patch(hmm)
 	}
 
-	// The override leaf lives under the dhcp feature tree, which only exists while the
-	// feature is enabled. Read the current feature state to decide how to realize it.
+	// The relay leaves live under the dhcp feature tree, which only exists while the
+	// feature is enabled. Read the current feature state to decide how to realize them.
 	dhcp := &Feature{Name: FeatureDHCP}
 	if err := p.client.GetConfig(ctx, dhcp); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 		return err
@@ -3660,18 +3660,44 @@ func (p *Provider) EnsureSystemSettings(ctx context.Context, s *nxv1alpha1.Syste
 	sidod := new(DHCPRelayServerIDOverrideDisable)
 	// Honor the deprecated top-level field during the expand phase of its migration
 	// into DHCP.RelayServerIDOverrideDisable: enabled if either is set.
-	if s.Spec.RelayServerIDOverrideDisable || s.Spec.DHCP.RelayServerIDOverrideDisable { //nolint:staticcheck // SA1019: deprecated field read intentionally during migration
+	overrideRequested := s.Spec.RelayServerIDOverrideDisable || s.Spec.DHCP.RelayServerIDOverrideDisable //nolint:staticcheck // SA1019: deprecated field read intentionally during migration
+	if overrideRequested {
 		*sidod = 1
-		if dhcp.AdminSt != AdminStEnabled {
-			dhcp.AdminSt = AdminStEnabled
-			sb.Patch(dhcp)
-		}
 	}
-	// Only write the leaf when the feature is (or is being) enabled. When the feature is
-	// off and the override is not requested, the path is absent and writing it would be
-	// rejected by the device.
+
+	// A relay flag that is not set in the spec is applied as its NX-OS default.
+	d := s.Spec.DHCP
+	v4, v6, opt, vpn := new(DHCPv4Relay), new(DHCPv6Relay), new(DHCPRelayInformationOption), new(DHCPRelayInformationOptionVPN)
+	v4.Default()
+	v6.Default()
+	opt.Default()
+	vpn.Default()
+	if d.RelayIPv4Enabled != nil {
+		*v4 = DHCPv4Relay(*d.RelayIPv4Enabled)
+	}
+	if d.RelayIPv6Enabled != nil {
+		*v6 = DHCPv6Relay(*d.RelayIPv6Enabled)
+	}
+	if d.RelayInformationOption != nil {
+		*opt = DHCPRelayInformationOption(*d.RelayInformationOption)
+	}
+	if d.RelayInformationOptionVPN != nil {
+		*vpn = DHCPRelayInformationOptionVPN(*d.RelayInformationOptionVPN)
+	}
+	flagSet := d.RelayIPv4Enabled != nil || d.RelayIPv6Enabled != nil || d.RelayInformationOption != nil || d.RelayInformationOptionVPN != nil
+
+	// Enable the dhcp feature when DHCP is explicitly configured: the server-id override or any relay
+	// flag set, even to false, so the flag is applied now rather than on a later resync. A System CR
+	// without any of them must not enable the feature.
+	if (overrideRequested || flagSet) && dhcp.AdminSt != AdminStEnabled {
+		dhcp.AdminSt = AdminStEnabled
+		sb.Patch(dhcp)
+	}
+	// Only write the leaves when the feature is (or is being) enabled. When the feature is off
+	// the paths are absent and writing them would be rejected by the device.
 	if dhcp.AdminSt == AdminStEnabled {
 		sb.Patch(sidod)
+		sb.Patch(v4, v6, opt, vpn)
 	}
 
 	return p.Do(ctx, sb)
@@ -3692,6 +3718,14 @@ func (p *Provider) ResetSystemSettings(ctx context.Context) error {
 	}
 	if evpn.AdminSt == AdminStEnabled {
 		elems = append(elems, new(HMMFwdEvpn))
+	}
+	// The relay flag leaves only exist while the dhcp feature is enabled.
+	dhcp := &Feature{Name: FeatureDHCP}
+	if err := p.client.GetConfig(ctx, dhcp); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+		return err
+	}
+	if dhcp.AdminSt == AdminStEnabled {
+		elems = append(elems, new(DHCPv4Relay), new(DHCPv6Relay), new(DHCPRelayInformationOption), new(DHCPRelayInformationOptionVPN))
 	}
 	return p.client.Delete(ctx, elems...)
 }
@@ -4314,6 +4348,22 @@ func (p *Provider) EnsureDHCPRelay(ctx context.Context, req *provider.DHCPRelayR
 	f.AdminSt = AdminStEnabled
 	sb.Update(f)
 
+	// Decode the optional NX-OS provider config carrying per-interface relay settings.
+	var cfg nxv1alpha1.DHCPRelayConfig
+	if req.ProviderConfig != nil {
+		if err := req.ProviderConfig.Into(&cfg); err != nil {
+			return fmt.Errorf("dhcp relay: failed to decode provider config: %w", err)
+		}
+	}
+	var sourceInterface string
+	if cfg.Spec.SourceInterfaceName != "" {
+		s, err := ShortName(cfg.Spec.SourceInterfaceName)
+		if err != nil {
+			return fmt.Errorf("dhcp relay: failed to get short name for source interface %q: %w", cfg.Spec.SourceInterfaceName, err)
+		}
+		sourceInterface = s
+	}
+
 	// relayFor generates per-interface relay config
 	relayFor := func(intfName string) (*DHCPRelay, error) {
 		name, err := ShortName(intfName)
@@ -4332,6 +4382,8 @@ func (p *Provider) EnsureDHCPRelay(ctx context.Context, req *provider.DHCPRelayR
 			}
 			relay.AddrItems.AddrList.Set(srv)
 		}
+		relay.InformationTrustedEnabled = cfg.Spec.InformationTrusted
+		relay.SrcIfItems.SourceInterface = sourceInterface
 		return relay, nil
 	}
 
