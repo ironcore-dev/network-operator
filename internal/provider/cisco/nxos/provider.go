@@ -1361,6 +1361,12 @@ func (p *Provider) EnsureEVPNInstance(ctx context.Context, req *provider.EVPNIns
 	default:
 		vni.MultisiteIngRepl = MultisiteIngReplDisable
 	}
+	if cfg.Spec.IngressReplication == nxv1alpha1.IngressReplicationBGP {
+		if req.EVPNInstance.Spec.MulticastGroupAddress != "" {
+			return apistatus.NewFailedPreconditionError("evpn instance: ingress replication and multicast group address are mutually exclusive")
+		}
+		vni.IngReplItems = &VNIIngRepl{Proto: IngReplProtoBGP}
+	}
 	sb.Update(vni)
 
 	switch req.EVPNInstance.Spec.Type {

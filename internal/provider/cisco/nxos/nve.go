@@ -83,12 +83,23 @@ const (
 	MultisiteIngReplEnableOptimized MultisiteIngRepl = "enableOptimized"
 )
 
+// IngReplProto represents the per-VNI ingress-replication protocol
+// on NX-OS (nvo_IngReplProtoT).
+type IngReplProto string
+
+const IngReplProtoBGP IngReplProto = "bgp"
+
+type VNIIngRepl struct {
+	Proto IngReplProto `json:"proto"`
+}
+
 type VNI struct {
 	AssociateVrfFlag bool             `json:"associateVrfFlag"`
 	McastGroup       Option[string]   `json:"mcastGroup"`
 	MultisiteIngRepl MultisiteIngRepl `json:"multisiteIngRepl"`
 	Vni              int32            `json:"vni"`
 	SuppressARP      SuppressARP      `json:"suppressARP"`
+	IngReplItems     *VNIIngRepl      `json:"IngRepl-items,omitempty"`
 }
 
 func (*VNI) IsListItem() {}
