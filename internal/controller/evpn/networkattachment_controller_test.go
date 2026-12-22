@@ -5,6 +5,7 @@ package evpn
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -44,6 +45,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				"leaf1": {Name: "leaf1", Namespace: network.Namespace, UID: "leaf1"},
 				"leaf2": {Name: "leaf2", Namespace: network.Namespace, UID: "leaf2"},
 			}
+			fabrics := map[string]*evpnv1alpha1.Fabric{"leaf1": fabric, "leaf2": fabric}
 			builder := fake.NewClientBuilder().WithScheme(k8sClient.Scheme())
 			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.DHCPRelay{}} {
 				builder.WithIndex(obj, controllerOwnerUIDKey, func(obj client.Object) []string {
@@ -57,7 +59,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			r := &NetworkAttachmentReconciler{Client: builder.Build(), Scheme: k8sClient.Scheme()}
 
 			By("Creating one SVI gateway per selected Device")
-			_, err := r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+			_, err := r.reconcileGateway(ctx, network, na, fabrics, rd, devices)
 			Expect(err).NotTo(HaveOccurred())
 			gateways := &v1alpha1.InterfaceList{}
 			Expect(r.List(ctx, gateways, client.InNamespace(network.Namespace))).To(Succeed())
@@ -65,7 +67,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 
 			By("Preserving both gateways without writes on repeated reconciliation and cleanup")
 			for range 2 {
-				_, err = r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+				_, err = r.reconcileGateway(ctx, network, na, fabrics, rd, devices)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 				for i := range gateways.Items {
@@ -81,7 +83,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			By("Replacing gateways when the RoutingDomain is recreated with the same name")
 			rd = rd.DeepCopy()
 			rd.UID = "recreated-routing-domain"
-			_, err = r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+			_, err = r.reconcileGateway(ctx, network, na, fabrics, rd, devices)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 			for i := range gateways.Items {
@@ -134,6 +136,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				"leaf1": {Name: "leaf1", Namespace: network.Namespace, UID: "leaf1"},
 				"leaf2": {Name: "leaf2", Namespace: network.Namespace, UID: "leaf2"},
 			}
+			fabrics := map[string]*evpnv1alpha1.Fabric{"leaf1": fabric, "leaf2": fabric}
 			builder := fake.NewClientBuilder().WithScheme(k8sClient.Scheme())
 			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.DHCPRelay{}} {
 				builder.WithIndex(obj, controllerOwnerUIDKey, func(obj client.Object) []string {
@@ -147,9 +150,9 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			r := &NetworkAttachmentReconciler{Client: builder.Build(), Scheme: k8sClient.Scheme()}
 			reconcileRelays := func() {
 				GinkgoHelper()
-				_, err := r.reconcileGateway(ctx, network, na, fabric, rd, devices)
+				_, err := r.reconcileGateway(ctx, network, na, fabrics, rd, devices)
 				Expect(err).NotTo(HaveOccurred())
-				Expect(r.reconcileDHCPRelay(ctx, network, na, fabric, rd, devices)).To(Succeed())
+				Expect(r.reconcileDHCPRelay(ctx, network, na, fabrics, rd, devices)).To(Succeed())
 				Expect(r.deleteStaleResources(ctx, na, network, rd, devices)).To(Succeed())
 			}
 
@@ -225,7 +228,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 
 			By("Creating no relays for a Layer 2 Network")
 			network.Spec.IPv4.DHCPRelay = &overlayv1alpha1.DHCPRelay{Servers: []string{"198.51.100.10"}}
-			Expect(r.reconcileDHCPRelay(ctx, network, na, fabric, nil, devices)).To(Succeed())
+			Expect(r.reconcileDHCPRelay(ctx, network, na, fabrics, nil, devices)).To(Succeed())
 			Expect(r.List(ctx, relays, client.InNamespace(network.Namespace))).To(Succeed())
 			Expect(relays.Items).To(BeEmpty())
 		})
@@ -264,6 +267,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			fabric := &evpnv1alpha1.Fabric{Name: "fabric", Namespace: network.Namespace}
 			leaf := &v1alpha1.Device{Name: "leaf1", Namespace: network.Namespace, UID: "leaf1"}
 			devices := map[string]*v1alpha1.Device{leaf.Name: leaf}
+			fabrics := map[string]*evpnv1alpha1.Fabric{leaf.Name: fabric}
 
 			builder := fake.NewClientBuilder().WithScheme(k8sClient.Scheme()).WithStatusSubresource(&v1alpha1.Interface{})
 			for _, obj := range []client.Object{&v1alpha1.EVPNInstance{}, &v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.DHCPRelay{}} {
@@ -280,10 +284,10 @@ var _ = Describe("NetworkAttachment Controller", func() {
 
 			reconcileEncap := func(currentRD *overlayv1alpha1.RoutingDomain) *v1alpha1.EVPNInstance {
 				GinkgoHelper()
-				Expect(r.reconcileVLAN(ctx, na, devices, fabric)).To(Succeed())
-				gateways, err := r.reconcileGateway(ctx, network, na, fabric, currentRD, devices)
+				Expect(r.reconcileVLAN(ctx, na, devices, fabrics)).To(Succeed())
+				gateways, err := r.reconcileGateway(ctx, network, na, fabrics, currentRD, devices)
 				Expect(err).NotTo(HaveOccurred())
-				Expect(r.reconcileEVPNInstance(ctx, na, devices, fabric, 10000, "65000:268445456", gateways)).To(Succeed())
+				Expect(r.reconcileEVPNInstance(ctx, na, devices, fabrics, 10000, map[string]string{leaf.Name: "65000:268445456"}, gateways)).To(Succeed())
 				Expect(r.deleteStaleResources(ctx, na, network, currentRD, devices)).To(Succeed())
 				evi := &v1alpha1.EVPNInstance{}
 				Expect(r.Get(ctx, eviKey, evi)).To(Succeed())
@@ -531,6 +535,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(fabricKey.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: fabricKey.Name})).To(Succeed())
 				g.Expect(claims.Items).To(BeEmpty())
 			}).Should(Succeed())
+			deleteVNIClaims(vniPoolKey)
 
 			// Claim finalization recycles its Index allocation without relying on garbage collection.
 			Eventually(func(g Gomega) {
@@ -631,8 +636,10 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				g.Expect(claims.Items).To(HaveLen(1))
 				claim := &claims.Items[0]
 				g.Expect(claim.Spec.PoolRef).To(Equal(fabric.Spec.VNIPool))
-				g.Expect(claim.Labels).To(HaveKeyWithValue(evpnv1alpha1.FabricLabel, fabric.Name))
-				g.Expect(metav1.IsControlledBy(claim, fabric)).To(BeTrue())
+				g.Expect(claim.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+				var fabricRefs []metav1.OwnerReference
+				g.Expect(claim.OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+				g.Expect(fabricRefs).To(HaveExactElements(SatisfyAll(HaveField("UID", fabric.UID), HaveField("Controller", BeNil()))))
 				g.Expect(claim.Status.Conditions).To(ContainElement(SatisfyAll(
 					HaveField("Type", poolv1alpha1.AllocatedCondition),
 					HaveField("Status", metav1.ConditionTrue),
@@ -713,11 +720,11 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				g.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
 				g.Expect(controllerutil.ContainsFinalizer(current, evpnv1alpha1.FinalizerName)).To(BeTrue())
 				g.Expect(current.Status.Interfaces).To(Equal(expectedStatus))
-				g.Expect(current.Status.ForwardingContextRef).To(Equal(&v1alpha1.TypedLocalObjectReference{
+				g.Expect(current.Status.ForwardingContextRefs).To(Equal([]v1alpha1.TypedLocalObjectReference{{
 					APIVersion: evpnv1alpha1.GroupVersion.String(),
 					Kind:       "Fabric",
 					Name:       fabric.Name,
-				}))
+				}}))
 				g.Expect(current.Status.Conditions).To(ContainElement(SatisfyAll(
 					HaveField("Type", v1alpha1.ReadyCondition),
 					HaveField("Status", metav1.ConditionTrue),
@@ -881,7 +888,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 			Eventually(func(g Gomega) {
 				na := &overlayv1alpha1.NetworkAttachment{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(unresolved), na)).To(Succeed())
-				g.Expect(na.Status.ForwardingContextRef).To(BeNil())
+				g.Expect(na.Status.ForwardingContextRefs).To(BeEmpty())
 				g.Expect(na.Status.Conditions).To(ContainElement(SatisfyAll(
 					HaveField("Type", v1alpha1.ReadyCondition),
 					HaveField("Status", metav1.ConditionFalse),
@@ -1288,11 +1295,11 @@ var _ = Describe("NetworkAttachment Controller", func() {
 					HaveField("Status", metav1.ConditionTrue),
 					HaveField("Reason", v1alpha1.ReadyReason),
 				)))
-				g.Expect(na.Status.ForwardingContextRef).To(Equal(&v1alpha1.TypedLocalObjectReference{
+				g.Expect(na.Status.ForwardingContextRefs).To(Equal([]v1alpha1.TypedLocalObjectReference{{
 					APIVersion: evpnv1alpha1.GroupVersion.String(),
 					Kind:       "Fabric",
 					Name:       fabricKey.Name,
-				}))
+				}}))
 
 				current := &v1alpha1.Interface{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(intf), current)).To(Succeed())
@@ -1415,11 +1422,213 @@ var _ = Describe("NetworkAttachment Controller", func() {
 					HaveField("Status", metav1.ConditionTrue),
 					HaveField("Reason", v1alpha1.ReadyReason),
 				)))
-				g.Expect(na.Status.ForwardingContextRef).To(Equal(&v1alpha1.TypedLocalObjectReference{
+				g.Expect(na.Status.ForwardingContextRefs).To(Equal([]v1alpha1.TypedLocalObjectReference{{
 					APIVersion: evpnv1alpha1.GroupVersion.String(),
 					Kind:       "Fabric",
 					Name:       fabricKey.Name,
-				}))
+				}}))
+			}).Should(Succeed())
+		})
+
+		// addFabric creates a copy of the default Fabric with the given Device selector, AS number and VNI pool.
+		addFabric := func(selector metav1.LabelSelector, asNumber int, vniPool string) *evpnv1alpha1.Fabric {
+			original := &evpnv1alpha1.Fabric{}
+			Expect(k8sClient.Get(ctx, fabricKey, original)).To(Succeed())
+			fabric := &evpnv1alpha1.Fabric{GenerateName: "fabric-two-", Namespace: key.Namespace, Spec: original.Spec}
+			fabric.Spec.DeviceSelector = selector
+			fabric.Spec.Overlay.IBGP.ASNumber = intstr.FromInt(asNumber)
+			fabric.Spec.VNIPool.Name = vniPool
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+			fabricTwoKey := client.ObjectKeyFromObject(fabric)
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, fabric))).To(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, fabricTwoKey, &evpnv1alpha1.Fabric{}))).To(BeTrue())
+				}).Should(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: fabricTwoKey.Name})).To(Succeed())
+			})
+			return fabric
+		}
+
+		// addDevice creates a Device in the second Fabric.
+		addDevice := func() client.ObjectKey {
+			device := &v1alpha1.Device{
+				GenerateName: "test-device-", Namespace: key.Namespace,
+				Labels: map[string]string{"fabric-two": key.Name},
+				Spec:   v1alpha1.DeviceSpec{Provider: "test-provider", Endpoint: v1alpha1.Endpoint{Address: "192.0.2.2:9339"}},
+			}
+			Expect(k8sClient.Create(ctx, device)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, device))).To(Succeed())
+			})
+			return client.ObjectKeyFromObject(device)
+		}
+
+		// addTrunk creates an Exact trunk Interface on the given Device.
+		addTrunk := func(deviceKey client.ObjectKey, pod string) *v1alpha1.Interface {
+			intf := &v1alpha1.Interface{
+				GenerateName: "attachment-interface-", Namespace: key.Namespace,
+				Labels: map[string]string{"pod": pod},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: deviceKey.Name},
+					Name:       "Ethernet1/1",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+					Switchport: &v1alpha1.Switchport{Mode: v1alpha1.SwitchportModeTrunk, AllowedVlansMode: v1alpha1.AllowedVlansModeExact},
+				},
+			}
+			Expect(k8sClient.Create(ctx, intf)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, intf))).To(Succeed())
+			})
+			return intf
+		}
+
+		It("attaches Interfaces on Devices in two Fabrics", func() {
+			fabricOne := &evpnv1alpha1.Fabric{}
+			Expect(k8sClient.Get(ctx, fabricKey, fabricOne)).To(Succeed())
+			fabricTwo := addFabric(metav1.LabelSelector{MatchLabels: map[string]string{"fabric-two": key.Name}}, 65001, vniPoolKey.Name)
+			deviceTwoKey := addDevice()
+			interfaces := []*v1alpha1.Interface{addTrunk(deviceKey, "ap101"), addTrunk(deviceTwoKey, "ap101")}
+
+			By("Reporting Ready with one forwarding context per Fabric")
+			wantRefs := []v1alpha1.TypedLocalObjectReference{
+				{APIVersion: evpnv1alpha1.GroupVersion.String(), Kind: "Fabric", Name: fabricOne.Name},
+				{APIVersion: evpnv1alpha1.GroupVersion.String(), Kind: "Fabric", Name: fabricTwo.Name},
+			}
+			slices.SortFunc(wantRefs, func(a, b v1alpha1.TypedLocalObjectReference) int { return cmp.Compare(a.Name, b.Name) })
+			Eventually(func(g Gomega) {
+				na := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+				g.Expect(na.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionTrue),
+					HaveField("Reason", v1alpha1.ReadyReason),
+					HaveField("ObservedGeneration", na.Generation),
+				)))
+				g.Expect(na.Status.ForwardingContextRefs).To(Equal(wantRefs))
+				for _, intf := range interfaces {
+					current := &v1alpha1.Interface{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(intf), current)).To(Succeed())
+					g.Expect(current.Spec.Switchport.AllowedVlans).To(Equal([]v1alpha1.IndexRange{{Start: 100, End: 100}}))
+				}
+			}).Should(Succeed())
+
+			By("Reporting the Network Ready with one Claim owned by both Fabrics")
+			claims := &poolv1alpha1.ClaimList{}
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				g.Expect(net.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkLabel: key.Name})).To(Succeed())
+				g.Expect(claims.Items).To(HaveLen(1))
+				var fabricRefs []metav1.OwnerReference
+				g.Expect(claims.Items[0].OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+				g.Expect(fabricRefs).To(ConsistOf(HaveField("UID", fabricOne.UID), HaveField("UID", fabricTwo.UID)))
+			}).Should(Succeed())
+			vni, err := strconv.ParseInt(claims.Items[0].Status.Value, 10, 32)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Labeling each Device's objects with its own Fabric and deriving route targets from its ASN")
+			wantFabric := map[string]string{deviceKey.Name: fabricOne.Name, deviceTwoKey.Name: fabricTwo.Name}
+			wantRouteTarget := map[string]string{
+				deviceKey.Name:    fmt.Sprintf("65000:%d", int64(1<<28)|vni),
+				deviceTwoKey.Name: fmt.Sprintf("65001:%d", int64(1<<28)|vni),
+			}
+			vlans := &v1alpha1.VLANList{}
+			Expect(k8sClient.List(ctx, vlans, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: key.Name})).To(Succeed())
+			Expect(vlans.Items).To(HaveLen(2))
+			for i := range vlans.Items {
+				Expect(vlans.Items[i].Labels).To(HaveKeyWithValue(evpnv1alpha1.FabricLabel, wantFabric[vlans.Items[i].Spec.DeviceRef.Name]))
+			}
+			evis := &v1alpha1.EVPNInstanceList{}
+			Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: key.Name})).To(Succeed())
+			Expect(evis.Items).To(HaveLen(2))
+			for i := range evis.Items {
+				evi := &evis.Items[i]
+				Expect(evi.Labels).To(HaveKeyWithValue(evpnv1alpha1.FabricLabel, wantFabric[evi.Spec.DeviceRef.Name]))
+				Expect(evi.Spec.RouteTargets).To(Equal([]v1alpha1.EVPNRouteTarget{{Value: wantRouteTarget[evi.Spec.DeviceRef.Name], Action: v1alpha1.RouteTargetActionBoth}}))
+			}
+		})
+
+		It("skips reconciliation when Fabrics reference different VNI pools", func() {
+			addFabric(metav1.LabelSelector{MatchLabels: map[string]string{"fabric-two": key.Name}}, 65001, "other-vni-pool")
+			deviceTwoKey := addDevice()
+			interfaces := []*v1alpha1.Interface{addTrunk(deviceKey, "ap102"), addTrunk(deviceTwoKey, "ap102")}
+
+			By("Selecting Interfaces in both Fabrics at once")
+			Eventually(func(g Gomega) {
+				na := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+				na.Spec.InterfaceSelector = metav1.LabelSelector{MatchLabels: map[string]string{"pod": "ap102"}}
+				g.Expect(k8sClient.Update(ctx, na)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Reporting a FabricConflict")
+			Eventually(func(g Gomega) {
+				na := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+				g.Expect(na.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", evpnv1alpha1.FabricConflictReason),
+					HaveField("ObservedGeneration", na.Generation),
+				)))
+			}).Should(Succeed())
+
+			By("Writing no device objects and no VLAN membership")
+			Consistently(func(g Gomega) {
+				vlans := &v1alpha1.VLANList{}
+				g.Expect(k8sClient.List(ctx, vlans, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: key.Name})).To(Succeed())
+				g.Expect(vlans.Items).To(BeEmpty())
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: key.Name})).To(Succeed())
+				g.Expect(evis.Items).To(BeEmpty())
+				for _, intf := range interfaces {
+					current := &v1alpha1.Interface{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(intf), current)).To(Succeed())
+					g.Expect(current.Spec.Switchport.AllowedVlans).To(BeEmpty())
+				}
+			}).Should(Succeed())
+		})
+
+		It("keeps device objects when a Device matches two Fabrics", func() {
+			intf := addTrunk(deviceKey, "ap101")
+			Eventually(func(g Gomega) {
+				na := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+				g.Expect(na.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionTrue),
+					HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+			}).Should(Succeed())
+
+			By("Adding a second Fabric that also selects the Device")
+			addFabric(metav1.LabelSelector{MatchLabels: map[string]string{"fabric-one": "true"}}, 65001, vniPoolKey.Name)
+			Eventually(func(g Gomega) {
+				na := &overlayv1alpha1.NetworkAttachment{}
+				g.Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
+				g.Expect(na.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition),
+					HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", evpnv1alpha1.FabricResolutionFailedReason),
+				)))
+			}).Should(Succeed())
+
+			By("Keeping the existing VLAN, EVPNInstance and VLAN membership")
+			Consistently(func(g Gomega) {
+				vlans := &v1alpha1.VLANList{}
+				g.Expect(k8sClient.List(ctx, vlans, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: key.Name})).To(Succeed())
+				g.Expect(vlans.Items).To(HaveExactElements(HaveField("DeletionTimestamp", BeNil())))
+				evis := &v1alpha1.EVPNInstanceList{}
+				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: key.Name})).To(Succeed())
+				g.Expect(evis.Items).To(HaveExactElements(HaveField("DeletionTimestamp", BeNil())))
+				current := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(intf), current)).To(Succeed())
+				g.Expect(current.Spec.Switchport.AllowedVlans).To(Equal([]v1alpha1.IndexRange{{Start: 100, End: 100}}))
 			}).Should(Succeed())
 		})
 
@@ -1533,9 +1742,10 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, fabricKey, &evpnv1alpha1.Fabric{}))).To(BeTrue())
 			}).Should(Succeed())
 			Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(fabricKey.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: oldFabric.Name})).To(Succeed())
-			// Wait for the Claim and its VNI Index to be released so the recreated
-			// Fabric re-allocates the same first-free VNI (10000), on which the
-			// expected route target depends.
+			deleteVNIClaims(vniPoolKey)
+			// Wait for the Fabric-owned loopback Claims and the VNI Index to be
+			// released so the recreated Fabric re-allocates the same first-free
+			// VNI (10000), on which the expected route target depends.
 			Eventually(func(g Gomega) {
 				claims := &poolv1alpha1.ClaimList{}
 				g.Expect(k8sClient.List(ctx, claims, client.InNamespace(fabricKey.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: oldFabric.Name})).To(Succeed())
@@ -2191,7 +2401,7 @@ var _ = Describe("NetworkAttachment Controller", func() {
 				)))
 				fabric := &evpnv1alpha1.Fabric{}
 				g.Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
-				g.Expect(metav1.IsControlledBy(claim, fabric)).To(BeTrue())
+				g.Expect(claim.OwnerReferences).To(ContainElement(HaveField("UID", fabric.UID)))
 			}).Should(Succeed())
 		})
 
@@ -2345,3 +2555,14 @@ var _ = Describe("NetworkAttachment Controller", func() {
 		})
 	})
 })
+
+// deleteVNIClaims deletes every Claim allocating from the given pool, as VNI Claims carry no Fabric label.
+func deleteVNIClaims(pool client.ObjectKey) {
+	claims := &poolv1alpha1.ClaimList{}
+	Expect(k8sClient.List(ctx, claims, client.InNamespace(pool.Namespace))).To(Succeed())
+	for i := range claims.Items {
+		if claims.Items[i].Spec.PoolRef.Name == pool.Name {
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &claims.Items[i]))).To(Succeed())
+		}
+	}
+}
