@@ -70,6 +70,7 @@ rules:
   resources:
   - aaaconfigs
   - bgppeerconfigs
+  - dhcprelayconfigs
   - ethernetsegmentconfigs
   - evpninstanceconfigs
   - interfaceconfigs

@@ -59,6 +59,7 @@ resources:
 - bases/nx.cisco.wireapi.dev_ethernetsegmentconfigs.yaml
 - bases/nx.cisco.wireapi.dev_pimconfigs.yaml
 - bases/nx.cisco.wireapi.dev_bgppeerconfigs.yaml
+- bases/nx.cisco.wireapi.dev_dhcprelayconfigs.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches: []

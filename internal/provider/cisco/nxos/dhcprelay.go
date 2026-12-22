@@ -29,6 +29,13 @@ type DHCPRelay struct {
 	AddrItems struct {
 		AddrList gnmiext.List[netip.Addr, *DHCPRelayServer] `json:"RelayAddr-list,omitzero"`
 	} `json:"addr-items"`
+	// InformationTrustedEnabled toggles "ip dhcp relay information trusted" on the interface.
+	InformationTrustedEnabled bool `json:"InformationTrustedEnabled,omitempty"`
+	// SrcIfItems carries the per-interface relay source interface
+	// ("ip dhcp relay source-interface").
+	SrcIfItems struct {
+		SourceInterface string `json:"sourceInterface,omitempty"`
+	} `json:"srcif-items,omitzero"`
 }
 
 func (d *DHCPRelay) Key() string {
