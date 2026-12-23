@@ -59,6 +59,8 @@ type RoutingDomainReconciler struct {
 // +kubebuilder:rbac:groups=evpn.wireapi.dev,resources=fabrics,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=interfaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=prefixsets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=communitysets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bgpconfigs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
@@ -186,11 +188,11 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		if countErr != nil {
 			return errors.Join(err, countErr)
 		}
-		reportRealized(rd, realized, len(devices), "Waiting for encapsulation allocation", nil, nil)
+		reportRealized(rd, realized, len(devices), "Waiting for encapsulation allocation", nil, nil, nil)
 		return err
 	}
 
-	realized, pendingDeps, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, vni, routeTarget)
+	realized, pendingDeps, conflicts, hostRouteConflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, vni, routeTarget)
 	if err != nil {
 		return fmt.Errorf("reconcile routing context for routing domain %q: %w", rd.Name, err)
 	}
@@ -199,7 +201,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return fmt.Errorf("delete stale resources for routing domain %q: %w", rd.Name, err)
 	}
 
-	reportRealized(rd, realized, len(devices), fmt.Sprintf("Waiting for VRF, EVPNInstance and BGP to be realized on %d Devices", len(devices)), pendingDeps, conflicts)
+	reportRealized(rd, realized, len(devices), fmt.Sprintf("Waiting for VRF, EVPNInstance and BGP to be realized on %d Devices", len(devices)), pendingDeps, conflicts, hostRouteConflicts)
 	return nil
 }
 
@@ -255,7 +257,9 @@ func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd
 // The waiting message explains why the RoutingDomain is not realized on any Device.
 // Devices without exactly one default BGP instance lack the VRF BGP instance and are not counted as realized:
 // pendingDeps lists those waiting for a default BGP instance, conflicts those with multiple.
-func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, waitingMessage string, pendingDeps, conflicts []string) {
+// hostRouteConflicts lists the Devices whose BGP instance is not reconciled because their
+// redistributeHostRoutes entry is ambiguous or invalid.
+func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, waitingMessage string, pendingDeps, conflicts, hostRouteConflicts []string) {
 	rd.Status.DeviceCount = &overlayv1alpha1.DeviceCounts{
 		Realized: int32(realized), // #nosec G115 -- the number of Devices is bounded by the API server.
 		Total:    int32(desired),  // #nosec G115 -- the number of Devices is bounded by the API server.
@@ -263,6 +267,9 @@ func reportRealized(rd *overlayv1alpha1.RoutingDomain, realized, desired int, wa
 	var details []string
 	if len(conflicts) > 0 {
 		details = append(details, "multiple default BGP instances on Devices: "+strings.Join(conflicts, ", "))
+	}
+	if len(hostRouteConflicts) > 0 {
+		details = append(details, "multiple or invalid redistributeHostRoutes entries match Devices: "+strings.Join(hostRouteConflicts, ", "))
 	}
 	if len(pendingDeps) > 0 {
 		details = append(details, "waiting for default BGP instance on Devices: "+strings.Join(pendingDeps, ", "))
@@ -366,10 +373,14 @@ func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *ove
 
 // reconcileRoutingContext realizes the per-Device VRF, routed EVPNInstance and VRF-scoped BGP instance. The BGP
 // instance redistributes the VRF's connected routes and, on Cisco NX-OS, advertises them as EVPN Type-5 routes.
+// When spec.bgp.addressFamilies.ipv4Unicast.redistributeHostRoutes matches a Device, it also materializes the
+// matching RoutingPolicy (and any referenced PrefixSets/CommunitySets) and wires redistributeHostRoutes on BGP.
 // It returns the number of Devices on which the VRF, EVPNInstance and BGP instance are configured,
 // the sorted names of Devices whose BGP instance waits for the default BGP instance providing the AS number
-// and router ID, and of Devices whose BGP instance is not reconciled because they have multiple default BGP instances.
-func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (realized int, pendingDeps, conflicts []string, err error) {
+// and router ID, of Devices whose BGP instance is not reconciled because they have multiple default BGP instances,
+// and of Devices whose BGP instance is not reconciled because their redistributeHostRoutes entry cannot be resolved.
+func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (realized int, pendingDeps, conflicts, hostRouteConflicts []string, err error) {
+	log := ctrl.LoggerFrom(ctx)
 	for _, device := range devices {
 		prefix := "routing-" + hash(rd, device)
 		vrf := &v1alpha1.VRF{Name: prefix + "-vrf", Namespace: rd.Namespace}
@@ -393,7 +404,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			}
 			return controllerutil.SetControllerReference(rd, vrf, r.Scheme)
 		}); err != nil {
-			return 0, nil, nil, fmt.Errorf("reconcile VRF %q for routing domain %q: %w", vrf.Name, rd.Name, err)
+			return 0, nil, nil, nil, fmt.Errorf("reconcile VRF %q for routing domain %q: %w", vrf.Name, rd.Name, err)
 		}
 
 		evi := &v1alpha1.EVPNInstance{Name: prefix + "-evi", Namespace: rd.Namespace}
@@ -410,13 +421,13 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			evi.Spec.VRFRef = &v1alpha1.LocalObjectReference{Name: vrf.Name}
 			return controllerutil.SetControllerReference(rd, evi, r.Scheme)
 		}); err != nil {
-			return 0, nil, nil, fmt.Errorf("reconcile EVPN instance %q for routing domain %q: %w", evi.Name, rd.Name, err)
+			return 0, nil, nil, nil, fmt.Errorf("reconcile EVPN instance %q for routing domain %q: %w", evi.Name, rd.Name, err)
 		}
 
 		// The VRF BGP instance shares the AS number and router ID of the BGP instance in the default VRF.
 		defaultBGPs, err := r.listDefaultBGPs(ctx, device)
 		if err != nil {
-			return 0, nil, nil, err
+			return 0, nil, nil, nil, err
 		}
 		switch len(defaultBGPs) {
 		case 0:
@@ -428,6 +439,13 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			continue
 		}
 		defaultBGP := defaultBGPs[0]
+
+		hostRule, err := hostRouteRule(rd, device)
+		if err != nil {
+			log.Error(err, "Could not resolve redistributeHostRoutes entry for Device", "Device", device.Name)
+			hostRouteConflicts = append(hostRouteConflicts, device.Name)
+			continue
+		}
 
 		rp := &v1alpha1.RoutingPolicy{Name: prefix + "-direct", Namespace: rd.Namespace}
 		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, rp, func() error {
@@ -445,7 +463,12 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			}}
 			return controllerutil.SetControllerReference(rd, rp, r.Scheme)
 		}); err != nil {
-			return 0, nil, nil, fmt.Errorf("reconcile RoutingPolicy %q for routing domain %q: %w", rp.Name, rd.Name, err)
+			return 0, nil, nil, nil, fmt.Errorf("reconcile RoutingPolicy %q for routing domain %q: %w", rp.Name, rd.Name, err)
+		}
+
+		hostRPName, err := r.reconcileHostRoutingPolicy(ctx, rd, device, fabric, hostRule)
+		if err != nil {
+			return 0, nil, nil, nil, fmt.Errorf("reconcile host RoutingPolicy for routing domain %q on device %q: %w", rd.Name, device.Name, err)
 		}
 
 		var providerConfigRef *v1alpha1.TypedLocalObjectReference
@@ -463,7 +486,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 				}
 				return controllerutil.SetControllerReference(rd, cfg, r.Scheme)
 			}); err != nil {
-				return 0, nil, nil, fmt.Errorf("reconcile BGPConfig %q for routing domain %q: %w", cfg.Name, rd.Name, err)
+				return 0, nil, nil, nil, fmt.Errorf("reconcile BGPConfig %q for routing domain %q: %w", cfg.Name, rd.Name, err)
 			}
 			providerConfigRef = &v1alpha1.TypedLocalObjectReference{
 				APIVersion: nxv1alpha1.GroupVersion.String(),
@@ -492,6 +515,11 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 					RoutingPolicyRef: v1alpha1.LocalObjectReference{Name: rp.Name},
 				},
 			}
+			if hostRPName != "" {
+				ipv4.RedistributeHostRoutes = &v1alpha1.BGPRedistributeHostRoutes{
+					RoutingPolicyRef: v1alpha1.LocalObjectReference{Name: hostRPName},
+				}
+			}
 			if mp := fabric.Spec.Overlay.IBGP.MaximumPaths; mp != nil {
 				ipv4.Multipath = &v1alpha1.BGPMultipath{
 					Enabled: true,
@@ -501,7 +529,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			bgp.Spec.AddressFamilies = &v1alpha1.BGPAddressFamilies{Ipv4Unicast: ipv4}
 			return controllerutil.SetControllerReference(rd, bgp, r.Scheme)
 		}); err != nil {
-			return 0, nil, nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)
+			return 0, nil, nil, nil, fmt.Errorf("reconcile BGP %q for routing domain %q: %w", bgp.Name, rd.Name, err)
 		}
 		if conditions.IsConfigured(vrf) && conditions.IsConfigured(evi) && conditions.IsConfigured(bgp) {
 			realized++
@@ -509,7 +537,166 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 	}
 	slices.Sort(pendingDeps)
 	slices.Sort(conflicts)
-	return realized, pendingDeps, conflicts, nil
+	slices.Sort(hostRouteConflicts)
+	return realized, pendingDeps, conflicts, hostRouteConflicts, nil
+}
+
+// hostRouteRule returns the IPv4 host-route redistribution entry whose deviceSelector matches device, or nil.
+// It returns an error if a deviceSelector is invalid or more than one entry matches device.
+func hostRouteRule(rd *overlayv1alpha1.RoutingDomain, device *v1alpha1.Device) (*overlayv1alpha1.RoutingDomainHostRouteRedistribution, error) {
+	if rd.Spec.BGP == nil || rd.Spec.BGP.AddressFamilies == nil || rd.Spec.BGP.AddressFamilies.Ipv4Unicast == nil {
+		return nil, nil //nolint:nilnil // no host-route redistribution configured
+	}
+	rules := rd.Spec.BGP.AddressFamilies.Ipv4Unicast.RedistributeHostRoutes
+	var matched *overlayv1alpha1.RoutingDomainHostRouteRedistribution
+	for i := range rules {
+		selector, err := metav1.LabelSelectorAsSelector(&rules[i].DeviceSelector)
+		if err != nil {
+			return nil, fmt.Errorf("parse deviceSelector for redistributeHostRoutes[%d]: %w", i, err)
+		}
+		if selector.Matches(labels.Set(device.Labels)) {
+			if matched != nil {
+				return nil, fmt.Errorf("device %q matches multiple redistributeHostRoutes entries", device.Name)
+			}
+			matched = &rules[i]
+		}
+	}
+	return matched, nil
+}
+
+func (r *RoutingDomainReconciler) reconcileHostPrefixSet(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, device *v1alpha1.Device, fabric *evpnv1alpha1.Fabric, seq int32, tmpl overlayv1alpha1.PrefixSetSpec) (string, error) {
+	h := hash(rd, device)
+	name := fmt.Sprintf("routing-%s-host-ps-%d", h, seq)
+	ps := &v1alpha1.PrefixSet{Name: name, Namespace: rd.Namespace}
+	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, ps, func() error {
+		if !ps.DeletionTimestamp.IsZero() {
+			return fmt.Errorf("prefix set %q is being deleted", ps.Name)
+		}
+		if ps.Labels == nil {
+			ps.Labels = make(map[string]string)
+		}
+		ps.Labels[evpnv1alpha1.RoutingDomainLabel] = rd.Name
+		ps.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+
+		ps.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
+		ps.Spec.Name = fmt.Sprintf("rd-ps-%s-%d", h[:15], seq)
+		ps.Spec.Entries = tmpl.Entries
+		return controllerutil.SetControllerReference(rd, ps, r.Scheme)
+	}); err != nil {
+		return "", fmt.Errorf("reconcile PrefixSet %q: %w", name, err)
+	}
+	return name, nil
+}
+
+func (r *RoutingDomainReconciler) reconcileHostCommunitySet(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, device *v1alpha1.Device, fabric *evpnv1alpha1.Fabric, seq int32, csType v1alpha1.CommunitySetType, tmpl overlayv1alpha1.CommunitySetSpec) (string, error) {
+	h := hash(rd, device)
+	name := fmt.Sprintf("routing-%s-host-cs-%d", h, seq)
+	specName := fmt.Sprintf("rd-cs-%s-%d", h[:15], seq)
+	if csType == v1alpha1.CommunitySetTypeExtended {
+		name = fmt.Sprintf("routing-%s-host-ecs-%d", h, seq)
+		specName = fmt.Sprintf("rd-ecs-%s-%d", h[:14], seq)
+	}
+	cs := &v1alpha1.CommunitySet{Name: name, Namespace: rd.Namespace}
+	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, cs, func() error {
+		if !cs.DeletionTimestamp.IsZero() {
+			return fmt.Errorf("community set %q is being deleted", cs.Name)
+		}
+		if cs.Labels == nil {
+			cs.Labels = make(map[string]string)
+		}
+		cs.Labels[evpnv1alpha1.RoutingDomainLabel] = rd.Name
+		cs.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+
+		cs.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
+		cs.Spec.Name = specName
+		cs.Spec.Type = csType
+		cs.Spec.Members = tmpl.Members
+		return controllerutil.SetControllerReference(rd, cs, r.Scheme)
+	}); err != nil {
+		return "", fmt.Errorf("reconcile CommunitySet %q: %w", name, err)
+	}
+	return name, nil
+}
+
+func (r *RoutingDomainReconciler) reconcileHostRoutingPolicy(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, device *v1alpha1.Device, fabric *evpnv1alpha1.Fabric, rule *overlayv1alpha1.RoutingDomainHostRouteRedistribution) (string, error) {
+	if rule == nil {
+		return "", nil
+	}
+	tmpl := rule.RoutingPolicy.Template
+	name := "routing-" + hash(rd, device) + "-hostroute"
+	statements := make([]v1alpha1.PolicyStatement, 0, len(tmpl.Spec.Statements))
+	for i := range tmpl.Spec.Statements {
+		src := &tmpl.Spec.Statements[i]
+		stmt := v1alpha1.PolicyStatement{
+			Sequence: src.Sequence,
+			Actions:  v1alpha1.PolicyActions{RouteDisposition: src.Actions.RouteDisposition},
+		}
+		if a := src.Actions.BgpActions; a != nil {
+			bgpActions := &v1alpha1.BgpActions{
+				SetASPath:  a.SetASPath.DeepCopy(),
+				SetNextHop: a.SetNextHop.DeepCopy(),
+			}
+			if a.SetCommunity != nil {
+				bgpActions.SetCommunity = (*v1alpha1.SetCommunityAction)(a.SetCommunity.DeepCopy())
+			}
+			if a.SetExtCommunity != nil {
+				bgpActions.SetExtCommunity = (*v1alpha1.SetExtCommunityAction)(a.SetExtCommunity.DeepCopy())
+			}
+			stmt.Actions.BgpActions = bgpActions
+		}
+		if src.Conditions != nil {
+			conds := &v1alpha1.PolicyConditions{}
+			if c := src.Conditions.MatchPrefixSet; c != nil {
+				setName, err := r.reconcileHostPrefixSet(ctx, rd, device, fabric, src.Sequence, c.PrefixSet.Template.Spec)
+				if err != nil {
+					return "", err
+				}
+				conds.MatchPrefixSet = &v1alpha1.PrefixSetMatchCondition{PrefixSetRef: v1alpha1.LocalObjectReference{Name: setName}}
+			}
+			if c := src.Conditions.MatchCommunitySet; c != nil {
+				setName, err := r.reconcileHostCommunitySet(ctx, rd, device, fabric, src.Sequence, v1alpha1.CommunitySetTypeStandard, c.CommunitySet.Template.Spec)
+				if err != nil {
+					return "", err
+				}
+				conds.MatchCommunitySet = &v1alpha1.CommunitySetMatchCondition{
+					CommunitySetRef: v1alpha1.LocalObjectReference{Name: setName},
+					MatchSetOption:  c.MatchSetOption,
+				}
+			}
+			if c := src.Conditions.MatchExtendedCommunitySet; c != nil {
+				setName, err := r.reconcileHostCommunitySet(ctx, rd, device, fabric, src.Sequence, v1alpha1.CommunitySetTypeExtended, c.CommunitySet.Template.Spec)
+				if err != nil {
+					return "", err
+				}
+				conds.MatchExtendedCommunitySet = &v1alpha1.CommunitySetMatchCondition{
+					CommunitySetRef: v1alpha1.LocalObjectReference{Name: setName},
+					MatchSetOption:  c.MatchSetOption,
+				}
+			}
+			stmt.Conditions = conds
+		}
+		statements = append(statements, stmt)
+	}
+
+	rp := &v1alpha1.RoutingPolicy{Name: name, Namespace: rd.Namespace}
+	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, rp, func() error {
+		if !rp.DeletionTimestamp.IsZero() {
+			return fmt.Errorf("routing policy %q is being deleted", rp.Name)
+		}
+		if rp.Labels == nil {
+			rp.Labels = make(map[string]string)
+		}
+		rp.Labels[evpnv1alpha1.RoutingDomainLabel] = rd.Name
+		rp.Labels[evpnv1alpha1.FabricLabel] = fabric.Name
+
+		rp.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: device.Name}
+		rp.Spec.Name = rp.Name
+		rp.Spec.Statements = statements
+		return controllerutil.SetControllerReference(rd, rp, r.Scheme)
+	}); err != nil {
+		return "", fmt.Errorf("reconcile RoutingPolicy %q: %w", name, err)
+	}
+	return name, nil
 }
 
 // countRealized returns the number of the given Devices on which the existing VRF, routed EVPNInstance and VRF BGP instance of the RoutingDomain are configured.
@@ -563,14 +750,32 @@ func (r *RoutingDomainReconciler) listDefaultBGPs(ctx context.Context, device *v
 	return bgps, nil
 }
 
-// deleteStaleResources deletes the routing resources controlled by the RoutingDomain that belong to no selected Device.
+// deleteStaleResources deletes the routing resources controlled by the RoutingDomain that are no longer desired.
 // BGP instances and EVPNInstances are deleted first; the VRFs, RoutingPolicies and BGPConfigs they reference are kept
-// until they are gone, since BGP finalization resolves the VRF name from the VRF resource to remove the device config.
+// until they are gone, and PrefixSets/CommunitySets are kept until every RoutingPolicy referencing them is gone.
 func (r *RoutingDomainReconciler) deleteStaleResources(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) error {
 	keep := sets.New[string]()
 	for _, device := range devices {
 		prefix := "routing-" + hash(rd, device)
 		keep.Insert(prefix+"-vrf", prefix+"-evi", prefix+"-direct", prefix+"-bgp")
+		if rule, err := hostRouteRule(rd, device); err == nil && rule != nil {
+			keep.Insert(prefix + "-hostroute")
+			for i := range rule.RoutingPolicy.Template.Spec.Statements {
+				stmt := &rule.RoutingPolicy.Template.Spec.Statements[i]
+				if stmt.Conditions == nil {
+					continue
+				}
+				if stmt.Conditions.MatchPrefixSet != nil {
+					keep.Insert(fmt.Sprintf("%s-host-ps-%d", prefix, stmt.Sequence))
+				}
+				if stmt.Conditions.MatchCommunitySet != nil {
+					keep.Insert(fmt.Sprintf("%s-host-cs-%d", prefix, stmt.Sequence))
+				}
+				if stmt.Conditions.MatchExtendedCommunitySet != nil {
+					keep.Insert(fmt.Sprintf("%s-host-ecs-%d", prefix, stmt.Sequence))
+				}
+			}
+		}
 	}
 
 	inUse := sets.New[string]()
@@ -582,8 +787,13 @@ func (r *RoutingDomainReconciler) deleteStaleResources(ctx context.Context, rd *
 		if bgp.Spec.ProviderConfigRef != nil {
 			inUse.Insert(bgp.Spec.ProviderConfigRef.Name)
 		}
-		if af := bgp.Spec.AddressFamilies; af != nil && af.Ipv4Unicast != nil && af.Ipv4Unicast.RedistributeDirectRoutes != nil {
-			inUse.Insert(af.Ipv4Unicast.RedistributeDirectRoutes.RoutingPolicyRef.Name)
+		if af := bgp.Spec.AddressFamilies; af != nil && af.Ipv4Unicast != nil {
+			if af.Ipv4Unicast.RedistributeDirectRoutes != nil {
+				inUse.Insert(af.Ipv4Unicast.RedistributeDirectRoutes.RoutingPolicyRef.Name)
+			}
+			if af.Ipv4Unicast.RedistributeHostRoutes != nil {
+				inUse.Insert(af.Ipv4Unicast.RedistributeHostRoutes.RoutingPolicyRef.Name)
+			}
 		}
 	}); err != nil {
 		return err
@@ -597,7 +807,36 @@ func (r *RoutingDomainReconciler) deleteStaleResources(ctx context.Context, rd *
 	}
 
 	keep = keep.Union(inUse)
-	for _, list := range []client.ObjectList{&v1alpha1.VRFList{}, &v1alpha1.RoutingPolicyList{}, &nxv1alpha1.BGPConfigList{}} {
+	for _, list := range []client.ObjectList{&v1alpha1.VRFList{}, &nxv1alpha1.BGPConfigList{}} {
+		if err := r.deleteStale(ctx, rd, list, keep, nil); err != nil {
+			return err
+		}
+	}
+
+	inUseSets := sets.New[string]()
+	if err := r.deleteStale(ctx, rd, &v1alpha1.RoutingPolicyList{}, keep, func(obj client.Object) {
+		rp := obj.(*v1alpha1.RoutingPolicy)
+		for i := range rp.Spec.Statements {
+			c := rp.Spec.Statements[i].Conditions
+			if c == nil {
+				continue
+			}
+			if c.MatchPrefixSet != nil {
+				inUseSets.Insert(c.MatchPrefixSet.PrefixSetRef.Name)
+			}
+			if c.MatchCommunitySet != nil {
+				inUseSets.Insert(c.MatchCommunitySet.CommunitySetRef.Name)
+			}
+			if c.MatchExtendedCommunitySet != nil {
+				inUseSets.Insert(c.MatchExtendedCommunitySet.CommunitySetRef.Name)
+			}
+		}
+	}); err != nil {
+		return err
+	}
+
+	keep = keep.Union(inUseSets)
+	for _, list := range []client.ObjectList{&v1alpha1.PrefixSetList{}, &v1alpha1.CommunitySetList{}} {
 		if err := r.deleteStale(ctx, rd, list, keep, nil); err != nil {
 			return err
 		}
@@ -606,7 +845,8 @@ func (r *RoutingDomainReconciler) deleteStaleResources(ctx context.Context, rd *
 }
 
 // deleteStale deletes the objects of the given list kind controlled by the RoutingDomain whose name is not in keep.
-// The optional keepRefs func is called for every stale object, including those already being deleted. The purpose is to track references to other objects that should not be deleted until the stale object is gone.
+// The optional keepRefs func is called for every controlled object, including kept and terminating ones,
+// to track references to other objects that must not be deleted while the referencing object still exists.
 func (r *RoutingDomainReconciler) deleteStale(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, list client.ObjectList, keep sets.Set[string], keepRefs func(client.Object)) error {
 	if err := r.List(ctx, list, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
 		return fmt.Errorf("list %T controlled by RoutingDomain %q: %w", list, rd.Name, err)
@@ -617,11 +857,14 @@ func (r *RoutingDomainReconciler) deleteStale(ctx context.Context, rd *overlayv1
 	}
 	for _, item := range items {
 		obj := item.(client.Object)
-		if !metav1.IsControlledBy(obj, rd) || keep.Has(obj.GetName()) {
+		if !metav1.IsControlledBy(obj, rd) {
 			continue
 		}
 		if keepRefs != nil {
 			keepRefs(obj)
+		}
+		if keep.Has(obj.GetName()) {
+			continue
 		}
 		if obj.GetDeletionTimestamp().IsZero() {
 			uid := obj.GetUID()
@@ -642,9 +885,16 @@ func (r *RoutingDomainReconciler) finalize(ctx context.Context, rd *overlayv1alp
 	if err := r.deleteStaleResources(ctx, rd, nil); err != nil {
 		return false, err
 	}
-	// The VRFs are only deleted once the BGP instances and EVPNInstances referencing them are gone. The VNI is only
-	// released once the VRFs are gone, as a recycled VNI derives the same route target the VRFs still hold on the Device.
-	for _, list := range []client.ObjectList{&v1alpha1.BGPList{}, &v1alpha1.EVPNInstanceList{}, &v1alpha1.VRFList{}} {
+	// Wait for staged deletion to finish: VRFs after BGP/EVPNInstance, PrefixSets/CommunitySets after the
+	// RoutingPolicies referencing them, and the VNI Claim only after VRFs are gone. RoutingPolicies without
+	// sets are not waited for, so deletion does not block on their device-side cleanup.
+	for _, list := range []client.ObjectList{
+		&v1alpha1.BGPList{},
+		&v1alpha1.EVPNInstanceList{},
+		&v1alpha1.VRFList{},
+		&v1alpha1.PrefixSetList{},
+		&v1alpha1.CommunitySetList{},
+	} {
 		if err := r.List(ctx, list, client.InNamespace(rd.Namespace), client.MatchingFields{controllerOwnerUIDKey: string(rd.UID)}); err != nil {
 			return false, fmt.Errorf("list %T controlled by RoutingDomain %q: %w", list, rd.Name, err)
 		}
@@ -685,7 +935,7 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 		return err
 	}
 
-	for _, obj := range []client.Object{&poolv1alpha1.Claim{}, &v1alpha1.VRF{}, &v1alpha1.BGP{}, &v1alpha1.RoutingPolicy{}, &nxv1alpha1.BGPConfig{}} {
+	for _, obj := range []client.Object{&poolv1alpha1.Claim{}, &v1alpha1.VRF{}, &v1alpha1.BGP{}, &v1alpha1.RoutingPolicy{}, &v1alpha1.PrefixSet{}, &v1alpha1.CommunitySet{}, &nxv1alpha1.BGPConfig{}} {
 		if err := mgr.GetFieldIndexer().IndexField(ctx, obj, controllerOwnerUIDKey, func(obj client.Object) []string {
 			owner := metav1.GetControllerOf(obj)
 			if owner == nil {
@@ -705,6 +955,8 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 		Owns(&v1alpha1.VRF{}).
 		Owns(&v1alpha1.BGP{}).
 		Owns(&v1alpha1.RoutingPolicy{}).
+		Owns(&v1alpha1.PrefixSet{}).
+		Owns(&v1alpha1.CommunitySet{}).
 		Owns(&nxv1alpha1.BGPConfig{}).
 		// Watches enqueues RoutingDomains when NetworkAttachments resolve their forwarding context, change InterfaceSelector or start deletion.
 		Watches(

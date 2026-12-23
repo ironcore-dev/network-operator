@@ -299,6 +299,8 @@ var _ = Describe("RoutingDomain Controller", func() {
 			Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.VRF{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 			Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.BGP{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 			Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.RoutingPolicy{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+			Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.PrefixSet{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+			Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.CommunitySet{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 			Expect(k8sClient.DeleteAllOf(ctx, &nxv1alpha1.BGPConfig{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 			for _, interfaceKey := range interfaceKeys {
 				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.Interface{Name: interfaceKey.Name, Namespace: interfaceKey.Namespace}))).To(Succeed())
@@ -483,11 +485,12 @@ var _ = Describe("RoutingDomain Controller", func() {
 			current, err := r.reconcileVNIClaim(ctx, rd, fabric)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(current).NotTo(BeNil())
-			realized, waiting, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, uint64(vni), routeTarget)
+			realized, pendingDeps, conflicts, hostRouteConflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, uint64(vni), routeTarget)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(realized).To(Equal(2))
-			Expect(waiting).To(BeEmpty())
+			Expect(pendingDeps).To(BeEmpty())
 			Expect(conflicts).To(BeEmpty())
+			Expect(hostRouteConflicts).To(BeEmpty())
 			for i, resource := range resources {
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(resource), resource)).To(Succeed())
 				Expect(resource.GetResourceVersion()).To(Equal(versions[i]))
@@ -964,6 +967,374 @@ var _ = Describe("RoutingDomain Controller", func() {
 				evis := &v1alpha1.EVPNInstanceList{}
 				g.Expect(k8sClient.List(ctx, evis, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
 				g.Expect(evis.Items).To(BeEmpty())
+			}).Should(Succeed())
+		})
+
+		It("materializes per-Device host-route redistribution policies, updates them in place, and deletes stale resources", func() {
+			hostPolicy := func(community string, conds *overlayv1alpha1.PolicyConditions) overlayv1alpha1.RoutingPolicy {
+				return overlayv1alpha1.RoutingPolicy{
+					Template: overlayv1alpha1.RoutingPolicyTemplate{
+						Spec: overlayv1alpha1.RoutingPolicySpec{
+							Statements: []overlayv1alpha1.PolicyStatement{{
+								Sequence:   10,
+								Conditions: conds,
+								Actions: overlayv1alpha1.PolicyActions{
+									RouteDisposition: v1alpha1.AcceptRoute,
+									BgpActions: &overlayv1alpha1.BgpActions{
+										SetCommunity: &overlayv1alpha1.SetCommunityAction{
+											Communities: []string{community},
+											Operation:   v1alpha1.CommunityOperationAdd,
+										},
+									},
+								},
+							}},
+						},
+					},
+				}
+			}
+			setRules := func(rules ...overlayv1alpha1.RoutingDomainHostRouteRedistribution) {
+				Eventually(func(g Gomega) {
+					cur := &overlayv1alpha1.RoutingDomain{}
+					g.Expect(k8sClient.Get(ctx, key, cur)).To(Succeed())
+					if len(rules) == 0 {
+						cur.Spec.BGP = nil
+					} else {
+						cur.Spec.BGP = &overlayv1alpha1.RoutingDomainBGPSpec{
+							AddressFamilies: &overlayv1alpha1.RoutingDomainBGPAddressFamilies{
+								Ipv4Unicast: &overlayv1alpha1.RoutingDomainBGPUnicastAddressFamily{RedistributeHostRoutes: rules},
+							},
+						}
+					}
+					g.Expect(k8sClient.Update(ctx, cur)).To(Succeed())
+				}).Should(Succeed())
+			}
+
+			By("Attaching an az-a Device and an az-b Device")
+			Eventually(func(g Gomega) {
+				d := &v1alpha1.Device{}
+				g.Expect(k8sClient.Get(ctx, deviceKey, d)).To(Succeed())
+				d.Labels["zone"] = "az-a"
+				g.Expect(k8sClient.Update(ctx, d)).To(Succeed())
+			}).Should(Succeed())
+			deviceA := &v1alpha1.Device{}
+			Expect(k8sClient.Get(ctx, deviceKey, deviceA)).To(Succeed())
+			deviceB := &v1alpha1.Device{
+				GenerateName: "routing-device-b-", Namespace: key.Namespace,
+				Labels: map[string]string{"routing-fabric": key.Name, "zone": "az-b"},
+				Spec:   deviceA.Spec,
+			}
+			Expect(k8sClient.Create(ctx, deviceB)).To(Succeed())
+			deviceBKey := client.ObjectKeyFromObject(deviceB)
+			deviceKeys = append(deviceKeys, deviceBKey)
+			addDefaultBGP(deviceBKey, "192.0.2.11", 65000)
+			addAttachment(deviceKey, 100)
+			addAttachment(deviceBKey, 100)
+			rd, _ := waitReady(deviceKey.Name, deviceBKey.Name)
+			prefixA := "routing-" + hash(rd, deviceA)
+			prefixB := "routing-" + hash(rd, deviceB)
+			bgpKeyA := client.ObjectKey{Namespace: key.Namespace, Name: prefixA + "-bgp"}
+			bgpKeyB := client.ObjectKey{Namespace: key.Namespace, Name: prefixB + "-bgp"}
+			rpAKey := client.ObjectKey{Namespace: key.Namespace, Name: prefixA + "-hostroute"}
+			rpBKey := client.ObjectKey{Namespace: key.Namespace, Name: prefixB + "-hostroute"}
+			psAKey := client.ObjectKey{Namespace: key.Namespace, Name: prefixA + "-host-ps-10"}
+
+			By("Materializing per-zone policies with the routing-<hash>-hostroute naming convention")
+			prefixCond := &overlayv1alpha1.PolicyConditions{
+				MatchPrefixSet: &overlayv1alpha1.PrefixSetMatchCondition{
+					PrefixSet: overlayv1alpha1.PrefixSet{
+						Template: overlayv1alpha1.PrefixSetTemplate{
+							Spec: overlayv1alpha1.PrefixSetSpec{
+								Entries: []v1alpha1.PrefixEntry{{
+									Sequence:        10,
+									Prefix:          v1alpha1.MustParsePrefix("10.242.224.0/26"),
+									MaskLengthRange: &v1alpha1.MaskLengthRange{Min: 32, Max: 32},
+								}},
+							},
+						},
+					},
+				},
+			}
+			setRules(
+				overlayv1alpha1.RoutingDomainHostRouteRedistribution{
+					DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"zone": "az-a"}},
+					RoutingPolicy:  hostPolicy("54002:1", prefixCond),
+				},
+				overlayv1alpha1.RoutingDomainHostRouteRedistribution{
+					DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"zone": "az-b"}},
+					RoutingPolicy:  hostPolicy("54002:2", nil),
+				},
+			)
+
+			Eventually(func(g Gomega) {
+				bgpA, bgpB := &v1alpha1.BGP{}, &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKeyA, bgpA)).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, bgpKeyB, bgpB)).To(Succeed())
+				g.Expect(bgpA.Spec.AddressFamilies.Ipv4Unicast.RedistributeHostRoutes).To(Equal(&v1alpha1.BGPRedistributeHostRoutes{
+					RoutingPolicyRef: v1alpha1.LocalObjectReference{Name: rpAKey.Name},
+				}))
+				g.Expect(bgpB.Spec.AddressFamilies.Ipv4Unicast.RedistributeHostRoutes).To(Equal(&v1alpha1.BGPRedistributeHostRoutes{
+					RoutingPolicyRef: v1alpha1.LocalObjectReference{Name: rpBKey.Name},
+				}))
+
+				rpA, rpB := &v1alpha1.RoutingPolicy{}, &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, rpAKey, rpA)).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, rpBKey, rpB)).To(Succeed())
+				g.Expect(metav1.IsControlledBy(rpA, rd)).To(BeTrue())
+				g.Expect(rpA.Spec.Name).To(Equal(rpAKey.Name))
+				g.Expect(rpA.Spec.Statements[0].Actions.BgpActions.SetCommunity.Communities).To(Equal([]string{"54002:1"}))
+				g.Expect(rpB.Spec.Statements[0].Actions.BgpActions.SetCommunity.Communities).To(Equal([]string{"54002:2"}))
+				g.Expect(rpB.Spec.Statements[0].Conditions).To(BeNil())
+
+				g.Expect(rpA.Spec.Statements[0].Conditions.MatchPrefixSet.PrefixSetRef.Name).To(Equal(psAKey.Name))
+				psA := &v1alpha1.PrefixSet{}
+				g.Expect(k8sClient.Get(ctx, psAKey, psA)).To(Succeed())
+				g.Expect(metav1.IsControlledBy(psA, rd)).To(BeTrue())
+				g.Expect(psA.Spec.DeviceRef.Name).To(Equal(deviceA.Name))
+
+				csList := &v1alpha1.CommunitySetList{}
+				g.Expect(k8sClient.List(ctx, csList, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: key.Name})).To(Succeed())
+				g.Expect(csList.Items).To(BeEmpty())
+			}).Should(Succeed())
+
+			By("Relabeling device A to az-b updates the policy in place and deletes the unreferenced PrefixSet")
+			Eventually(func(g Gomega) {
+				d := &v1alpha1.Device{}
+				g.Expect(k8sClient.Get(ctx, deviceKey, d)).To(Succeed())
+				d.Labels["zone"] = "az-b"
+				g.Expect(k8sClient.Update(ctx, d)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				rpA := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, rpAKey, rpA)).To(Succeed())
+				g.Expect(rpA.Spec.Statements[0].Actions.BgpActions.SetCommunity.Communities).To(Equal([]string{"54002:2"}))
+				g.Expect(rpA.Spec.Statements[0].Conditions).To(BeNil())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, psAKey, &v1alpha1.PrefixSet{}))).To(BeTrue())
+			}).Should(Succeed())
+
+			By("Dropping redistributeHostRoutes removes the ref from BGP and deletes the host RoutingPolicy")
+			setRules()
+			Eventually(func(g Gomega) {
+				bgpA := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKeyA, bgpA)).To(Succeed())
+				g.Expect(bgpA.Spec.AddressFamilies.Ipv4Unicast.RedistributeHostRoutes).To(BeNil())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, rpAKey, &v1alpha1.RoutingPolicy{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, rpBKey, &v1alpha1.RoutingPolicy{}))).To(BeTrue())
+			}).Should(Succeed())
+		})
+
+		It("keeps a Device matching multiple redistributeHostRoutes entries pending and realizes the others", func() {
+			device := &v1alpha1.Device{}
+			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
+			conflicting := &v1alpha1.Device{
+				GenerateName: "host-route-conflict-device-", Namespace: key.Namespace,
+				Labels: map[string]string{"routing-fabric": key.Name, "role": "leaf"},
+				Spec:   device.Spec,
+			}
+			Expect(k8sClient.Create(ctx, conflicting)).To(Succeed())
+			conflictingKey := client.ObjectKeyFromObject(conflicting)
+			deviceKeys = append(deviceKeys, conflictingKey)
+			addDefaultBGP(conflictingKey, "192.0.2.17", 65000)
+			policy := overlayv1alpha1.RoutingPolicy{
+				Template: overlayv1alpha1.RoutingPolicyTemplate{
+					Spec: overlayv1alpha1.RoutingPolicySpec{
+						Statements: []overlayv1alpha1.PolicyStatement{{
+							Sequence: 10,
+							Actions:  overlayv1alpha1.PolicyActions{RouteDisposition: v1alpha1.AcceptRoute},
+						}},
+					},
+				},
+			}
+			Eventually(func(g Gomega) {
+				cur := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, cur)).To(Succeed())
+				cur.Spec.BGP = &overlayv1alpha1.RoutingDomainBGPSpec{
+					AddressFamilies: &overlayv1alpha1.RoutingDomainBGPAddressFamilies{
+						Ipv4Unicast: &overlayv1alpha1.RoutingDomainBGPUnicastAddressFamily{
+							RedistributeHostRoutes: []overlayv1alpha1.RoutingDomainHostRouteRedistribution{
+								{DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"routing-fabric": key.Name}}, RoutingPolicy: policy},
+								{DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}}, RoutingPolicy: policy},
+							},
+						},
+					},
+				}
+				g.Expect(k8sClient.Update(ctx, cur)).To(Succeed())
+			}).Should(Succeed())
+			addAttachment(deviceKey, 100)
+			addAttachment(conflictingKey, 101)
+
+			rd := &overlayv1alpha1.RoutingDomain{}
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", evpnv1alpha1.RealizedCondition),
+					HaveField("Message", ContainSubstring("multiple or invalid redistributeHostRoutes entries match Devices: "+conflicting.Name)),
+				)))
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-bgp"}, bgp)).To(Succeed())
+				g.Expect(bgp.Spec.AddressFamilies.Ipv4Unicast.RedistributeHostRoutes).NotTo(BeNil())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, conflicting) + "-bgp"}, &v1alpha1.BGP{}))).To(BeTrue())
+			}).Should(Succeed())
+
+			By("Reconciling the Device once it matches a single entry")
+			Eventually(func(g Gomega) {
+				d := &v1alpha1.Device{}
+				g.Expect(k8sClient.Get(ctx, conflictingKey, d)).To(Succeed())
+				delete(d.Labels, "role")
+				g.Expect(k8sClient.Update(ctx, d)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, rd)).To(Succeed())
+				g.Expect(rd.Status.Conditions).NotTo(ContainElement(HaveField("Message", ContainSubstring("redistributeHostRoutes"))))
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, conflicting) + "-bgp"}, &v1alpha1.BGP{})).To(Succeed())
+			}).Should(Succeed())
+		})
+
+		It("deletes host-route policies and sets in dependency order on deletion", func() {
+			Eventually(func(g Gomega) {
+				cur := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, key, cur)).To(Succeed())
+				cur.Spec.BGP = &overlayv1alpha1.RoutingDomainBGPSpec{
+					AddressFamilies: &overlayv1alpha1.RoutingDomainBGPAddressFamilies{
+						Ipv4Unicast: &overlayv1alpha1.RoutingDomainBGPUnicastAddressFamily{
+							RedistributeHostRoutes: []overlayv1alpha1.RoutingDomainHostRouteRedistribution{{
+								DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"routing-fabric": key.Name}},
+								RoutingPolicy: overlayv1alpha1.RoutingPolicy{
+									Template: overlayv1alpha1.RoutingPolicyTemplate{
+										Spec: overlayv1alpha1.RoutingPolicySpec{
+											Statements: []overlayv1alpha1.PolicyStatement{{
+												Sequence: 10,
+												Conditions: &overlayv1alpha1.PolicyConditions{
+													MatchPrefixSet: &overlayv1alpha1.PrefixSetMatchCondition{
+														PrefixSet: overlayv1alpha1.PrefixSet{
+															Template: overlayv1alpha1.PrefixSetTemplate{
+																Spec: overlayv1alpha1.PrefixSetSpec{
+																	Entries: []v1alpha1.PrefixEntry{{Sequence: 10, Prefix: v1alpha1.MustParsePrefix("10.242.224.0/26")}},
+																},
+															},
+														},
+													},
+													MatchCommunitySet: &overlayv1alpha1.CommunitySetMatchCondition{
+														CommunitySet: overlayv1alpha1.CommunitySet{
+															Template: overlayv1alpha1.CommunitySetTemplate{
+																Spec: overlayv1alpha1.CommunitySetSpec{
+																	Members: []v1alpha1.CommunityMember{{Sequence: 10, Regex: "_54002:1_"}},
+																},
+															},
+														},
+													},
+													MatchExtendedCommunitySet: &overlayv1alpha1.CommunitySetMatchCondition{
+														CommunitySet: overlayv1alpha1.CommunitySet{
+															Template: overlayv1alpha1.CommunitySetTemplate{
+																Spec: overlayv1alpha1.CommunitySetSpec{
+																	Members: []v1alpha1.CommunityMember{{Sequence: 10, Regex: "_65000:100_"}},
+																},
+															},
+														},
+														MatchSetOption: v1alpha1.MatchSetOptionAll,
+													},
+												},
+												Actions: overlayv1alpha1.PolicyActions{RouteDisposition: v1alpha1.AcceptRoute},
+											}},
+										},
+									},
+								},
+							}},
+						},
+					},
+				}
+				g.Expect(k8sClient.Update(ctx, cur)).To(Succeed())
+			}).Should(Succeed())
+			addAttachment(deviceKey, 100)
+			rd, _ := waitReady(deviceKey.Name)
+			device := &v1alpha1.Device{}
+			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
+			bgpKey := client.ObjectKey{Namespace: key.Namespace, Name: "routing-" + hash(rd, device) + "-bgp"}
+
+			var rpKey, psKey, csStdKey, csExtKey client.ObjectKey
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				g.Expect(bgp.Spec.AddressFamilies.Ipv4Unicast.RedistributeHostRoutes).NotTo(BeNil())
+				rpKey = client.ObjectKey{Namespace: key.Namespace, Name: bgp.Spec.AddressFamilies.Ipv4Unicast.RedistributeHostRoutes.RoutingPolicyRef.Name}
+				rp := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, rpKey, rp)).To(Succeed())
+				c := rp.Spec.Statements[0].Conditions
+				psKey = client.ObjectKey{Namespace: key.Namespace, Name: c.MatchPrefixSet.PrefixSetRef.Name}
+				csStdKey = client.ObjectKey{Namespace: key.Namespace, Name: c.MatchCommunitySet.CommunitySetRef.Name}
+				csExtKey = client.ObjectKey{Namespace: key.Namespace, Name: c.MatchExtendedCommunitySet.CommunitySetRef.Name}
+				csStd, csExt := &v1alpha1.CommunitySet{}, &v1alpha1.CommunitySet{}
+				g.Expect(k8sClient.Get(ctx, psKey, &v1alpha1.PrefixSet{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, csStdKey, csStd)).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, csExtKey, csExt)).To(Succeed())
+				g.Expect(csStd.Spec.Type).To(Equal(v1alpha1.CommunitySetTypeStandard))
+				g.Expect(csExt.Spec.Type).To(Equal(v1alpha1.CommunitySetTypeExtended))
+			}).Should(Succeed())
+
+			By("Holding BGP and RoutingPolicy with finalizers, then deleting the RoutingDomain")
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				controllerutil.AddFinalizer(bgp, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, bgp)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				rp := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, rpKey, rp)).To(Succeed())
+				controllerutil.AddFinalizer(rp, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, rp)).To(Succeed())
+			}).Should(Succeed())
+			Expect(k8sClient.Delete(ctx, rd)).To(Succeed())
+
+			By("Keeping RoutingPolicy and sets while BGP is terminating")
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				g.Expect(bgp.DeletionTimestamp.IsZero()).To(BeFalse())
+			}).Should(Succeed())
+			Consistently(func(g Gomega) {
+				for _, pair := range []struct {
+					key client.ObjectKey
+					obj client.Object
+				}{{rpKey, &v1alpha1.RoutingPolicy{}}, {psKey, &v1alpha1.PrefixSet{}}, {csStdKey, &v1alpha1.CommunitySet{}}, {csExtKey, &v1alpha1.CommunitySet{}}} {
+					g.Expect(k8sClient.Get(ctx, pair.key, pair.obj)).To(Succeed())
+					g.Expect(pair.obj.GetDeletionTimestamp().IsZero()).To(BeTrue())
+				}
+			}, "2s").Should(Succeed())
+
+			By("Keeping sets while RoutingPolicy is terminating after BGP is gone")
+			Eventually(func(g Gomega) {
+				bgp := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, bgpKey, bgp)).To(Succeed())
+				controllerutil.RemoveFinalizer(bgp, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, bgp)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				rp := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, rpKey, rp)).To(Succeed())
+				g.Expect(rp.DeletionTimestamp.IsZero()).To(BeFalse())
+			}).Should(Succeed())
+			Consistently(func(g Gomega) {
+				for _, pair := range []struct {
+					key client.ObjectKey
+					obj client.Object
+				}{{psKey, &v1alpha1.PrefixSet{}}, {csStdKey, &v1alpha1.CommunitySet{}}, {csExtKey, &v1alpha1.CommunitySet{}}} {
+					g.Expect(k8sClient.Get(ctx, pair.key, pair.obj)).To(Succeed())
+					g.Expect(pair.obj.GetDeletionTimestamp().IsZero()).To(BeTrue())
+				}
+			}, "2s").Should(Succeed())
+
+			By("Deleting sets and finalizing the RoutingDomain once RoutingPolicy is gone")
+			Eventually(func(g Gomega) {
+				rp := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, rpKey, rp)).To(Succeed())
+				controllerutil.RemoveFinalizer(rp, "test.wireapi.dev/hold")
+				g.Expect(k8sClient.Update(ctx, rp)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, psKey, &v1alpha1.PrefixSet{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, csStdKey, &v1alpha1.CommunitySet{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, csExtKey, &v1alpha1.CommunitySet{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &overlayv1alpha1.RoutingDomain{}))).To(BeTrue())
 			}).Should(Succeed())
 		})
 	})
