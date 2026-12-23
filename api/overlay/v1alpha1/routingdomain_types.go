@@ -16,6 +16,46 @@ type RoutingDomainSpec struct {
 	// +kubebuilder:validation:MaxLength=32
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Name is immutable"
 	Name string `json:"name"`
+
+	// bgp configures the VRF-scoped BGP instances generated for this RoutingDomain.
+	// +optional
+	BGP *RoutingDomainBGPSpec `json:"bgp,omitempty"`
+}
+
+// RoutingDomainBGPSpec defines settings for the VRF-scoped BGP instances of a RoutingDomain.
+type RoutingDomainBGPSpec struct {
+	// addressFamilies configures address-family-specific settings for the VRF-scoped BGP instances.
+	// +optional
+	AddressFamilies *RoutingDomainBGPAddressFamilies `json:"addressFamilies,omitempty"`
+}
+
+// RoutingDomainBGPAddressFamilies configures address-family-specific BGP settings for a RoutingDomain.
+type RoutingDomainBGPAddressFamilies struct {
+	// ipv4Unicast configures IPv4 unicast settings for the VRF-scoped BGP instances.
+	// +optional
+	Ipv4Unicast *RoutingDomainBGPUnicastAddressFamily `json:"ipv4Unicast,omitempty"`
+}
+
+// RoutingDomainBGPUnicastAddressFamily defines unicast address family settings for a RoutingDomain's BGP instances.
+type RoutingDomainBGPUnicastAddressFamily struct {
+	// redistributeHostRoutes redistributes locally learned host routes (ARP/ND) into this
+	// address family on the selected Devices. At most one entry's deviceSelector may match a given Device.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	RedistributeHostRoutes []RoutingDomainHostRouteRedistribution `json:"redistributeHostRoutes"`
+}
+
+// RoutingDomainHostRouteRedistribution associates a host-route redistribution policy with a set of Devices.
+type RoutingDomainHostRouteRedistribution struct {
+	// deviceSelector selects the Devices this entry applies to.
+	// +required
+	DeviceSelector metav1.LabelSelector `json:"deviceSelector"`
+
+	// routingPolicy is the policy applied to the redistributed host routes.
+	// +required
+	RoutingPolicy RoutingPolicy `json:"routingPolicy"`
 }
 
 // RoutingDomainStatus defines the observed state of RoutingDomain.

@@ -23,3 +23,69 @@ metadata:
   name: routingdomain-static-vni-sample
 spec:
   name: routingdomain-static-vni-sample
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: RoutingDomain
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: routingdomain-host-routes-sample
+spec:
+  name: routingdomain-host-routes-sample
+  bgp:
+    addressFamilies:
+      ipv4Unicast:
+        redistributeHostRoutes:
+          - deviceSelector:
+              matchLabels:
+                topology.kubernetes.io/zone: az-a
+            routingPolicy:
+              template:
+                spec:
+                  statements:
+                    - sequence: 10
+                      conditions:
+                        matchPrefixSet:
+                          prefixSet:
+                            template:
+                              spec:
+                                entries:
+                                  - sequence: 10
+                                    prefix: 10.242.224.0/26
+                                    maskLengthRange:
+                                      min: 32
+                                      max: 32
+                      actions:
+                        routeDisposition: AcceptRoute
+                        bgpActions:
+                          setCommunity:
+                            communities:
+                              - "54002:1"
+                            operation: Add
+          - deviceSelector:
+              matchLabels:
+                topology.kubernetes.io/zone: az-b
+            routingPolicy:
+              template:
+                spec:
+                  statements:
+                    - sequence: 10
+                      conditions:
+                        matchPrefixSet:
+                          prefixSet:
+                            template:
+                              spec:
+                                entries:
+                                  - sequence: 10
+                                    prefix: 10.242.224.0/26
+                                    maskLengthRange:
+                                      min: 32
+                                      max: 32
+                      actions:
+                        routeDisposition: AcceptRoute
+                        bgpActions:
+                          setCommunity:
+                            communities:
+                              - "54002:2"
+                            operation: Add

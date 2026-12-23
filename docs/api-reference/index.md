@@ -2099,6 +2099,54 @@ RoutingDomain is the Schema for the routingdomains API
 | `status` _[RoutingDomainStatus](#routingdomainstatus)_ | status defines the observed state of RoutingDomain |  | Optional: \{\} <br /> |
 
 
+#### RoutingDomainBGPAddressFamilies
+
+
+
+RoutingDomainBGPAddressFamilies configures address-family-specific BGP settings for a RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomainBGPSpec](#routingdomainbgpspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `ipv4Unicast` _[RoutingDomainBGPUnicastAddressFamily](#routingdomainbgpunicastaddressfamily)_ | ipv4Unicast configures IPv4 unicast settings for the VRF-scoped BGP instances. |  | Optional: \{\} <br /> |
+
+
+#### RoutingDomainBGPSpec
+
+
+
+RoutingDomainBGPSpec defines settings for the VRF-scoped BGP instances of a RoutingDomain.
+
+
+
+_Appears in:_
+- [RoutingDomainSpec](#routingdomainspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `addressFamilies` _[RoutingDomainBGPAddressFamilies](#routingdomainbgpaddressfamilies)_ | addressFamilies configures address-family-specific settings for the VRF-scoped BGP instances. |  | Optional: \{\} <br /> |
+
+
+#### RoutingDomainBGPUnicastAddressFamily
+
+
+
+RoutingDomainBGPUnicastAddressFamily defines unicast address family settings for a RoutingDomain's BGP instances.
+
+
+
+_Appears in:_
+- [RoutingDomainBGPAddressFamilies](#routingdomainbgpaddressfamilies)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `redistributeHostRoutes` _[RoutingDomainHostRouteRedistribution](#routingdomainhostrouteredistribution) array_ | redistributeHostRoutes redistributes locally learned host routes (ARP/ND) into this<br />address family on the selected Devices. At most one entry's deviceSelector may match a given Device. |  | MaxItems: 16 <br />MinItems: 1 <br />Optional: \{\} <br /> |
+
+
 #### RoutingDomainEncapsulation
 
 
@@ -2133,6 +2181,23 @@ _Appears in:_
 | `VXLAN` | RoutingDomainEncapsulationTypeVXLAN uses VXLAN with an L3 VNI.<br /> |
 
 
+#### RoutingDomainHostRouteRedistribution
+
+
+
+RoutingDomainHostRouteRedistribution associates a host-route redistribution policy with a set of Devices.
+
+
+
+_Appears in:_
+- [RoutingDomainBGPUnicastAddressFamily](#routingdomainbgpunicastaddressfamily)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `deviceSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | deviceSelector selects the Devices this entry applies to. |  | Required: \{\} <br /> |
+| `routingPolicy` _[RoutingPolicy](#routingpolicy)_ | routingPolicy is the policy applied to the redistributed host routes. |  | Required: \{\} <br /> |
+
+
 #### RoutingDomainSpec
 
 
@@ -2147,6 +2212,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `name` _string_ | name of the VRF created for the RoutingDomain. |  | MaxLength: 32 <br />MinLength: 1 <br />Required: \{\} <br /> |
+| `bgp` _[RoutingDomainBGPSpec](#routingdomainbgpspec)_ | bgp configures the VRF-scoped BGP instances generated for this RoutingDomain. |  | Optional: \{\} <br /> |
 
 
 #### RoutingDomainStatus
@@ -2178,6 +2244,7 @@ _Appears in:_
 
 _Appears in:_
 - [BGPPeerAddressFamily](#bgppeeraddressfamily)
+- [RoutingDomainHostRouteRedistribution](#routingdomainhostrouteredistribution)
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
