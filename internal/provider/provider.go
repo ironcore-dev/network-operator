@@ -528,6 +528,10 @@ type EnsureBGPRequest struct {
 	// RoutingPolicy to apply when redistributing static routes.
 	// Absent key means no redistribution is configured for that family.
 	RedistributeStaticRoutePolicies map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy
+	// RedistributeHostRoutePolicies maps each address family to the resolved
+	// RoutingPolicy to apply when redistributing locally learned host routes.
+	// Absent key means no redistribution is configured for that family.
+	RedistributeHostRoutePolicies map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy
 
 	// AggregateAttributeMaps holds the attribute-map RoutingPolicy for each aggregate
 	// address, keyed by address family and then by aggregate prefix. An absent prefix

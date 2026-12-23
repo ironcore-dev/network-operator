@@ -186,6 +186,7 @@ type RtLeakProto string
 const (
 	RtLeakProtoStatic RtLeakProto = "static"
 	RtLeakProtoDirect RtLeakProto = "direct"
+	RtLeakProtoHMM    RtLeakProto = "hmm"
 )
 
 // interLeakNone is the value used for the asn and inst keys of an InterLeakP

@@ -52,6 +52,12 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 		}
 		afiSafis = &BGPAfiSafis{}
 		if af.Ipv4Unicast != nil {
+			if af.Ipv4Unicast.RedistributeHostRoutes != nil {
+				return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
+					Field:       "spec.addressFamilies.ipv4Unicast.redistributeHostRoutes",
+					Description: "openconfig provider does not support host route redistribution",
+				})
+			}
 			safi := &BGPAfiSafi{
 				AfiSafiName: BGPAfiSafiTypeIPv4Unicast,
 				Config: &BGPAfiSafiConfig{
@@ -77,6 +83,12 @@ func (p *Provider) EnsureBGP(ctx context.Context, req *provider.EnsureBGPRequest
 			afiSafis.AfiSafi.Set(safi)
 		}
 		if af.Ipv6Unicast != nil {
+			if af.Ipv6Unicast.RedistributeHostRoutes != nil {
+				return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
+					Field:       "spec.addressFamilies.ipv6Unicast.redistributeHostRoutes",
+					Description: "openconfig provider does not support host route redistribution",
+				})
+			}
 			safi := &BGPAfiSafi{
 				AfiSafiName: BGPAfiSafiTypeIPv6Unicast,
 				Config: &BGPAfiSafiConfig{

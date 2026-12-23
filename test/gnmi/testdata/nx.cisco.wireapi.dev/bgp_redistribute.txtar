@@ -13,6 +13,21 @@ spec:
       actions:
         routeDisposition: AcceptRoute
 
+-- routingpolicies/redist-hmm --
+apiVersion: wireapi.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: redist-hmm
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: REDIST_HMM
+  statements:
+    - sequence: 10
+      actions:
+        routeDisposition: AcceptRoute
+
 -- bgps/rdst-bgp --
 apiVersion: wireapi.dev/v1alpha1
 kind: BGP
@@ -33,12 +48,55 @@ spec:
       redistributeStaticRoutes:
         routingPolicyRef:
           name: redist
+      redistributeHostRoutes:
+        routingPolicyRef:
+          name: redist-hmm
+    ipv6Unicast:
+      enabled: true
+      redistributeHostRoutes:
+        routingPolicyRef:
+          name: redist-hmm
 
 -- state/preload --
 {
   "System": {
     "procsys-items": {
       "bootTime": "1700000000"
+    },
+    "bgp-items": {
+      "inst-items": {
+        "adminSt": "enabled",
+        "asn": "65000",
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "rtrId": "10.0.0.1",
+              "af-items": {
+                "DomAf-list": [
+                  {
+                    "type": "ipv4-ucast",
+                    "interleak-items": {
+                      "InterLeakP-list": [
+                        {"asn": "none", "inst": "UNDERLAY", "proto": "ospf", "rtMap": "UNMANAGED"}
+                      ]
+                    }
+                  },
+                  {
+                    "type": "ipv6-ucast",
+                    "interleak-items": {
+                      "InterLeakP-list": [
+                        {"asn": "none", "inst": "none", "proto": "static", "rtMap": "OLD_STATIC"},
+                        {"asn": "none", "inst": "none", "proto": "hmm", "rtMap": "OLD_HMM"}
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
     }
   }
 }
@@ -63,6 +121,17 @@ spec:
         "Rule-list": [
           {
             "name": "REDIST",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "action": "permit",
+                  "order": 10
+                }
+              ]
+            }
+          },
+          {
+            "name": "REDIST_HMM",
             "ent-items": {
               "Entry-list": [
                 {
@@ -113,6 +182,35 @@ spec:
                           "inst": "none",
                           "proto": "static",
                           "rtMap": "REDIST"
+                        },
+                        {
+                          "asn": "none",
+                          "inst": "none",
+                          "proto": "hmm",
+                          "rtMap": "REDIST_HMM"
+                        },
+                        {
+                          "asn": "none",
+                          "inst": "UNDERLAY",
+                          "proto": "ospf",
+                          "rtMap": "UNMANAGED"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "maxEcmp": 1,
+                    "maxExtEcmp": 1,
+                    "exportGwIp": "disabled",
+                    "advertL2vpnEvpn": "disabled",
+                    "type": "ipv6-ucast",
+                    "interleak-items": {
+                      "InterLeakP-list": [
+                        {
+                          "asn": "none",
+                          "inst": "none",
+                          "proto": "hmm",
+                          "rtMap": "REDIST_HMM"
                         }
                       ]
                     }

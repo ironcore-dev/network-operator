@@ -141,6 +141,13 @@ type BGPUnicastAddressFamily struct {
 	// this BGP address family.
 	// +optional
 	RedistributeStaticRoutes *BGPRedistributeStaticRoutes `json:"redistributeStaticRoutes,omitempty"`
+
+	// RedistributeHostRoutes controls redistribution of locally learned host routes
+	// (/32 or /128 routes derived from ARP/ND entries on attached subnets) into this
+	// BGP address family. Support is provider-dependent.
+	// +optional
+	RedistributeHostRoutes *BGPRedistributeHostRoutes `json:"redistributeHostRoutes,omitempty"`
+
 	// AggregateAddresses configures BGP aggregate-address entries for this address family.
 	// Each entry summarizes a group of more-specific prefixes into a single advertisement.
 	// +optional
@@ -158,6 +165,14 @@ type BGPRedistributeDirectRoutes struct {
 // BGPRedistributeStaticRoutes configures redistribution of static routes into
 // a BGP address family.
 type BGPRedistributeStaticRoutes struct {
+	// RoutingPolicyRef references a RoutingPolicy to apply during redistribution.
+	// +required
+	RoutingPolicyRef LocalObjectReference `json:"routingPolicyRef"`
+}
+
+// BGPRedistributeHostRoutes configures redistribution of locally learned host
+// routes into a BGP address family.
+type BGPRedistributeHostRoutes struct {
 	// RoutingPolicyRef references a RoutingPolicy to apply during redistribution.
 	// +required
 	RoutingPolicyRef LocalObjectReference `json:"routingPolicyRef"`

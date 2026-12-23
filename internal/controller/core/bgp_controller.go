@@ -267,6 +267,9 @@ func (r *BGPReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager) 
 			if af.RedistributeStaticRoutes != nil {
 				names = append(names, af.RedistributeStaticRoutes.RoutingPolicyRef.Name)
 			}
+			if af.RedistributeHostRoutes != nil {
+				names = append(names, af.RedistributeHostRoutes.RoutingPolicyRef.Name)
+			}
 
 			for _, aggAddr := range af.AggregateAddresses {
 				if aggAddr.AttributeMap != nil {
@@ -377,7 +380,7 @@ func (r *BGPReconciler) reconcile(ctx context.Context, s *bgpScope) (reterr erro
 		}
 	}
 
-	var redistDirectPolicies, redistStaticPolicies map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy
+	var redistDirectPolicies, redistStaticPolicies, redistHostPolicies map[v1alpha1.BGPAddressFamilyType]*v1alpha1.RoutingPolicy
 	var aggregateAttributeMaps map[v1alpha1.BGPAddressFamilyType]map[string]*v1alpha1.RoutingPolicy
 	if s.BGP.Spec.AddressFamilies != nil {
 		redistDirectPolicies, err = r.reconcileRedistributePolicies(ctx, s.BGP, s.Device,
@@ -396,6 +399,16 @@ func (r *BGPReconciler) reconcile(ctx context.Context, s *bgpScope) (reterr erro
 					return nil
 				}
 				return &af.RedistributeStaticRoutes.RoutingPolicyRef
+			})
+		if err != nil {
+			return err
+		}
+		redistHostPolicies, err = r.reconcileRedistributePolicies(ctx, s.BGP, s.Device,
+			func(af *v1alpha1.BGPUnicastAddressFamily) *v1alpha1.LocalObjectReference {
+				if af.RedistributeHostRoutes == nil {
+					return nil
+				}
+				return &af.RedistributeHostRoutes.RoutingPolicyRef
 			})
 		if err != nil {
 			return err
@@ -423,6 +436,7 @@ func (r *BGPReconciler) reconcile(ctx context.Context, s *bgpScope) (reterr erro
 		VRF:                             vrf,
 		RedistributeDirectRoutePolicies: redistDirectPolicies,
 		RedistributeStaticRoutePolicies: redistStaticPolicies,
+		RedistributeHostRoutePolicies:   redistHostPolicies,
 		AggregateAttributeMaps:          aggregateAttributeMaps,
 	})
 	cond := conditions.FromError(err)
