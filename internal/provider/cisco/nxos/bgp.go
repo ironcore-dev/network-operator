@@ -241,6 +241,14 @@ func (l *BGPInterLeakP) XPath() string {
 	return "System/bgp-items/inst-items/dom-items/Dom-list[name=" + l.VRFName + "]/af-items/DomAf-list[type=" + string(l.AFType) + "]/interleak-items/InterLeakP-list[proto=" + string(l.Proto) + "][inst=" + l.Inst + "][asn=" + l.Asn + "]"
 }
 
+// UnmarshalJSON resets InterLeakP before decoding so a device GET that omits
+// rtMap (NX-OS DME returns only key leaves on individual InterLeakP-list item
+// paths) does not inherit the desired RtMap from gnmiext's pre-populated copy.
+func (l *BGPInterLeakP) UnmarshalJSON(data []byte) error {
+	l.InterLeakP = InterLeakP{}
+	return json.Unmarshal(data, &l.InterLeakP)
+}
+
 // bgpManagedRtLeakProtos are owned by the BGP API in enabled address families.
 // Missing entries are removed even if configured manually; other protocols are preserved.
 var bgpManagedRtLeakProtos = []RtLeakProto{RtLeakProtoDirect, RtLeakProtoStatic, RtLeakProtoHMM}

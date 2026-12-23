@@ -295,4 +295,14 @@ func TestBGPInterLeakPIdempotent(t *testing.T) {
 	if !reflect.DeepEqual(want, &got) {
 		t.Errorf("desired entry %+v differs from device entry %+v, every reconcile would send a Set", want, &got)
 	}
+
+	// NX-OS DME omits rtMap when queried at an individual InterLeakP-list item XPath.
+	// UnmarshalJSON must clear the pre-populated RtMap so in-place rtMap updates are not skipped.
+	gotKeyOnly := *want
+	if err := json.Unmarshal([]byte(`{"asn":"none","inst":"none","proto":"hmm"}`), &gotKeyOnly); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if reflect.DeepEqual(want, &gotKeyOnly) {
+		t.Errorf("key-only device GET matched desired entry %+v; in-place rtMap update would be skipped", want)
+	}
 }

@@ -143,8 +143,8 @@ type BGPUnicastAddressFamily struct {
 	RedistributeStaticRoutes *BGPRedistributeStaticRoutes `json:"redistributeStaticRoutes,omitempty"`
 
 	// RedistributeHostRoutes controls redistribution of locally learned host routes
-	// (e.g. ARP/ND-learned /32 or /128 host mobility routes such as Cisco NX-OS HMM
-	// or Arista EOS attached-host) into this BGP address family. Support is provider-dependent.
+	// (/32 or /128 routes derived from ARP/ND entries on attached subnets) into this
+	// BGP address family. Support is provider-dependent.
 	// +optional
 	RedistributeHostRoutes *BGPRedistributeHostRoutes `json:"redistributeHostRoutes,omitempty"`
 
