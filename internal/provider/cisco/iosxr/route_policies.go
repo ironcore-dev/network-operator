@@ -152,7 +152,7 @@ func (al *Actions) String() string {
 	return sb.String()
 }
 
-func NewActions(actions v1alpha1.PolicyActions) (Actions, error) {
+func NewActions(actions provider.PolicyActions) (Actions, error) {
 	var result Actions
 	if actions.BgpActions != nil && actions.BgpActions.SetNextHop != nil {
 		return result, apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
@@ -162,15 +162,19 @@ func NewActions(actions v1alpha1.PolicyActions) (Actions, error) {
 	}
 
 	if actions.BgpActions != nil && actions.BgpActions.SetCommunity != nil {
-		result.Actions = append(result.Actions, &CommAction{
-			Values: actions.BgpActions.SetCommunity.Communities,
-		})
+		values, err := actions.BgpActions.SetCommunity.Values("spec.statements[].actions.bgpActions.setCommunity.communitySetRef")
+		if err != nil {
+			return result, err
+		}
+		result.Actions = append(result.Actions, &CommAction{Values: values})
 	}
 
 	if actions.BgpActions != nil && actions.BgpActions.SetExtCommunity != nil {
-		result.Actions = append(result.Actions, &ExtCommAction{
-			Values: actions.BgpActions.SetExtCommunity.Communities,
-		})
+		values, err := actions.BgpActions.SetExtCommunity.Values("spec.statements[].actions.bgpActions.setExtCommunity.communitySetRef")
+		if err != nil {
+			return result, err
+		}
+		result.Actions = append(result.Actions, &ExtCommAction{Values: values})
 	}
 
 	if actions.BgpActions != nil && actions.BgpActions.SetASPath != nil {

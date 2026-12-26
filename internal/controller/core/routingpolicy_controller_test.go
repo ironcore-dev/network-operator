@@ -183,10 +183,10 @@ var _ = Describe("RoutingPolicy Controller", func() {
 								RouteDisposition: v1alpha1.AcceptRoute,
 								BgpActions: &v1alpha1.BgpActions{
 									SetCommunity: &v1alpha1.SetCommunityAction{
-										Communities: []string{"65137:100", "65137:200"},
+										Communities: []string{"65137:100", "65137:200"}, //nolint:staticcheck // covers the deprecated inline communities
 									},
 									SetExtCommunity: &v1alpha1.SetExtCommunityAction{
-										Communities: []string{"65137:100"},
+										Communities: []string{"65137:100"}, //nolint:staticcheck // covers the deprecated inline communities
 									},
 								},
 							},
@@ -948,6 +948,118 @@ var _ = Describe("RoutingPolicy Controller", func() {
 			By("Verifying the RoutingPolicy remains configured in the provider")
 			Eventually(func(g Gomega) {
 				g.Expect(testDevices.StateFor(device.Name).RoutingPolicies.Has(name)).To(BeTrue(), "Provider should still have RoutingPolicy configured")
+			}).Should(Succeed())
+		})
+
+		It("Should reconcile a SetCommunity action once its referenced CommunitySet is created", func() {
+			By("Creating a RoutingPolicy whose SetCommunity action references a not yet existing CommunitySet")
+			rp := &v1alpha1.RoutingPolicy{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.RoutingPolicySpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Name:      name,
+					Statements: []v1alpha1.PolicyStatement{
+						{
+							Sequence: 10,
+							Actions: v1alpha1.PolicyActions{
+								RouteDisposition: v1alpha1.AcceptRoute,
+								BgpActions: &v1alpha1.BgpActions{
+									SetCommunity: &v1alpha1.SetCommunityAction{
+										CommunitySetRef: &v1alpha1.LocalObjectReference{Name: name},
+										Operation:       v1alpha1.CommunityOperationAdd,
+									},
+								},
+							},
+						},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, rp)).To(Succeed())
+
+			By("Verifying the controller sets CommunitySet not found status")
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				g.Expect(resource.Status.Conditions).NotTo(BeEmpty())
+				g.Expect(resource.Status.Conditions[0].Type).To(Equal(v1alpha1.ReadyCondition))
+				g.Expect(resource.Status.Conditions[0].Status).To(Equal(metav1.ConditionFalse))
+				g.Expect(resource.Status.Conditions[0].Reason).To(Equal(v1alpha1.CommunitySetNotFoundReason))
+			}).Should(Succeed())
+
+			By("Creating the referenced CommunitySet")
+			cs := &v1alpha1.CommunitySet{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.CommunitySetSpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Name:      "CS-TAG",
+					Type:      v1alpha1.CommunitySetTypeStandard,
+					Members:   []v1alpha1.CommunityMember{{Sequence: 10, Regex: "65137:100"}},
+				},
+			}
+			Expect(k8sClient.Create(ctx, cs)).To(Succeed())
+
+			By("Verifying the RoutingPolicy is reconciled again and becomes Ready")
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				g.Expect(resource.Status.Conditions[0].Type).To(Equal(v1alpha1.ReadyCondition))
+				g.Expect(resource.Status.Conditions[0].Status).To(Equal(metav1.ConditionTrue))
+			}).Should(Succeed())
+
+			By("Verifying the RoutingPolicy is configured in the provider")
+			Eventually(func(g Gomega) {
+				g.Expect(testDevices.StateFor(device.Name).RoutingPolicies.Has(name)).To(BeTrue(), "Provider should have RoutingPolicy configured")
+			}).Should(Succeed())
+		})
+
+		It("Should handle CommunitySet type Standard used for SetExtCommunity action", func() {
+			By("Creating a Standard CommunitySet resource")
+			cs := &v1alpha1.CommunitySet{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.CommunitySetSpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Name:      "CS-TAG",
+					Type:      v1alpha1.CommunitySetTypeStandard,
+					Members:   []v1alpha1.CommunityMember{{Sequence: 10, Regex: "65137:100"}},
+				},
+			}
+			Expect(k8sClient.Create(ctx, cs)).To(Succeed())
+
+			By("Creating a RoutingPolicy whose SetExtCommunity action references the Standard CommunitySet")
+			rp := &v1alpha1.RoutingPolicy{
+				Name:      name,
+				Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.RoutingPolicySpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Name:      name,
+					Statements: []v1alpha1.PolicyStatement{
+						{
+							Sequence: 10,
+							Actions: v1alpha1.PolicyActions{
+								RouteDisposition: v1alpha1.AcceptRoute,
+								BgpActions: &v1alpha1.BgpActions{
+									SetExtCommunity: &v1alpha1.SetExtCommunityAction{
+										CommunitySetRef: &v1alpha1.LocalObjectReference{Name: name},
+									},
+								},
+							},
+						},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, rp)).To(Succeed())
+
+			By("Verifying the controller sets CommunitySet invalid status")
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				g.Expect(resource.Status.Conditions).NotTo(BeEmpty())
+				g.Expect(resource.Status.Conditions[0].Type).To(Equal(v1alpha1.ReadyCondition))
+				g.Expect(resource.Status.Conditions[0].Status).To(Equal(metav1.ConditionFalse))
+				g.Expect(resource.Status.Conditions[0].Reason).To(Equal(v1alpha1.InvalidCommunitySetTypeReason))
 			}).Should(Succeed())
 		})
 	})

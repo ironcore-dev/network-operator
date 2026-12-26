@@ -20,13 +20,12 @@ spec:
         routeDisposition: AcceptRoute
         bgpActions:
           setCommunity:
-            communities:
-              - "65137:100"
-              - "65137:200"
+            communitySetRef:
+              name: internal-communities
             operation: Add
           setExtCommunity:
-            communities:
-              - "65137:100"
+            communitySetRef:
+              name: internal-extcommunities
             operation: Replace
     - sequence: 20
       conditions:
@@ -37,8 +36,8 @@ spec:
         routeDisposition: AcceptRoute
         bgpActions:
           setCommunity:
-            communities:
-              - "65137:300"
+            communitySetRef:
+              name: partner-communities
     - sequence: 30
       conditions:
         matchPrefixSet:
@@ -79,7 +78,7 @@ spec:
         matchCommunitySet:
           communitySetRef:
             name: communityset-regular
-          matchSetOptions: All
+          matchSetOption: All
       actions:
         routeDisposition: AcceptRoute
     - sequence: 90
@@ -87,7 +86,7 @@ spec:
         matchExtendedCommunitySet:
           communitySetRef:
             name: communityset-extended
-          matchSetOptions: All
+          matchSetOption: All
       actions:
         routeDisposition: AcceptRoute
     - sequence: 100
@@ -183,6 +182,56 @@ spec:
       regex: "65200:[0-9][0-9]"
     - sequence: 15
       regex: "65300:[0-9]+"
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: CommunitySet
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: internal-communities
+spec:
+  deviceRef:
+    name: leaf1
+  name: INTERNAL-COMMUNITIES
+  type: Standard
+  members:
+    - sequence: 10
+      regex: "65137:100"
+    - sequence: 20
+      regex: "65137:200"
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: CommunitySet
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: internal-extcommunities
+spec:
+  deviceRef:
+    name: leaf1
+  name: INTERNAL-EXTCOMMUNITIES
+  type: Extended
+  members:
+    - sequence: 10
+      regex: "65137:100"
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: CommunitySet
+metadata:
+  labels:
+    app.kubernetes.io/name: network-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: partner-communities
+spec:
+  deviceRef:
+    name: leaf1
+  name: PARTNER-COMMUNITIES
+  type: Standard
+  members:
+    - sequence: 10
+      regex: "65137:300"
 ---
 apiVersion: wireapi.dev/v1alpha1
 kind: RoutingPolicy
