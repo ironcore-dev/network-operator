@@ -91,11 +91,17 @@ type VRFRttpItems struct {
 }
 
 type RttEntry struct {
-	Type     RttEntryType `json:"type"`
-	EntItems RttEntItems  `json:"ent-items,omitzero"`
+	Type       RttEntryType  `json:"type"`
+	EntItems   RttEntItems   `json:"ent-items,omitzero"`
+	RtCtrlMapP VRFRtCtrlMapP `json:"rtctrlmap-items,omitzero"`
 }
 
 func (r *RttEntry) Key() RttEntryType { return r.Type }
+
+// VRFRtCtrlMapP maps a route-map onto a VRF address-family import/export direction.
+type VRFRtCtrlMapP struct {
+	RtMap Option[string] `json:"rtMap,omitzero"`
+}
 
 type RttEntItems struct {
 	RttEntryList gnmiext.List[string, *Rtt] `json:"RttEntry-list,omitzero"`

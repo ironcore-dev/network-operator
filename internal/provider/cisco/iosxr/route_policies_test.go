@@ -241,6 +241,20 @@ func TestRoutePolicyString(t *testing.T) {
 			goldenFile: "bgp_all_actions_policy.txt",
 			wantErr:    false,
 		},
+		{
+			name:       "conditionless accept (VRF import/export pass-through)",
+			policyName: "CONDITIONLESS-ACCEPT",
+			statements: []provider.PolicyStatement{
+				{
+					Sequence: 10,
+					Actions: v1alpha1.PolicyActions{
+						RouteDisposition: v1alpha1.AcceptRoute,
+					},
+				},
+			},
+			goldenFile: "conditionless_accept_policy.txt",
+			wantErr:    false,
+		},
 	}
 
 	for _, tt := range tests {

@@ -59,4 +59,22 @@ func init() {
 	domItems := &VRFDomItems{Name: "CC-CLOUD01"}
 	domItems.DomList.Set(dom)
 	Register("vrf_dom", domItems)
+
+	// VRF with import/export route-maps on the ipv4/ipv6 unicast address families.
+	domPolicy := &VRFDom{Name: "BLUE"}
+	for _, afType := range []AddressFamily{AddressFamilyIPv4Unicast, AddressFamilyIPv6Unicast} {
+		ctrl := &VRFDomAfCtrl{Type: afType}
+		imp := &RttEntry{Type: RttEntryTypeImport}
+		imp.RtCtrlMapP.RtMap = NewOption("IMPORT-BLUE")
+		ctrl.RttpItems.RttPList.Set(imp)
+		exp := &RttEntry{Type: RttEntryTypeExport}
+		exp.RtCtrlMapP.RtMap = NewOption("EXPORT-BLUE")
+		ctrl.RttpItems.RttPList.Set(exp)
+		afPolicy := &VRFDomAf{Type: afType}
+		afPolicy.CtrlItems.AfCtrlList.Set(ctrl)
+		domPolicy.AfItems.DomAfList.Set(afPolicy)
+	}
+	domItemsPolicy := &VRFDomItems{Name: "BLUE"}
+	domItemsPolicy.DomList.Set(domPolicy)
+	Register("vrf_dom_policy", domItemsPolicy)
 }

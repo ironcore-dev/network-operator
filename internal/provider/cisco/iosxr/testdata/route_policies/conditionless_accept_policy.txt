@@ -1,0 +1,3 @@
+route-policy CONDITIONLESS-ACCEPT
+    done
+end-policy
