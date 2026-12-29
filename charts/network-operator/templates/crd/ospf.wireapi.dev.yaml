@@ -337,9 +337,7 @@ spec:
                   - routerId
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - routerId
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
               observedGeneration:
                 description: ObservedGeneration reflects the .metadata.generation
                   that was last processed by the controller.

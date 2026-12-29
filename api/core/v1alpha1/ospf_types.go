@@ -92,10 +92,7 @@ type OSPFStatus struct {
 
 	// Neighbors is a list of OSPF neighbors and their adjacency states.
 	// +optional
-	// +listType=map
-	// +listMapKey=routerId
-	// +patchStrategy=merge
-	// +patchMergeKey=routerId
+	// +listType=atomic
 	Neighbors []OSPFNeighbor `json:"neighbors,omitempty"`
 
 	// The conditions are a list of status objects that describe the state of the OSPF.
