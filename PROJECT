@@ -536,6 +536,7 @@ resources:
 - api:
     crdVersion: v1
     namespaced: true
+  controller: true
   domain: wireapi.dev
   group: evpn
   kind: Interconnect
