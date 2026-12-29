@@ -1450,4 +1450,158 @@ var _ = Describe("Interconnect Controller", func() {
 			}).Should(Succeed())
 		})
 	})
+
+	Context("Phase 7: Convergence status and name identity", func() {
+		It("converges only when OSPF neighbors, BGPPeers, and BorderGateways are current and operational", func() {
+			site1 := createInterconnectTestSite("ic-p7-a", 65031, 2)
+			site2 := createInterconnectTestSite("ic-p7-b", 65032, 2)
+			site2.sitePool = site1.sitePool
+
+			group := "p7-" + site1.fabric.Name[len(site1.fabric.Name)-5:]
+			ic1 := makeInterconnect("ic-p7-1-"+site1.fabric.Name[len(site1.fabric.Name)-5:], site1, group)
+			ic2 := makeInterconnect("ic-p7-2-"+site2.fabric.Name[len(site2.fabric.Name)-5:], site2, group)
+			Expect(k8sClient.Create(ctx, ic1)).To(Succeed())
+			Expect(k8sClient.Create(ctx, ic2)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic1))).To(Succeed())
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic2))).To(Succeed())
+			})
+
+			// Wait for all bricks of ic1 to be created.
+			Eventually(func(g Gomega) {
+				ospfs := &v1alpha1.OSPFList{}
+				g.Expect(k8sClient.List(ctx, ospfs, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(ospfs.Items).To(HaveLen(2))
+				peers := &v1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(peers.Items).To(HaveLen(4))
+				bgws := &nxv1alpha1.BorderGatewayList{}
+				g.Expect(k8sClient.List(ctx, bgws, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(bgws.Items).To(HaveLen(2))
+			}).Should(Succeed())
+
+			// Mark OSPF Full with STALE ObservedGeneration -> must NOT converge.
+			ospfs := &v1alpha1.OSPFList{}
+			Expect(k8sClient.List(ctx, ospfs, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+			for i := range ospfs.Items {
+				o := &ospfs.Items[i]
+				o.Status.ObservedGeneration = o.Generation - 1
+				conditions.Set(o, metav1.Condition{Type: v1alpha1.ConfiguredCondition, Status: metav1.ConditionTrue, Reason: v1alpha1.ConfiguredReason})
+				o.Status.Neighbors = []v1alpha1.OSPFNeighbor{{
+					RouterID:       "192.0.2.254",
+					Address:        "192.0.2.1",
+					InterfaceRef:   v1alpha1.LocalObjectReference{Name: o.Spec.InterfaceRefs[0].Name},
+					AdjacencyState: v1alpha1.OSPFNeighborStateFull,
+				}}
+				Expect(k8sClient.Status().Update(ctx, o)).To(Succeed())
+			}
+			Consistently(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic1), got)).To(Succeed())
+				g.Expect(conditions.Get(got, evpnv1alpha1.UnderlayConvergedCondition)).To(HaveField("Status", metav1.ConditionFalse))
+			}, "1s", "200ms").Should(Succeed())
+
+			// Update OSPF ObservedGeneration to current, BGPPeers to Established, BorderGateways to Ready.
+			Expect(k8sClient.List(ctx, ospfs, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+			for i := range ospfs.Items {
+				o := &ospfs.Items[i]
+				o.Status.ObservedGeneration = o.Generation
+				Expect(k8sClient.Status().Update(ctx, o)).To(Succeed())
+			}
+			peers := &v1alpha1.BGPPeerList{}
+			Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+			for i := range peers.Items {
+				p := &peers.Items[i]
+				p.Status.ObservedGeneration = p.Generation
+				p.Status.SessionState = v1alpha1.BGPPeerSessionStateEstablished
+				conditions.Set(p, metav1.Condition{Type: v1alpha1.ConfiguredCondition, Status: metav1.ConditionTrue, Reason: v1alpha1.ConfiguredReason})
+				Expect(k8sClient.Status().Update(ctx, p)).To(Succeed())
+			}
+			bgws := &nxv1alpha1.BorderGatewayList{}
+			Expect(k8sClient.List(ctx, bgws, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+			for i := range bgws.Items {
+				b := &bgws.Items[i]
+				conditions.Set(b, metav1.Condition{Type: v1alpha1.ConfiguredCondition, Status: metav1.ConditionTrue, Reason: v1alpha1.ConfiguredReason})
+				conditions.Set(b, metav1.Condition{Type: v1alpha1.ReadyCondition, Status: metav1.ConditionTrue, Reason: v1alpha1.ReadyReason})
+				Expect(k8sClient.Status().Update(ctx, b)).To(Succeed())
+			}
+
+			// Expect UnderlayConverged=True, OverlayConverged=True (with VNI pool warning note), Ready=True.
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic1), got)).To(Succeed())
+				g.Expect(conditions.Get(got, evpnv1alpha1.UnderlayConvergedCondition)).To(HaveField("Status", metav1.ConditionTrue))
+				g.Expect(conditions.Get(got, evpnv1alpha1.OverlayConvergedCondition)).To(SatisfyAll(
+					HaveField("Status", metav1.ConditionTrue),
+					HaveField("Message", ContainSubstring("warning:")),
+				))
+				g.Expect(conditions.IsReady(got)).To(BeTrue())
+			}).Should(Succeed())
+
+			// Idempotency: a second reconcile with unchanged state must perform zero writes.
+			wc := &writeCountingClient{Client: k8sManager.GetClient()}
+			rec := &InterconnectReconciler{Client: wc, Scheme: k8sManager.GetScheme()}
+			_, err := rec.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(ic1)})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(wc.writes).To(BeEmpty(), "expected zero writes on idempotent reconcile, got: %v", wc.writes)
+		})
+
+		It("produces distinct, <= 52-char hashed brick names for ambiguous tuples", func() {
+			ic := &evpnv1alpha1.Interconnect{UID: "uid-ic"}
+			d1 := &v1alpha1.Device{UID: "uid-a-b"}
+			d2 := &v1alpha1.Device{UID: "uid-c"}
+			d3 := &v1alpha1.Device{UID: "uid-a"}
+			d4 := &v1alpha1.Device{UID: "uid-b-c"}
+
+			p1 := "interconnect-" + hash(ic, d1, d2) + "-peer"
+			p2 := "interconnect-" + hash(ic, d3, d4) + "-peer"
+			Expect(p1).NotTo(Equal(p2))
+			Expect(len(p1)).To(BeNumerically("<=", 52))
+			Expect(len("interconnect-" + hash(ic, d1) + "-direct")).To(BeNumerically("<=", 52))
+		})
+	})
 })
+
+type writeCountingClient struct {
+	client.Client
+	writes []string
+}
+
+func (c *writeCountingClient) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+	c.writes = append(c.writes, fmt.Sprintf("Create %T/%s", obj, obj.GetName()))
+	return c.Client.Create(ctx, obj, opts...)
+}
+
+func (c *writeCountingClient) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	c.writes = append(c.writes, fmt.Sprintf("Update %T/%s", obj, obj.GetName()))
+	return c.Client.Update(ctx, obj, opts...)
+}
+
+func (c *writeCountingClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	c.writes = append(c.writes, fmt.Sprintf("Patch %T/%s", obj, obj.GetName()))
+	return c.Client.Patch(ctx, obj, patch, opts...)
+}
+
+func (c *writeCountingClient) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
+	c.writes = append(c.writes, fmt.Sprintf("Delete %T/%s", obj, obj.GetName()))
+	return c.Client.Delete(ctx, obj, opts...)
+}
+
+func (c *writeCountingClient) Status() client.SubResourceWriter {
+	return &writeCountingStatusWriter{SubResourceWriter: c.Client.Status(), parent: c}
+}
+
+type writeCountingStatusWriter struct {
+	client.SubResourceWriter
+	parent *writeCountingClient
+}
+
+func (w *writeCountingStatusWriter) Update(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+	w.parent.writes = append(w.parent.writes, fmt.Sprintf("Status.Update %T/%s", obj, obj.GetName()))
+	return w.SubResourceWriter.Update(ctx, obj, opts...)
+}
+
+func (w *writeCountingStatusWriter) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+	w.parent.writes = append(w.parent.writes, fmt.Sprintf("Status.Patch %T/%s", obj, obj.GetName()))
+	return w.SubResourceWriter.Patch(ctx, obj, patch, opts...)
+}
