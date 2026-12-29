@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -51,6 +52,7 @@ const (
 	dciPrefixSetName       = "dci-lo"
 	dciRoutingPolicyName   = "dci-lo-direct"
 	defaultOverlayBGPTTL   = int32(5)
+	bgwDelayRestoreTime    = 300 * time.Second
 )
 
 // InterconnectReconciler reconciles an Interconnect object.
@@ -80,6 +82,7 @@ type InterconnectReconciler struct {
 // +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=vpcdomains,verbs=get;list;watch
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bgppeerconfigs,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bordergateways,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 type interconnectState struct {
@@ -95,6 +98,8 @@ type interconnectState struct {
 	loopbacks      map[string]*v1alpha1.Interface
 	ospfs          map[string]*v1alpha1.OSPF
 	overlayPeers   map[string][]*v1alpha1.BGPPeer
+	stalePeers     sets.Set[string]
+	borderGateways map[string]*nxv1alpha1.BorderGateway
 	overlayPending bool
 	vniWarnings    []string
 	conditionsSet  sets.Set[string]
@@ -102,15 +107,17 @@ type interconnectState struct {
 
 func newInterconnectState() *interconnectState {
 	return &interconnectState{
-		devices:       make(map[string]*v1alpha1.Device),
-		dciInterfaces: make(map[string][]*v1alpha1.Interface),
-		fabInterfaces: make(map[string][]*v1alpha1.Interface),
-		lo0:           make(map[string]*v1alpha1.Interface),
-		bgps:          make(map[string]*v1alpha1.BGP),
-		loopbacks:     make(map[string]*v1alpha1.Interface),
-		ospfs:         make(map[string]*v1alpha1.OSPF),
-		overlayPeers:  make(map[string][]*v1alpha1.BGPPeer),
-		conditionsSet: sets.New[string](),
+		devices:        make(map[string]*v1alpha1.Device),
+		dciInterfaces:  make(map[string][]*v1alpha1.Interface),
+		fabInterfaces:  make(map[string][]*v1alpha1.Interface),
+		lo0:            make(map[string]*v1alpha1.Interface),
+		bgps:           make(map[string]*v1alpha1.BGP),
+		loopbacks:      make(map[string]*v1alpha1.Interface),
+		ospfs:          make(map[string]*v1alpha1.OSPF),
+		overlayPeers:   make(map[string][]*v1alpha1.BGPPeer),
+		stalePeers:     sets.New[string](),
+		borderGateways: make(map[string]*nxv1alpha1.BorderGateway),
+		conditionsSet:  sets.New[string](),
 	}
 }
 
@@ -235,7 +242,11 @@ func (r *InterconnectReconciler) reconcile(ctx context.Context, ic *evpnv1alpha1
 		return err
 	}
 
-	if _, err := r.pruneOwnedResources(ctx, ic, state.devices, state.fabric.Spec.Overlay.RouteTargetAllocation.Strategy == evpnv1alpha1.RouteTargetAllocationStrategyASNDerived); err != nil {
+	if err := r.reconcileBorderGateway(ctx, ic, state); err != nil {
+		return err
+	}
+
+	if _, err := r.pruneOwnedResources(ctx, ic, state.devices, state.stalePeers, state.fabric.Spec.Overlay.RouteTargetAllocation.Strategy == evpnv1alpha1.RouteTargetAllocationStrategyASNDerived); err != nil {
 		return err
 	}
 
@@ -633,14 +644,9 @@ func (r *InterconnectReconciler) reconcileOverlay(ctx context.Context, ic *evpnv
 		return err
 	}
 
-	for name, peer := range existingByName {
-		if desired.Has(name) || carryOver.Has(name) {
-			continue
-		}
-		if peer.DeletionTimestamp.IsZero() {
-			if err := client.IgnoreNotFound(r.Delete(ctx, peer)); err != nil {
-				return fmt.Errorf("delete stale BGPPeer %q: %w", name, err)
-			}
+	for name := range existingByName {
+		if !desired.Has(name) && !carryOver.Has(name) {
+			state.stalePeers.Insert(name)
 		}
 	}
 
@@ -861,6 +867,84 @@ func (r *InterconnectReconciler) reconcileOverlayPeers(
 				state.overlayPeers[localDevName] = append(state.overlayPeers[localDevName], peer)
 			}
 		}
+	}
+	return nil
+}
+
+func (r *InterconnectReconciler) reconcileBorderGateway(ctx context.Context, ic *evpnv1alpha1.Interconnect, state *interconnectState) error {
+	var skipped []string
+	for _, devName := range slices.Sorted(maps.Keys(state.devices)) {
+		dev := state.devices[devName]
+		lo9 := state.loopbacks[devName]
+		fabUplinks := state.fabInterfaces[devName]
+		if state.siteID == 0 || lo9 == nil || len(fabUplinks) == 0 {
+			state.overlayPending = true
+			skipped = append(skipped, devName)
+			continue
+		}
+
+		icRefs := make([]nxv1alpha1.InterconnectInterfaceReference, 0, len(fabUplinks)+len(state.dciInterfaces[devName]))
+		for _, u := range fabUplinks {
+			icRefs = append(icRefs, nxv1alpha1.InterconnectInterfaceReference{
+				Name:     u.Name,
+				Tracking: nxv1alpha1.InterconnectTrackingTypeFabric,
+			})
+		}
+		for _, d := range state.dciInterfaces[devName] {
+			icRefs = append(icRefs, nxv1alpha1.InterconnectInterfaceReference{
+				Name:     d.Name,
+				Tracking: nxv1alpha1.InterconnectTrackingTypeDCI,
+			})
+		}
+		slices.SortFunc(icRefs, func(a, b nxv1alpha1.InterconnectInterfaceReference) int {
+			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Tracking, b.Tracking))
+		})
+
+		var peerRefs []nxv1alpha1.BGPPeerReference
+		if peers := state.overlayPeers[devName]; len(peers) > 0 {
+			peerRefs = make([]nxv1alpha1.BGPPeerReference, len(peers))
+			for i, p := range peers {
+				peerRefs[i] = nxv1alpha1.BGPPeerReference{
+					Name:     p.Name,
+					PeerType: nxv1alpha1.BGPPeerTypeFabricExternal,
+				}
+			}
+			slices.SortFunc(peerRefs, func(a, b nxv1alpha1.BGPPeerReference) int { return cmp.Compare(a.Name, b.Name) })
+		}
+
+		bgwName := "interconnect-" + hash(ic, dev) + "-bgw"
+		bgw := &nxv1alpha1.BorderGateway{Name: bgwName, Namespace: ic.Namespace}
+		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, bgw, func() error {
+			if bgw.Labels == nil {
+				bgw.Labels = make(map[string]string)
+			}
+			bgw.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+			bgw.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: dev.Name}
+			bgw.Spec.AdminState = v1alpha1.AdminStateUp
+			bgw.Spec.MultisiteID = state.siteID
+			bgw.Spec.SourceInterfaceRef = v1alpha1.LocalObjectReference{Name: lo9.Name}
+			bgw.Spec.DelayRestoreTime = metav1.Duration{Duration: bgwDelayRestoreTime}
+			bgw.Spec.InterconnectInterfaceRefs = icRefs
+			bgw.Spec.BGPPeerRefs = peerRefs
+			bgw.Spec.StormControl = []nxv1alpha1.StormControl{
+				{Traffic: nxv1alpha1.TrafficTypeBroadcast, Level: "60"},
+				{Traffic: nxv1alpha1.TrafficTypeMulticast, Level: "70"},
+				{Traffic: nxv1alpha1.TrafficTypeUnicast, Level: "95"},
+			}
+			return controllerutil.SetControllerReference(ic, bgw, r.Scheme)
+		}); err != nil {
+			return fmt.Errorf("reconcile BorderGateway %q: %w", bgwName, err)
+		}
+		state.borderGateways[devName] = bgw
+	}
+
+	if len(skipped) > 0 && !state.conditionsSet.Has(evpnv1alpha1.OverlayConvergedCondition) {
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.OverlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.WaitingForDependenciesReason,
+			Message: "Waiting for BorderGateway prerequisites (site ID, Loopback9, or fabric uplinks) on Devices: " + strings.Join(skipped, ", "),
+		})
 	}
 	return nil
 }
@@ -1228,8 +1312,17 @@ func (r *InterconnectReconciler) acquireSiteLock(
 	return siteClaim, true, nil
 }
 
+// currentDeviceBrick reports whether a per-device brick belongs to an active member as it
+// exists now. Brick names hash the Device UID, so a brick left over from a deleted and
+// recreated Device with the same name no longer matches and is pruned.
+func currentDeviceBrick(ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, devName, brickName string) bool {
+	dev, ok := activeDevices[devName]
+	return ok && strings.HasPrefix(brickName, "interconnect-"+hash(ic, dev)+"-")
+}
+
 type interconnectKeepRefs struct {
 	interfaces  sets.Set[string]
+	peers       sets.Set[string]
 	policies    sets.Set[string]
 	prefixSets  sets.Set[string]
 	peerConfigs sets.Set[string]
@@ -1238,14 +1331,15 @@ type interconnectKeepRefs struct {
 // pruneOwnedResources deletes owned bricks for devices not in activeDevices (or all
 // owned bricks when activeDevices is nil) in dependency tiers and releases unreferenced
 // DCI ports, returning whether any owned Tier 1/2 bricks or unreleased DCI ports remain.
-func (r *InterconnectReconciler) pruneOwnedResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keepPeerConfig bool) (bool, error) {
+func (r *InterconnectReconciler) pruneOwnedResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, stalePeers sets.Set[string], keepPeerConfig bool) (bool, error) {
 	keep := &interconnectKeepRefs{
 		interfaces:  sets.New[string](),
+		peers:       sets.New[string](),
 		policies:    sets.New[string](),
 		prefixSets:  sets.New[string](),
 		peerConfigs: sets.New[string](),
 	}
-	rem1, err := r.pruneTier1(ctx, ic, activeDevices, keep)
+	rem1, err := r.pruneTier1(ctx, ic, activeDevices, stalePeers, keep)
 	if err != nil {
 		return false, err
 	}
@@ -1257,11 +1351,38 @@ func (r *InterconnectReconciler) pruneOwnedResources(ctx context.Context, ic *ev
 }
 
 func (r *InterconnectReconciler) pruneTier1(
-	ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keep *interconnectKeepRefs,
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, stalePeers sets.Set[string], keep *interconnectKeepRefs,
 ) (bool, error) {
 	matchLabel := client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}
 	inNS := client.InNamespace(ic.Namespace)
 	remaining := false
+
+	bgws := &nxv1alpha1.BorderGatewayList{}
+	if err := r.List(ctx, bgws, inNS, matchLabel); err != nil {
+		return false, fmt.Errorf("list owned BorderGateways: %w", err)
+	}
+	for i := range bgws.Items {
+		bgw := &bgws.Items[i]
+		if !metav1.IsControlledBy(bgw, ic) {
+			continue
+		}
+		keep.interfaces.Insert(bgw.Spec.SourceInterfaceRef.Name)
+		for _, ref := range bgw.Spec.InterconnectInterfaceRefs {
+			keep.interfaces.Insert(ref.Name)
+		}
+		for _, ref := range bgw.Spec.BGPPeerRefs {
+			keep.peers.Insert(ref.Name)
+		}
+		if currentDeviceBrick(ic, activeDevices, bgw.Spec.DeviceRef.Name, bgw.Name) {
+			continue
+		}
+		remaining = true
+		if bgw.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, bgw)); err != nil {
+				return false, fmt.Errorf("delete stale BorderGateway %q: %w", bgw.Name, err)
+			}
+		}
+	}
 
 	ospfs := &v1alpha1.OSPFList{}
 	if err := r.List(ctx, ospfs, inNS, matchLabel); err != nil {
@@ -1278,7 +1399,7 @@ func (r *InterconnectReconciler) pruneTier1(
 		if ospf.Spec.RedistributeDirectRoutes != nil {
 			keep.policies.Insert(ospf.Spec.RedistributeDirectRoutes.RoutingPolicyRef.Name)
 		}
-		if _, active := activeDevices[ospf.Spec.DeviceRef.Name]; active {
+		if currentDeviceBrick(ic, activeDevices, ospf.Spec.DeviceRef.Name, ospf.Name) {
 			continue
 		}
 		remaining = true
@@ -1301,11 +1422,11 @@ func (r *InterconnectReconciler) pruneTier1(
 		if peer.Spec.ProviderConfigRef != nil && peer.Spec.ProviderConfigRef.Kind == "BGPPeerConfig" {
 			keep.peerConfigs.Insert(peer.Spec.ProviderConfigRef.Name)
 		}
-		if _, active := activeDevices[peer.Spec.DeviceRef.Name]; active {
+		if _, active := activeDevices[peer.Spec.DeviceRef.Name]; active && !stalePeers.Has(peer.Name) {
 			continue
 		}
 		remaining = true
-		if peer.DeletionTimestamp.IsZero() {
+		if !keep.peers.Has(peer.Name) && peer.DeletionTimestamp.IsZero() {
 			if err := client.IgnoreNotFound(r.Delete(ctx, peer)); err != nil {
 				return false, fmt.Errorf("delete stale BGPPeer %q: %w", peer.Name, err)
 			}
@@ -1335,7 +1456,7 @@ func (r *InterconnectReconciler) pruneTier2(
 				keep.prefixSets.Insert(st.Conditions.MatchPrefixSet.PrefixSetRef.Name)
 			}
 		}
-		if _, active := activeDevices[rp.Spec.DeviceRef.Name]; active {
+		if currentDeviceBrick(ic, activeDevices, rp.Spec.DeviceRef.Name, rp.Name) {
 			continue
 		}
 		remaining = true
@@ -1355,7 +1476,7 @@ func (r *InterconnectReconciler) pruneTier2(
 		if !metav1.IsControlledBy(ps, ic) {
 			continue
 		}
-		if _, active := activeDevices[ps.Spec.DeviceRef.Name]; active {
+		if currentDeviceBrick(ic, activeDevices, ps.Spec.DeviceRef.Name, ps.Name) {
 			continue
 		}
 		remaining = true
@@ -1413,7 +1534,7 @@ func (r *InterconnectReconciler) pruneInterfaces(
 	for i := range intfs.Items {
 		intf := &intfs.Items[i]
 		if metav1.IsControlledBy(intf, ic) {
-			if _, active := activeDevices[intf.Spec.DeviceRef.Name]; active {
+			if currentDeviceBrick(ic, activeDevices, intf.Spec.DeviceRef.Name, intf.Name) {
 				continue
 			}
 			remaining = true
@@ -1446,7 +1567,7 @@ func (r *InterconnectReconciler) pruneInterfaces(
 // finalize releases owned bricks in tiers and finally deletes the label-held Claims
 // (VIP first, site lock last) only once no owned Tier 1/2 bricks remain.
 func (r *InterconnectReconciler) finalize(ctx context.Context, ic *evpnv1alpha1.Interconnect) (bool, error) {
-	remaining, err := r.pruneOwnedResources(ctx, ic, nil, false)
+	remaining, err := r.pruneOwnedResources(ctx, ic, nil, nil, false)
 	if err != nil {
 		return false, err
 	}
@@ -1505,6 +1626,7 @@ func (r *InterconnectReconciler) SetupWithManager(ctx context.Context, mgr ctrl.
 		Owns(&v1alpha1.OSPF{}).
 		Owns(&v1alpha1.BGPPeer{}).
 		Owns(&nxv1alpha1.BGPPeerConfig{}).
+		Owns(&nxv1alpha1.BorderGateway{}).
 		Named("evpn-interconnect").
 		// Claims carrying the interconnect label, plus pre-provisioned Claims with the
 		// predictable site-ID or VIP name that carry no label yet. Updates match on the

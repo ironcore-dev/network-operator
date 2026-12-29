@@ -1302,14 +1302,152 @@ var _ = Describe("Interconnect Controller", func() {
 			active := map[string]*v1alpha1.Device{"dev-a": {ObjectMeta: metav1.ObjectMeta{Name: "dev-a"}}}
 
 			// Kept while ASNDerived (keepPeerConfig=true).
-			_, err := rec.pruneOwnedResources(ctx, ic, active, true)
+			_, err := rec.pruneOwnedResources(ctx, ic, active, nil, true)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(cfg), &nxv1alpha1.BGPPeerConfig{})).To(Succeed())
 
 			// Deleted once switched away from ASNDerived (keepPeerConfig=false) and unreferenced.
-			_, err = rec.pruneOwnedResources(ctx, ic, active, false)
+			_, err = rec.pruneOwnedResources(ctx, ic, active, nil, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(apierrors.IsNotFound(fakeClient.Get(ctx, client.ObjectKeyFromObject(cfg), &nxv1alpha1.BGPPeerConfig{}))).To(BeTrue())
+		})
+	})
+
+	Context("Phase 6: BorderGateway provisioning", func() {
+		It("prunes the old bricks of a member Device that is deleted and recreated with the same name", func() {
+			site := createInterconnectTestSite("ic-recreate", 65005, 2)
+			ic := makeInterconnect("ic-recreate-"+site.fabric.Name[len(site.fabric.Name)-5:], site, "g-recreate")
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic))).To(Succeed())
+			})
+
+			matchIC := client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}
+			bgwNames := func(g Gomega) []string {
+				bgws := &nxv1alpha1.BorderGatewayList{}
+				g.Expect(k8sClient.List(ctx, bgws, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				names := make([]string, 0, len(bgws.Items))
+				for i := range bgws.Items {
+					names = append(names, bgws.Items[i].Name)
+				}
+				return names
+			}
+			oldDev := site.devices[0]
+			oldBGW := "interconnect-" + hash(ic, oldDev) + "-bgw"
+			Eventually(func(g Gomega) {
+				g.Expect(bgwNames(g)).To(ConsistOf(oldBGW, "interconnect-"+hash(ic, site.devices[1])+"-bgw"))
+			}).Should(Succeed())
+
+			// Delete and recreate the member Device under the same name: it gets a new UID.
+			Expect(k8sClient.Delete(ctx, oldDev)).To(Succeed())
+			Eventually(func() bool {
+				return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(oldDev), &v1alpha1.Device{}))
+			}).Should(BeTrue())
+			newDev := &v1alpha1.Device{
+				Name:      oldDev.Name,
+				Namespace: oldDev.Namespace,
+				Labels:    oldDev.Labels,
+				Spec:      oldDev.Spec,
+			}
+			Expect(k8sClient.Create(ctx, newDev)).To(Succeed())
+			Expect(newDev.UID).NotTo(Equal(oldDev.UID))
+
+			// The new Device gets new bricks and the old ones are pruned: still one BorderGateway
+			// and one Loopback9 per member.
+			Eventually(func(g Gomega) {
+				g.Expect(bgwNames(g)).To(ConsistOf(
+					"interconnect-"+hash(ic, newDev)+"-bgw",
+					"interconnect-"+hash(ic, site.devices[1])+"-bgw",
+				))
+				intfs := &v1alpha1.InterfaceList{}
+				g.Expect(k8sClient.List(ctx, intfs, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				var lo9s []string
+				for i := range intfs.Items {
+					if metav1.IsControlledBy(&intfs.Items[i], ic) {
+						lo9s = append(lo9s, intfs.Items[i].Name)
+					}
+				}
+				g.Expect(lo9s).To(ConsistOf(
+					"interconnect-"+hash(ic, newDev)+"-lo9",
+					"interconnect-"+hash(ic, site.devices[1])+"-lo9",
+				))
+			}).Should(Succeed())
+		})
+
+		It("provisions BorderGateways and recovers stale peer refs after fabric uplink loss and peer pruning", func() {
+			site1 := createInterconnectTestSite("ic-p6-a", 65021, 2)
+			site2 := createInterconnectTestSite("ic-p6-b", 65022, 2)
+			site2.sitePool = site1.sitePool
+
+			group := "p6-" + site1.fabric.Name[len(site1.fabric.Name)-5:]
+			ic1 := makeInterconnect("ic-p6-1-"+site1.fabric.Name[len(site1.fabric.Name)-5:], site1, group)
+			ic2 := makeInterconnect("ic-p6-2-"+site2.fabric.Name[len(site2.fabric.Name)-5:], site2, group)
+			Expect(k8sClient.Create(ctx, ic1)).To(Succeed())
+			Expect(k8sClient.Create(ctx, ic2)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic1))).To(Succeed())
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic2))).To(Succeed())
+			})
+
+			dev0 := site1.devices[0]
+			bgw0Key := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: "interconnect-" + hash(ic1, dev0) + "-bgw"}
+
+			Eventually(func(g Gomega) {
+				bgw := &nxv1alpha1.BorderGateway{}
+				g.Expect(k8sClient.Get(ctx, bgw0Key, bgw)).To(Succeed())
+				g.Expect(bgw.Labels).To(HaveKeyWithValue(evpnv1alpha1.InterconnectLabel, ic1.Name))
+				g.Expect(bgw.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+				g.Expect(bgw.Spec.SourceInterfaceRef.Name).To(Equal("interconnect-" + hash(ic1, dev0) + "-lo9"))
+				g.Expect(bgw.Spec.DelayRestoreTime.Seconds()).To(Equal(float64(300)))
+				g.Expect(bgw.Spec.InterconnectInterfaceRefs).To(HaveLen(2))
+				g.Expect(bgw.Spec.BGPPeerRefs).To(HaveLen(2))
+				g.Expect(bgw.Spec.StormControl).To(HaveLen(3))
+			}).Should(Succeed())
+
+			// Remove the last fabric uplink label from dev0 -> BorderGateway update skipped, OverlayConverged=False.
+			u0 := &v1alpha1.Interface{}
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(site1.uplinks[0]), u0)).To(Succeed())
+			savedRole := u0.Labels["role"]
+			delete(u0.Labels, "role")
+			Expect(k8sClient.Update(ctx, u0)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic1), got)).To(Succeed())
+				cond := conditions.Get(got, evpnv1alpha1.OverlayConvergedCondition)
+				g.Expect(cond).NotTo(BeNil())
+				g.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+				g.Expect(cond.Message).To(ContainSubstring(dev0.Name))
+			}).Should(Succeed())
+
+			// Unselect ic2 while dev0 is skipped -> dev1's peers are pruned after its BorderGateway
+			// drops them, while dev0's peers remain alive so dev0's BorderGateway has no dangling refs.
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic2), ic2)).To(Succeed())
+			ic2.Labels[evpnv1alpha1.InterconnectGroupLabel] = "detached"
+			Expect(k8sClient.Update(ctx, ic2)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				peers := &v1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(peers.Items).To(HaveLen(2))
+				for i := range peers.Items {
+					g.Expect(peers.Items[i].Spec.DeviceRef.Name).To(Equal(dev0.Name))
+				}
+			}).Should(Succeed())
+
+			// Restore fabric uplink label on dev0 -> BorderGateway drops BGPPeerRefs and remaining peers are pruned.
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(site1.uplinks[0]), u0)).To(Succeed())
+			u0.Labels = map[string]string{"role": savedRole}
+			Expect(k8sClient.Update(ctx, u0)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				bgw := &nxv1alpha1.BorderGateway{}
+				g.Expect(k8sClient.Get(ctx, bgw0Key, bgw)).To(Succeed())
+				g.Expect(bgw.Spec.BGPPeerRefs).To(BeEmpty())
+				peers := &v1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(peers.Items).To(BeEmpty())
+			}).Should(Succeed())
 		})
 	})
 })
