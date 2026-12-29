@@ -267,6 +267,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `protocol` _[UnderlayProtocol](#underlayprotocol)_ | protocol is the routing protocol used to build IP reachability across the<br />fabric underlay. |  | Enum: [OSPF ISIS] <br />Required: \{\} <br /> |
 | `interfaceSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | interfaceSelector identifies which interfaces participate in the underlay.<br />Interfaces on fabric devices matching these labels will be enrolled in the<br />underlay routing process. |  | Required: \{\} <br /> |
+| `loopbackSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | loopbackSelector optionally selects additional Loopback interfaces on fabric<br />devices to enroll passively into the underlay routing process without mutating<br />them (for example, an Interconnect's Loopback9 selected via<br />evpn.wireapi.dev/interconnect Exists). Only non-terminating Loopback interfaces<br />with IPv4 addressing are enrolled. |  | Optional: \{\} <br /> |
 | `addressing` _[FabricUnderlayAddressingSpec](#fabricunderlayaddressingspec)_ | addressing configures how IP addresses are assigned to underlay interfaces. |  | Required: \{\} <br /> |
 
 

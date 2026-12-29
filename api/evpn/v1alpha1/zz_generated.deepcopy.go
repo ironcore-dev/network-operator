@@ -310,6 +310,11 @@ func (in *FabricUnderlayAddressingSpec) DeepCopy() *FabricUnderlayAddressingSpec
 func (in *FabricUnderlaySpec) DeepCopyInto(out *FabricUnderlaySpec) {
 	*out = *in
 	in.InterfaceSelector.DeepCopyInto(&out.InterfaceSelector)
+	if in.LoopbackSelector != nil {
+		in, out := &in.LoopbackSelector, &out.LoopbackSelector
+		*out = new(v1.LabelSelector)
+		(*in).DeepCopyInto(*out)
+	}
 	in.Addressing.DeepCopyInto(&out.Addressing)
 }
 
