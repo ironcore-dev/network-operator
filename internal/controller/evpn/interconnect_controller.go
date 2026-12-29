@@ -213,10 +213,14 @@ func (r *InterconnectReconciler) Reconcile(ctx context.Context, req ctrl.Request
 
 func (r *InterconnectReconciler) reconcile(ctx context.Context, ic *evpnv1alpha1.Interconnect) (reterr error) {
 	state := newInterconnectState()
+	phase1Done := false
 	defer func() {
 		// Transient Kubernetes client errors preserve last observed conditions.
 		if reterr != nil && !errors.Is(reterr, reconcile.TerminalError(nil)) {
 			return
+		}
+		if phase1Done {
+			r.computeConditions(ic, state)
 		}
 		conditions.RecomputeReady(ic)
 	}()
@@ -225,6 +229,7 @@ func (r *InterconnectReconciler) reconcile(ctx context.Context, ic *evpnv1alpha1
 	if err != nil || !ready {
 		return err
 	}
+	phase1Done = true
 
 	if err := r.reconcileSiteID(ic, state); err != nil {
 		return err
@@ -947,6 +952,111 @@ func (r *InterconnectReconciler) reconcileBorderGateway(ctx context.Context, ic 
 		})
 	}
 	return nil
+}
+
+func (r *InterconnectReconciler) computeConditions(ic *evpnv1alpha1.Interconnect, state *interconnectState) {
+	if !state.conditionsSet.Has(evpnv1alpha1.UnderlayConvergedCondition) {
+		conditions.Set(ic, computeUnderlayCondition(state))
+	}
+	if !state.conditionsSet.Has(evpnv1alpha1.OverlayConvergedCondition) {
+		conditions.Set(ic, computeOverlayCondition(state))
+	}
+}
+
+func computeUnderlayCondition(state *interconnectState) metav1.Condition {
+	var pending []string
+	for _, devName := range slices.Sorted(maps.Keys(state.devices)) {
+		ospf := state.ospfs[devName]
+		if ospf == nil || !ospf.DeletionTimestamp.IsZero() {
+			pending = append(pending, devName+": OSPF DCI not materialized")
+			continue
+		}
+		if !conditions.IsConfigured(ospf) {
+			pending = append(pending, fmt.Sprintf("%s: OSPF %q not configured", devName, ospf.Name))
+			continue
+		}
+		if ospf.Status.ObservedGeneration != ospf.Generation {
+			pending = append(pending, fmt.Sprintf("%s: OSPF %q status stale", devName, ospf.Name))
+			continue
+		}
+		fullByIntf := sets.New[string]()
+		for _, nbr := range ospf.Status.Neighbors {
+			if nbr.AdjacencyState == v1alpha1.OSPFNeighborStateFull {
+				fullByIntf.Insert(nbr.InterfaceRef.Name)
+			}
+		}
+		for _, link := range state.dciInterfaces[devName] {
+			if !fullByIntf.Has(link.Name) {
+				pending = append(pending, fmt.Sprintf("%s: DCI link %q has no Full OSPF neighbor", devName, link.Name))
+			}
+		}
+	}
+	if len(pending) > 0 {
+		return metav1.Condition{
+			Type:    evpnv1alpha1.UnderlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.NotConvergedReason,
+			Message: strings.Join(pending, "; "),
+		}
+	}
+	return metav1.Condition{
+		Type:    evpnv1alpha1.UnderlayConvergedCondition,
+		Status:  metav1.ConditionTrue,
+		Reason:  evpnv1alpha1.ConvergedReason,
+		Message: "All DCI OSPF adjacencies are Full",
+	}
+}
+
+func computeOverlayCondition(state *interconnectState) metav1.Condition {
+	vniSuffix := ""
+	if len(state.vniWarnings) > 0 {
+		vniSuffix = " (warning: " + strings.Join(state.vniWarnings, "; ") + ")"
+	}
+	if state.overlayPending {
+		return metav1.Condition{
+			Type:    evpnv1alpha1.OverlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.NotConvergedReason,
+			Message: "Overlay reconciliation is pending" + vniSuffix,
+		}
+	}
+
+	totalPeers := 0
+	var pending []string
+	for _, devName := range slices.Sorted(maps.Keys(state.devices)) {
+		bgw := state.borderGateways[devName]
+		if bgw == nil || !bgw.DeletionTimestamp.IsZero() || !conditions.IsConfigured(bgw) || !conditions.IsReady(bgw) {
+			pending = append(pending, devName+": BorderGateway not ready")
+		}
+		for _, peer := range state.overlayPeers[devName] {
+			totalPeers++
+			if !peer.DeletionTimestamp.IsZero() || !conditions.IsConfigured(peer) || peer.Status.ObservedGeneration != peer.Generation || peer.Status.SessionState != v1alpha1.BGPPeerSessionStateEstablished {
+				pending = append(pending, fmt.Sprintf("%s: BGPPeer %q not Established", devName, peer.Name))
+			}
+		}
+	}
+	if totalPeers == 0 {
+		return metav1.Condition{
+			Type:    evpnv1alpha1.OverlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.NoResourcesReason,
+			Message: "No inter-AZ EVPN peers configured" + vniSuffix,
+		}
+	}
+	if len(pending) > 0 {
+		return metav1.Condition{
+			Type:    evpnv1alpha1.OverlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.NotConvergedReason,
+			Message: strings.Join(pending, "; ") + vniSuffix,
+		}
+	}
+	return metav1.Condition{
+		Type:    evpnv1alpha1.OverlayConvergedCondition,
+		Status:  metav1.ConditionTrue,
+		Reason:  evpnv1alpha1.ConvergedReason,
+		Message: "All inter-AZ EVPN peers are Established and BorderGateways are Ready" + vniSuffix,
+	}
 }
 
 // reconcileMembers validates all DCI interfaces, member devices, Fabric prerequisites,
