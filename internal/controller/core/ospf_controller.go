@@ -62,6 +62,7 @@ type OSPFReconciler struct {
 // +kubebuilder:rbac:groups=wireapi.dev,resources=ospf,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=ospf/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=ospf/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -207,6 +208,8 @@ func (r *OSPFReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctr
 	return ctrl.Result{RequeueAfter: Jitter(r.RequeueInterval)}, nil
 }
 
+const ospfRedistributeDirectPolicyRefKey = ".spec.redistributeDirectRoutes.routingPolicyRef.name"
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *OSPFReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager) error {
 	if r.RequeueInterval == 0 {
@@ -226,6 +229,16 @@ func (r *OSPFReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager)
 	if err := mgr.GetFieldIndexer().IndexField(ctx, &v1alpha1.OSPF{}, v1alpha1.DeviceRefIndexKey, func(obj client.Object) []string {
 		o := obj.(*v1alpha1.OSPF)
 		return []string{o.Spec.DeviceRef.Name}
+	}); err != nil {
+		return err
+	}
+
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &v1alpha1.OSPF{}, ospfRedistributeDirectPolicyRefKey, func(obj client.Object) []string {
+		o := obj.(*v1alpha1.OSPF)
+		if o.Spec.RedistributeDirectRoutes == nil || o.Spec.RedistributeDirectRoutes.RoutingPolicyRef.Name == "" {
+			return nil
+		}
+		return []string{o.Spec.RedistributeDirectRoutes.RoutingPolicyRef.Name}
 	}); err != nil {
 		return err
 	}
@@ -272,6 +285,19 @@ func (r *OSPFReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager)
 					newInterface := e.ObjectNew.(*v1alpha1.Interface)
 					return oldInterface.HasIPv4() != newInterface.HasIPv4() ||
 						conditions.IsConfigured(oldInterface) != conditions.IsConfigured(newInterface)
+				},
+				GenericFunc: func(e event.GenericEvent) bool {
+					return false
+				},
+			}),
+		).
+		// Watches enqueues OSPFs when a referenced RoutingPolicy is created or deleted.
+		Watches(
+			&v1alpha1.RoutingPolicy{},
+			handler.EnqueueRequestsFromMapFunc(r.routingPolicyToOSPF),
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					return false
 				},
 				GenericFunc: func(e event.GenericEvent) bool {
 					return false
@@ -359,6 +385,34 @@ func (r *OSPFReconciler) reconcile(ctx context.Context, s *ospfScope) (reterr er
 		})
 	}
 
+	var redistributeDirectPolicy *v1alpha1.RoutingPolicy
+	if s.OSPF.Spec.RedistributeDirectRoutes != nil {
+		ref := s.OSPF.Spec.RedistributeDirectRoutes.RoutingPolicyRef
+		rp := new(v1alpha1.RoutingPolicy)
+		if err := r.Get(ctx, client.ObjectKey{Name: ref.Name, Namespace: s.OSPF.Namespace}, rp); err != nil {
+			if apierrors.IsNotFound(err) {
+				conditions.Set(s.OSPF, metav1.Condition{
+					Type:    v1alpha1.ConfiguredCondition,
+					Status:  metav1.ConditionFalse,
+					Reason:  v1alpha1.RoutingPolicyNotFoundReason,
+					Message: fmt.Sprintf("routing policy %q not found", ref.Name),
+				})
+				return reconcile.TerminalError(fmt.Errorf("routing policy %q not found", ref.Name))
+			}
+			return fmt.Errorf("failed to get routing policy %q: %w", ref.Name, err)
+		}
+		if rp.Spec.DeviceRef.Name != s.Device.Name {
+			conditions.Set(s.OSPF, metav1.Condition{
+				Type:    v1alpha1.ConfiguredCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  v1alpha1.CrossDeviceReferenceReason,
+				Message: fmt.Sprintf("routing policy %q belongs to device %q, not %q", ref.Name, rp.Spec.DeviceRef.Name, s.Device.Name),
+			})
+			return reconcile.TerminalError(fmt.Errorf("routing policy %q belongs to a different device", ref.Name))
+		}
+		redistributeDirectPolicy = rp
+	}
+
 	if err := s.Provider.Connect(ctx, s.Connection); err != nil {
 		return fmt.Errorf("failed to connect to provider: %w", err)
 	}
@@ -370,9 +424,10 @@ func (r *OSPFReconciler) reconcile(ctx context.Context, s *ospfScope) (reterr er
 
 	// Ensure the OSPF is realized on the provider.
 	err := s.Provider.EnsureOSPF(ctx, &provider.EnsureOSPFRequest{
-		OSPF:           s.OSPF,
-		Interfaces:     interfaces,
-		ProviderConfig: s.ProviderConfig,
+		OSPF:                     s.OSPF,
+		Interfaces:               interfaces,
+		ProviderConfig:           s.ProviderConfig,
+		RedistributeDirectRoutes: redistributeDirectPolicy,
 	})
 
 	cond := conditions.FromError(err)
@@ -534,6 +589,34 @@ func (r *OSPFReconciler) interfaceToOSPF(ctx context.Context, obj client.Object)
 				Namespace: i.Namespace,
 			})
 		}
+	}
+
+	return requests
+}
+
+// routingPolicyToOSPF is a [handler.MapFunc] to enqueue OSPFs when a referenced RoutingPolicy is created or deleted.
+func (r *OSPFReconciler) routingPolicyToOSPF(ctx context.Context, obj client.Object) []reconcile.Request {
+	rp, ok := obj.(*v1alpha1.RoutingPolicy)
+	if !ok {
+		panic(fmt.Sprintf("Expected a RoutingPolicy but got a %T", obj))
+	}
+
+	log := ctrl.LoggerFrom(ctx, "RoutingPolicy", klog.KObj(rp))
+
+	list := new(v1alpha1.OSPFList)
+	if err := r.List(ctx, list, client.InNamespace(rp.Namespace), client.MatchingFields{ospfRedistributeDirectPolicyRefKey: rp.Name}); err != nil {
+		log.Error(err, "Failed to list OSPFs")
+		return nil
+	}
+
+	requests := make([]reconcile.Request, 0, len(list.Items))
+	for i := range list.Items {
+		ospf := &list.Items[i]
+		log.V(2).Info("Enqueuing OSPF for reconciliation", "OSPF", klog.KObj(ospf))
+		requests = append(requests, reconcile.Request{
+			Name:      ospf.Name,
+			Namespace: ospf.Namespace,
+		})
 	}
 
 	return requests

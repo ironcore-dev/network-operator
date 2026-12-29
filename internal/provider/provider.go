@@ -621,9 +621,10 @@ type OSPFProvider interface {
 }
 
 type EnsureOSPFRequest struct {
-	OSPF           *v1alpha1.OSPF
-	ProviderConfig *ProviderConfig
-	Interfaces     []OSPFInterface
+	OSPF                     *v1alpha1.OSPF
+	ProviderConfig           *ProviderConfig
+	Interfaces               []OSPFInterface
+	RedistributeDirectRoutes *v1alpha1.RoutingPolicy
 }
 
 type OSPFInterface struct {

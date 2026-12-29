@@ -5492,6 +5492,7 @@ _Appears in:_
 - [NextHop](#nexthop)
 - [OSPFInterface](#ospfinterface)
 - [OSPFNeighbor](#ospfneighbor)
+- [OSPFRedistributeDirectRoutes](#ospfredistributedirectroutes)
 - [OSPFSpec](#ospfspec)
 - [PIMInterface](#piminterface)
 - [PIMSpec](#pimspec)
@@ -6072,6 +6073,23 @@ _Appears in:_
 | `Full` | OSPFNeighborStateFull indicates the neighboring routers are fully adjacent.<br />LSDBs are synchronized and the adjacency will appear in Router and Network LSAs.<br /> |
 
 
+#### OSPFRedistributeDirectRoutes
+
+
+
+OSPFRedistributeDirectRoutes configures redistribution of directly connected
+routes into an OSPF instance.
+
+
+
+_Appears in:_
+- [OSPFSpec](#ospfspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `routingPolicyRef` _[LocalObjectReference](#localobjectreference)_ | RoutingPolicyRef references a RoutingPolicy to apply during redistribution. |  | Required: \{\} <br /> |
+
+
 #### OSPFSpec
 
 
@@ -6092,6 +6110,7 @@ _Appears in:_
 | `routerId` _string_ | RouterID is the OSPF router identifier, used in OSPF messages to identify the originating router.<br />Follows dotted quad notation (IPv4 format). |  | Format: ipv4 <br />Required: \{\} <br /> |
 | `logAdjacencyChanges` _boolean_ | LogAdjacencyChanges enables logging when the state of an OSPF neighbor changes.<br />When true, a log message is generated for adjacency state transitions. |  | Optional: \{\} <br /> |
 | `interfaceRefs` _[OSPFInterface](#ospfinterface) array_ | InterfaceRefs is a list of interfaces that are part of the OSPF instance. |  | MinItems: 1 <br />Optional: \{\} <br /> |
+| `redistributeDirectRoutes` _[OSPFRedistributeDirectRoutes](#ospfredistributedirectroutes)_ | RedistributeDirectRoutes controls redistribution of directly connected<br />routes into this OSPF instance. |  | Optional: \{\} <br /> |
 
 
 #### OSPFStatus
