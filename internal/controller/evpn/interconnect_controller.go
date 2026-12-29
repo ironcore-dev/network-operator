@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -34,6 +36,7 @@ import (
 	evpnv1alpha1 "github.com/ironcore-dev/network-operator/api/evpn/v1alpha1"
 	poolv1alpha1 "github.com/ironcore-dev/network-operator/api/pool/v1alpha1"
 	"github.com/ironcore-dev/network-operator/internal/conditions"
+	"github.com/ironcore-dev/network-operator/internal/provider"
 )
 
 const (
@@ -41,6 +44,8 @@ const (
 	interconnectMaxMembers = 6
 	siteClaimSuffix        = "-site-id"
 	vipClaimSuffix         = "-anycast-vip"
+	maxMultisiteID         = int64(281474976710655)
+	loopbackMultisiteVIP   = 9
 )
 
 // InterconnectReconciler reconciles an Interconnect object.
@@ -75,6 +80,9 @@ type interconnectState struct {
 	fabInterfaces map[string][]*v1alpha1.Interface
 	lo0           map[string]*v1alpha1.Interface
 	bgps          map[string]*v1alpha1.BGP
+	siteID        int64
+	anycastVIP    v1alpha1.IPPrefix
+	loopbacks     map[string]*v1alpha1.Interface
 	conditionsSet sets.Set[string]
 }
 
@@ -85,6 +93,7 @@ func newInterconnectState() *interconnectState {
 		fabInterfaces: make(map[string][]*v1alpha1.Interface),
 		lo0:           make(map[string]*v1alpha1.Interface),
 		bgps:          make(map[string]*v1alpha1.BGP),
+		loopbacks:     make(map[string]*v1alpha1.Interface),
 		conditionsSet: sets.New[string](),
 	}
 }
@@ -198,6 +207,159 @@ func (r *InterconnectReconciler) reconcile(ctx context.Context, ic *evpnv1alpha1
 		return err
 	}
 
+	if err := r.reconcileSiteID(ic, state); err != nil {
+		return err
+	}
+
+	if err := r.reconcileLoopbacks(ctx, ic, state); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (r *InterconnectReconciler) reconcileSiteID(ic *evpnv1alpha1.Interconnect, state *interconnectState) error {
+	alloc := conditions.Get(state.site, poolv1alpha1.AllocatedCondition)
+	if alloc == nil || alloc.Status != metav1.ConditionTrue || state.site.Status.Value == "" {
+		ic.Status.SiteID = nil
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.OverlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.WaitingForDependenciesReason,
+			Message: fmt.Sprintf("Waiting for site ID Claim %q to be allocated", state.site.Name),
+		})
+		return nil
+	}
+
+	id, err := strconv.ParseInt(state.site.Status.Value, 10, 64)
+	if err != nil || id < 1 || id > maxMultisiteID {
+		msg := fmt.Sprintf("Site ID Claim %q allocated invalid value %q (must be 1..%d)", state.site.Name, state.site.Status.Value, maxMultisiteID)
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.OverlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.ErrorReason,
+			Message: msg,
+		})
+		return reconcile.TerminalError(errors.New(msg))
+	}
+
+	state.siteID = id
+	ic.Status.SiteID = new(id)
+	return nil
+}
+
+func (r *InterconnectReconciler) reconcileLoopbacks(ctx context.Context, ic *evpnv1alpha1.Interconnect, state *interconnectState) error {
+	wantVIPPoolRef := v1alpha1.TypedLocalObjectReference{
+		APIVersion: poolv1alpha1.GroupVersion.String(),
+		Kind:       "IPAddressPool",
+		Name:       ic.Spec.AnycastAddressPoolRef.Name,
+	}
+	vipClaimName := ic.Name + vipClaimSuffix
+	vipClaim := &poolv1alpha1.Claim{}
+	err := r.Get(ctx, client.ObjectKey{Namespace: ic.Namespace, Name: vipClaimName}, vipClaim)
+	if apierrors.IsNotFound(err) {
+		vipClaim = &poolv1alpha1.Claim{
+			Name:      vipClaimName,
+			Namespace: ic.Namespace,
+			Labels:    map[string]string{evpnv1alpha1.InterconnectLabel: ic.Name},
+			Spec: poolv1alpha1.ClaimSpec{
+				PoolRef: wantVIPPoolRef,
+			},
+		}
+		if err := r.Create(ctx, vipClaim); err != nil {
+			if !apierrors.IsAlreadyExists(err) {
+				return fmt.Errorf("create anycast VIP claim %q: %w", vipClaimName, err)
+			}
+			if err := r.Get(ctx, client.ObjectKey{Namespace: ic.Namespace, Name: vipClaimName}, vipClaim); err != nil {
+				return fmt.Errorf("get existing anycast VIP claim %q: %w", vipClaimName, err)
+			}
+		}
+	} else if err != nil {
+		return fmt.Errorf("get anycast VIP claim %q: %w", vipClaimName, err)
+	}
+
+	if vipClaim.Spec.PoolRef != wantVIPPoolRef {
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.UnderlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.ResourceConflictReason,
+			Message: fmt.Sprintf("Anycast VIP Claim %q references pool %q, want %q", vipClaim.Name, vipClaim.Spec.PoolRef.Name, wantVIPPoolRef.Name),
+		})
+		return nil
+	}
+	if holder := vipClaim.Labels[evpnv1alpha1.InterconnectLabel]; holder != "" && holder != ic.Name {
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.UnderlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  evpnv1alpha1.ResourceConflictReason,
+			Message: fmt.Sprintf("Anycast VIP Claim %q is held by Interconnect %q", vipClaim.Name, holder),
+		})
+		return nil
+	} else if holder == "" && vipClaim.DeletionTimestamp.IsZero() {
+		orig := vipClaim.DeepCopy()
+		if vipClaim.Labels == nil {
+			vipClaim.Labels = make(map[string]string)
+		}
+		vipClaim.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+		if err := r.Patch(ctx, vipClaim, client.MergeFromWithOptions(orig, client.MergeFromWithOptimisticLock{})); err != nil {
+			return fmt.Errorf("label pre-provisioned anycast VIP claim %q: %w", vipClaim.Name, err)
+		}
+	}
+
+	alloc := conditions.Get(vipClaim, poolv1alpha1.AllocatedCondition)
+	if alloc == nil || alloc.Status != metav1.ConditionTrue || vipClaim.Status.Value == "" || !vipClaim.DeletionTimestamp.IsZero() {
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.UnderlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.WaitingForDependenciesReason,
+			Message: fmt.Sprintf("Waiting for anycast VIP Claim %q to be allocated", vipClaim.Name),
+		})
+		return nil
+	}
+
+	prefix, err := netip.ParsePrefix(vipClaim.Status.Value + "/32")
+	if err != nil || !prefix.Addr().Is4() {
+		msg := fmt.Sprintf("Anycast VIP Claim %q allocated invalid IPv4 address %q", vipClaim.Name, vipClaim.Status.Value)
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.UnderlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  v1alpha1.ErrorReason,
+			Message: msg,
+		})
+		return reconcile.TerminalError(errors.New(msg))
+	}
+	state.anycastVIP = v1alpha1.IPPrefix{Prefix: prefix}
+
+	for _, devName := range slices.Sorted(maps.Keys(state.devices)) {
+		dev := state.devices[devName]
+		prov, err := provider.LoadProvider[provider.InterfaceProvider](dev.Spec.Provider)
+		if err != nil {
+			return fmt.Errorf("load interface provider %q for device %q: %w", dev.Spec.Provider, dev.Name, err)
+		}
+		lo9DevName, err := prov.LoopbackInterfaceName(loopbackMultisiteVIP)
+		if err != nil {
+			return fmt.Errorf("resolve Loopback%d name for device %q: %w", loopbackMultisiteVIP, dev.Name, err)
+		}
+
+		lo9Name := "interconnect-" + hash(ic, dev) + "-lo9"
+		lo9 := &v1alpha1.Interface{Name: lo9Name, Namespace: ic.Namespace}
+		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, lo9, func() error {
+			if lo9.Labels == nil {
+				lo9.Labels = make(map[string]string)
+			}
+			lo9.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+			lo9.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: dev.Name}
+			lo9.Spec.Name = lo9DevName
+			lo9.Spec.Type = v1alpha1.InterfaceTypeLoopback
+			lo9.Spec.AdminState = v1alpha1.AdminStateUp
+			lo9.Spec.Description = "Multisite border gateway anycast VIP"
+			lo9.Spec.IPv4 = &v1alpha1.InterfaceIPv4{Addresses: []v1alpha1.IPPrefix{state.anycastVIP}}
+			return controllerutil.SetControllerReference(ic, lo9, r.Scheme)
+		}); err != nil {
+			return fmt.Errorf("reconcile Loopback9 %q for device %q: %w", lo9Name, dev.Name, err)
+		}
+		state.loopbacks[devName] = lo9
+	}
 	return nil
 }
 
@@ -564,13 +726,49 @@ func (r *InterconnectReconciler) acquireSiteLock(
 	return siteClaim, true, nil
 }
 
-func (r *InterconnectReconciler) deleteStaleResources(_ context.Context, _ *evpnv1alpha1.Interconnect, _ map[string]*v1alpha1.Device) error {
-	return nil
+func (r *InterconnectReconciler) deleteStaleResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device) error {
+	_, err := r.pruneOwnedResources(ctx, ic, activeDevices)
+	return err
 }
 
-// finalize releases owned bricks in tiers (added in subsequent commits) and finally
-// deletes the label-held Claims (VIP first, site lock last).
+// pruneOwnedResources deletes owned bricks for devices not in activeDevices (or all
+// owned bricks when activeDevices is nil) in dependency tiers, returning whether any
+// owned Tier 1/2 bricks still exist.
+func (r *InterconnectReconciler) pruneOwnedResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device) (bool, error) {
+	intfs := &v1alpha1.InterfaceList{}
+	if err := r.List(ctx, intfs, client.InNamespace(ic.Namespace), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}); err != nil {
+		return false, fmt.Errorf("list owned interfaces: %w", err)
+	}
+	remaining := false
+	for i := range intfs.Items {
+		intf := &intfs.Items[i]
+		if !metav1.IsControlledBy(intf, ic) {
+			continue
+		}
+		if _, active := activeDevices[intf.Spec.DeviceRef.Name]; active {
+			continue
+		}
+		remaining = true
+		if intf.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, intf)); err != nil {
+				return false, fmt.Errorf("delete stale interface %q: %w", intf.Name, err)
+			}
+		}
+	}
+	return remaining, nil
+}
+
+// finalize releases owned bricks in tiers and finally deletes the label-held Claims
+// (VIP first, site lock last) only once no owned Tier 1/2 bricks remain.
 func (r *InterconnectReconciler) finalize(ctx context.Context, ic *evpnv1alpha1.Interconnect) (bool, error) {
+	remaining, err := r.pruneOwnedResources(ctx, ic, nil)
+	if err != nil {
+		return false, err
+	}
+	if remaining {
+		return false, nil
+	}
+
 	claims := &poolv1alpha1.ClaimList{}
 	if err := r.List(ctx, claims, client.InNamespace(ic.Namespace), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}); err != nil {
 		return false, fmt.Errorf("list interconnect claims: %w", err)
@@ -616,6 +814,7 @@ func (r *InterconnectReconciler) SetupWithManager(ctx context.Context, mgr ctrl.
 
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&evpnv1alpha1.Interconnect{}).
+		Owns(&v1alpha1.Interface{}).
 		Named("evpn-interconnect").
 		// Claims carrying the interconnect label, plus pre-provisioned Claims with the
 		// predictable site-ID or VIP name that carry no label yet. Updates match on the
@@ -624,9 +823,11 @@ func (r *InterconnectReconciler) SetupWithManager(ctx context.Context, mgr ctrl.
 			&poolv1alpha1.Claim{},
 			handler.EnqueueRequestsFromMapFunc(r.allInterconnectsInNamespace),
 			builder.WithPredicates(predicate.Funcs{
-				CreateFunc:  func(e event.CreateEvent) bool { return interconnectClaim(e.Object) },
-				DeleteFunc:  func(e event.DeleteEvent) bool { return interconnectClaim(e.Object) },
-				UpdateFunc:  func(e event.UpdateEvent) bool { return interconnectClaim(e.ObjectOld) || interconnectClaim(e.ObjectNew) },
+				CreateFunc: func(e event.CreateEvent) bool { return interconnectClaim(e.Object) },
+				DeleteFunc: func(e event.DeleteEvent) bool { return interconnectClaim(e.Object) },
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					return interconnectClaim(e.ObjectOld) || interconnectClaim(e.ObjectNew)
+				},
 				GenericFunc: func(e event.GenericEvent) bool { return false },
 			}),
 		).
