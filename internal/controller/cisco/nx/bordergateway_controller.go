@@ -58,6 +58,7 @@ type BorderGatewayReconciler struct {
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bordergateways,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bordergateways/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bordergateways/finalizers,verbs=update
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -256,13 +257,16 @@ func (r *BorderGatewayReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 		Named("bordergateway").
 		WithEventFilter(filter).
 		// Watches enqueues BorderGateways for updates in referenced source Interface resources.
-		// Only triggers on create and delete events since interface names are immutable.
+		// Triggers on create, delete, and Configured condition transitions, so the multisite
+		// source interface is applied as soon as the loopback exists on the device.
 		Watches(
 			&v1alpha1.Interface{},
 			handler.EnqueueRequestsFromMapFunc(r.sourceInterfaceToBorderGateway),
 			builder.WithPredicates(predicate.Funcs{
 				UpdateFunc: func(e event.UpdateEvent) bool {
-					return false
+					oldIntf, okOld := e.ObjectOld.(*v1alpha1.Interface)
+					newIntf, okNew := e.ObjectNew.(*v1alpha1.Interface)
+					return okOld && okNew && conditions.IsConfigured(oldIntf) != conditions.IsConfigured(newIntf)
 				},
 				GenericFunc: func(e event.GenericEvent) bool {
 					return false
@@ -284,13 +288,48 @@ func (r *BorderGatewayReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 			}),
 		).
 		// Watches enqueues BorderGateways for updates in referenced BGPPeer resources.
-		// Only triggers on create and delete events since BGP peer names are immutable.
+		// Triggers on create, delete, and Configured condition transitions so peer-type
+		// realization retries once a peer is configured on the device.
 		Watches(
 			&v1alpha1.BGPPeer{},
 			handler.EnqueueRequestsFromMapFunc(r.bgpPeerToBorderGateway),
 			builder.WithPredicates(predicate.Funcs{
 				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldPeer, okOld := e.ObjectOld.(*v1alpha1.BGPPeer)
+					newPeer, okNew := e.ObjectNew.(*v1alpha1.BGPPeer)
+					return okOld && okNew && conditions.IsConfigured(oldPeer) != conditions.IsConfigured(newPeer)
+				},
+				GenericFunc: func(e event.GenericEvent) bool {
 					return false
+				},
+			}),
+		).
+		// Watches enqueues BorderGateways when a BGP on the same device is created,
+		// deleted, or changes its VrfRef.
+		Watches(
+			&v1alpha1.BGP{},
+			handler.EnqueueRequestsFromMapFunc(r.bgpToBorderGateways),
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldBGP, okOld := e.ObjectOld.(*v1alpha1.BGP)
+					newBGP, okNew := e.ObjectNew.(*v1alpha1.BGP)
+					return okOld && okNew && !equality.Semantic.DeepEqual(oldBGP.Spec.VrfRef, newBGP.Spec.VrfRef)
+				},
+				GenericFunc: func(e event.GenericEvent) bool {
+					return false
+				},
+			}),
+		).
+		// Watches enqueues BorderGateways when a NetworkVirtualizationEdge on the same device
+		// is created, deleted, or changes its Configured condition.
+		Watches(
+			&v1alpha1.NetworkVirtualizationEdge{},
+			handler.EnqueueRequestsFromMapFunc(r.nveToBorderGateways),
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldNVE, okOld := e.ObjectOld.(*v1alpha1.NetworkVirtualizationEdge)
+					newNVE, okNew := e.ObjectNew.(*v1alpha1.NetworkVirtualizationEdge)
+					return okOld && okNew && conditions.IsConfigured(oldNVE) != conditions.IsConfigured(newNVE)
 				},
 				GenericFunc: func(e event.GenericEvent) bool {
 					return false
@@ -497,8 +536,33 @@ func (r *BorderGatewayReconciler) reconcileBGPPeers(ctx context.Context, s *bord
 			return nil, reconcile.TerminalError(fmt.Errorf("BGP peer %q does not belong to device %q", peer.Name, s.Device.Name))
 		}
 
+		bgp := new(v1alpha1.BGP)
+		if err := r.Get(ctx, client.ObjectKey{Name: peer.Spec.BgpRef.Name, Namespace: s.BorderGateway.Namespace}, bgp); err != nil {
+			if apierrors.IsNotFound(err) {
+				conditions.Set(s.BorderGateway, metav1.Condition{
+					Type:    v1alpha1.ConfiguredCondition,
+					Status:  metav1.ConditionFalse,
+					Reason:  v1alpha1.BGPNotFoundReason,
+					Message: fmt.Sprintf("BGP %q referenced by peer %q not found", peer.Spec.BgpRef.Name, peer.Name),
+				})
+				return nil, reconcile.TerminalError(fmt.Errorf("BGP %q referenced by peer %q not found", peer.Spec.BgpRef.Name, peer.Name))
+			}
+			return nil, fmt.Errorf("failed to get BGP %q for peer %q: %w", peer.Spec.BgpRef.Name, peer.Name, err)
+		}
+
+		if bgp.Spec.DeviceRef.Name != s.Device.Name {
+			conditions.Set(s.BorderGateway, metav1.Condition{
+				Type:    v1alpha1.ConfiguredCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  v1alpha1.CrossDeviceReferenceReason,
+				Message: fmt.Sprintf("BGP %q referenced by peer %q does not belong to device %q", bgp.Name, peer.Name, s.Device.Name),
+			})
+			return nil, reconcile.TerminalError(fmt.Errorf("BGP %q referenced by peer %q does not belong to device %q", bgp.Name, peer.Name, s.Device.Name))
+		}
+
 		peers = append(peers, nxos.BorderGatewayPeer{
 			BGPPeer:  peer,
+			BGP:      bgp,
 			PeerType: ref.PeerType,
 		})
 	}
@@ -530,15 +594,16 @@ func (r *BorderGatewayReconciler) sourceInterfaceToBorderGateway(ctx context.Con
 	log := ctrl.LoggerFrom(ctx, "Source Interface", klog.KObj(intf))
 
 	bgws := new(nxv1alpha1.BorderGatewayList)
-	if err := r.List(ctx, bgws, client.InNamespace(intf.Namespace), client.MatchingFields{borderGatewaySourceInterfaceRefKey: intf.Spec.Name}); err != nil {
+	if err := r.List(ctx, bgws, client.InNamespace(intf.Namespace), client.MatchingFields{borderGatewaySourceInterfaceRefKey: intf.Name}); err != nil {
 		log.Error(err, "Failed to list BorderGateways")
 		return nil
 	}
 
 	requests := []ctrl.Request{}
-	for _, bg := range bgws.Items {
+	for i := range bgws.Items {
+		bg := &bgws.Items[i]
 		if bg.Spec.SourceInterfaceRef.Name == intf.Name {
-			log.V(2).Info("Enqueuing BorderGateway for reconciliation", "BorderGateway", klog.KObj(&bg))
+			log.V(2).Info("Enqueuing BorderGateway for reconciliation", "BorderGateway", klog.KObj(bg))
 			requests = append(requests, ctrl.Request{
 				Name:      bg.Name,
 				Namespace: bg.Namespace,
@@ -560,17 +625,18 @@ func (r *BorderGatewayReconciler) interconnectInterfaceToBorderGateway(ctx conte
 	log := ctrl.LoggerFrom(ctx, "Interconnect Interface", klog.KObj(intf))
 
 	bgws := new(nxv1alpha1.BorderGatewayList)
-	if err := r.List(ctx, bgws, client.InNamespace(intf.Namespace), client.MatchingFields{borderGatewayInterconnectInterfaceRefKey: intf.Spec.Name}); err != nil {
+	if err := r.List(ctx, bgws, client.InNamespace(intf.Namespace), client.MatchingFields{borderGatewayInterconnectInterfaceRefKey: intf.Name}); err != nil {
 		log.Error(err, "Failed to list BorderGateways")
 		return nil
 	}
 
 	requests := []ctrl.Request{}
-	for _, bg := range bgws.Items {
+	for i := range bgws.Items {
+		bg := &bgws.Items[i]
 		if slices.ContainsFunc(bg.Spec.InterconnectInterfaceRefs, func(ref nxv1alpha1.InterconnectInterfaceReference) bool {
 			return ref.Name == intf.Name
 		}) {
-			log.V(2).Info("Enqueuing BorderGateway for reconciliation", "BorderGateway", klog.KObj(&bg))
+			log.V(2).Info("Enqueuing BorderGateway for reconciliation", "BorderGateway", klog.KObj(bg))
 			requests = append(requests, ctrl.Request{
 				Name:      bg.Name,
 				Namespace: bg.Namespace,
@@ -608,6 +674,72 @@ func (r *BorderGatewayReconciler) bgpPeerToBorderGateway(ctx context.Context, ob
 				Namespace: bg.Namespace,
 			})
 		}
+	}
+
+	return requests
+}
+
+// bgpToBorderGateways is a [handler.MapFunc] to enqueue BorderGateways on the same device
+// when a BGP is created, deleted, or changes its VrfRef.
+func (r *BorderGatewayReconciler) bgpToBorderGateways(ctx context.Context, obj client.Object) []ctrl.Request {
+	bgp, ok := obj.(*v1alpha1.BGP)
+	if !ok {
+		panic(fmt.Sprintf("Expected a BGP but got a %T", obj))
+	}
+
+	log := ctrl.LoggerFrom(ctx, "BGP", klog.KObj(bgp))
+
+	list := new(nxv1alpha1.BorderGatewayList)
+	if err := r.List(
+		ctx, list,
+		client.InNamespace(bgp.Namespace),
+		client.MatchingFields{v1alpha1.DeviceRefIndexKey: bgp.Spec.DeviceRef.Name},
+	); err != nil {
+		log.Error(err, "Failed to list BorderGateways")
+		return nil
+	}
+
+	requests := make([]ctrl.Request, 0, len(list.Items))
+	for i := range list.Items {
+		bg := &list.Items[i]
+		log.V(2).Info("Enqueuing BorderGateway for reconciliation", "BorderGateway", klog.KObj(bg))
+		requests = append(requests, ctrl.Request{
+			Name:      bg.Name,
+			Namespace: bg.Namespace,
+		})
+	}
+
+	return requests
+}
+
+// nveToBorderGateways is a [handler.MapFunc] to be used to enqueue requests for reconciliation
+// for BorderGateways on the same device when a NetworkVirtualizationEdge changes.
+func (r *BorderGatewayReconciler) nveToBorderGateways(ctx context.Context, obj client.Object) []ctrl.Request {
+	nve, ok := obj.(*v1alpha1.NetworkVirtualizationEdge)
+	if !ok {
+		panic(fmt.Sprintf("Expected a NetworkVirtualizationEdge but got a %T", obj))
+	}
+
+	log := ctrl.LoggerFrom(ctx, "NetworkVirtualizationEdge", klog.KObj(nve))
+
+	list := new(nxv1alpha1.BorderGatewayList)
+	if err := r.List(
+		ctx, list,
+		client.InNamespace(nve.Namespace),
+		client.MatchingFields{v1alpha1.DeviceRefIndexKey: nve.Spec.DeviceRef.Name},
+	); err != nil {
+		log.Error(err, "Failed to list BorderGateways")
+		return nil
+	}
+
+	requests := make([]ctrl.Request, 0, len(list.Items))
+	for i := range list.Items {
+		bg := &list.Items[i]
+		log.V(2).Info("Enqueuing BorderGateway for reconciliation", "BorderGateway", klog.KObj(bg))
+		requests = append(requests, ctrl.Request{
+			Name:      bg.Name,
+			Namespace: bg.Namespace,
+		})
 	}
 
 	return requests
