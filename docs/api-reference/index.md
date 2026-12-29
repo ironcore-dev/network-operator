@@ -16,6 +16,7 @@ Package v1alpha1 contains API Schema definitions for the evpn.wireapi.dev v1alph
 
 ### Resource Types
 - [Fabric](#fabric)
+- [Interconnect](#interconnect)
 
 
 
@@ -288,6 +289,182 @@ _Appears in:_
 | `deviceSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | deviceSelector identifies which devices are configured as VTEPs. |  | Required: \{\} <br /> |
 | `anycastVTEP` _boolean_ | anycastVTEP enables allocation of an anycast VTEP loopback (lo2) on each<br />VTEP device. Disabling it removes the lo2 Claim and Interface the fabric<br />previously created; the underlying IP is released or retained per the<br />pool's reclaim policy. | false | Optional: \{\} <br /> |
 | `anycastGateway` _[FabricAnycastGatewaySpec](#fabricanycastgatewayspec)_ | anycastGateway configures the anycast gateway shared across all VTEP devices. |  | Optional: \{\} <br /> |
+
+
+#### Interconnect
+
+
+
+Interconnect is the Schema for the interconnects API.
+It orchestrates Layer 1 EVPN Multi-Site Border Gateways for one Fabric.
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `evpn.wireapi.dev/v1alpha1` | | |
+| `kind` _string_ | `Interconnect` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  | Optional: \{\} <br /> |
+| `spec` _[InterconnectSpec](#interconnectspec)_ | spec defines the desired state of Interconnect |  | Required: \{\} <br /> |
+| `status` _[InterconnectStatus](#interconnectstatus)_ | status defines the observed state of Interconnect |  | Optional: \{\} <br /> |
+
+
+#### InterconnectDCISpec
+
+
+
+InterconnectDCISpec defines the DCI underlay and overlay protocol configuration.
+
+
+
+_Appears in:_
+- [InterconnectSpec](#interconnectspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `underlay` _[InterconnectUnderlaySpec](#interconnectunderlayspec)_ | underlay configures the DCI underlay routing protocol. |  | Required: \{\} <br /> |
+| `overlay` _[InterconnectOverlaySpec](#interconnectoverlayspec)_ | overlay configures the inter-AZ EVPN overlay peering. |  | Required: \{\} <br /> |
+
+
+#### InterconnectInterface
+
+
+
+InterconnectInterface references a user-owned Physical DCI Interface and defines
+the IPv4 address and optional MTU applied to it by the Interconnect controller.
+
+
+
+_Appears in:_
+- [InterconnectSpec](#interconnectspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name of the referent.<br />More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names |  | MaxLength: 63 <br />MinLength: 1 <br />Required: \{\} <br /> |
+| `address` _[IPPrefix](#ipprefix)_ | address is the IPv4 CIDR prefix (typically a /31 agreed with the ISN side)<br />patched onto the referenced DCI Interface. |  | Format: cidr <br />MaxLength: 18 <br />Type: string <br />Required: \{\} <br /> |
+| `mtu` _integer_ | mtu optionally overrides the MTU patched onto the referenced DCI Interface.<br />When unset, the Interface's existing MTU is left untouched. |  | Maximum: 9216 <br />Minimum: 576 <br />Optional: \{\} <br /> |
+
+
+#### InterconnectOverlayBGP
+
+
+
+InterconnectOverlayBGP holds optional BGP settings for inter-AZ EVPN sessions.
+
+
+
+_Appears in:_
+- [InterconnectOverlaySpec](#interconnectoverlayspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `ttl` _integer_ | ttl sets the eBGP multihop TTL (time-to-live) for inter-AZ sessions.<br />Defaults to 5. | 5 | Maximum: 255 <br />Minimum: 2 <br />Optional: \{\} <br /> |
+
+
+#### InterconnectOverlayProtocol
+
+_Underlying type:_ _string_
+
+InterconnectOverlayProtocol is the peering protocol used for inter-AZ EVPN overlay sessions.
+
+_Validation:_
+- Enum: [BGP]
+
+_Appears in:_
+- [InterconnectOverlaySpec](#interconnectoverlayspec)
+
+| Field | Description |
+| --- | --- |
+| `BGP` | InterconnectOverlayProtocolBGP uses eBGP L2VPN EVPN for inter-AZ peering.<br /> |
+
+
+#### InterconnectOverlaySpec
+
+
+
+InterconnectOverlaySpec configures inter-AZ EVPN overlay peering.
+
+
+
+_Appears in:_
+- [InterconnectDCISpec](#interconnectdcispec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `protocol` _[InterconnectOverlayProtocol](#interconnectoverlayprotocol)_ | protocol is the peering protocol used for inter-AZ EVPN sessions. |  | Enum: [BGP] <br />Required: \{\} <br /> |
+| `interconnectSelector` _[LabelSelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta)_ | interconnectSelector selects remote Interconnect resources in the same namespace<br />to peer with. An empty selector matches all other Interconnects (self and same-Fabric<br />Interconnects are always excluded). Selectors must be configured reciprocally across<br />participating sites (for example via a shared evpn.wireapi.dev/interconnect-group label). |  | Required: \{\} <br /> |
+| `bgp` _[InterconnectOverlayBGP](#interconnectoverlaybgp)_ | bgp holds optional BGP peering overrides. |  | Optional: \{\} <br /> |
+
+
+#### InterconnectSpec
+
+
+
+InterconnectSpec defines the desired state of Interconnect.
+
+
+
+_Appears in:_
+- [Interconnect](#interconnect)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `interfaceRefs` _[InterconnectInterface](#interconnectinterface) array_ | interfaceRefs lists the Physical DCI Interfaces on member Border Gateway devices<br />together with their IPv4 addresses and optional MTUs. The Interconnect controller<br />atomically patches the IPv4 address, optional MTU, and the evpn.wireapi.dev/interconnect<br />label onto each referenced Interface, and removes the address and label when the<br />port leaves the Interconnect. Users must not manage ipv4, manage mtu when set here,<br />or remove/modify the controller-managed evpn.wireapi.dev/interconnect label while<br />the port is managed. |  | MaxItems: 24 <br />MinItems: 2 <br />Required: \{\} <br /> |
+| `dci` _[InterconnectDCISpec](#interconnectdcispec)_ | dci configures the Data Center Interconnect underlay and overlay protocols. |  | Required: \{\} <br /> |
+| `siteIDPoolRef` _[LocalObjectReference](#localobjectreference)_ | siteIDPoolRef references the IndexPool from which this site's unique Multi-Site<br />identifier is allocated (one identifier per site). On Cisco NX-OS this is rendered<br />as `evpn multisite border-gateway <id>`. The Claim is named `<fabric>-site-id`<br />so operators may pre-provision a specific site ID.<br />Immutable. |  | Required: \{\} <br /> |
+| `anycastAddressPoolRef` _[LocalObjectReference](#localobjectreference)_ | anycastAddressPoolRef references the IPAddressPool from which the shared anycast<br />VTEP VIP (`Loopback9`) is allocated. Required for members whose provider uses a<br />shared anycast address (Cisco NX-OS Anycast Border Gateway). The Claim is named<br />`<interconnect>-anycast-vip` so operators may pre-provision a specific VIP.<br />Immutable once set. |  | Optional: \{\} <br /> |
+
+
+#### InterconnectStatus
+
+
+
+InterconnectStatus defines the observed state of Interconnect.
+
+
+
+_Appears in:_
+- [Interconnect](#interconnect)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `siteId` _integer_ | siteID is the allocated Multi-Site identifier for this site. |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#condition-v1-meta) array_ | conditions represent the current state of the Interconnect resource. |  | Optional: \{\} <br /> |
+
+
+#### InterconnectUnderlayProtocol
+
+_Underlying type:_ _string_
+
+InterconnectUnderlayProtocol is the routing protocol used on DCI underlay links.
+
+_Validation:_
+- Enum: [OSPF]
+
+_Appears in:_
+- [InterconnectUnderlaySpec](#interconnectunderlayspec)
+
+| Field | Description |
+| --- | --- |
+| `OSPF` | InterconnectUnderlayProtocolOSPF uses OSPF (instance DCI) on DCI links.<br /> |
+
+
+#### InterconnectUnderlaySpec
+
+
+
+InterconnectUnderlaySpec configures the DCI underlay protocol.
+
+
+
+_Appears in:_
+- [InterconnectDCISpec](#interconnectdcispec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `protocol` _[InterconnectUnderlayProtocol](#interconnectunderlayprotocol)_ | protocol is the routing protocol used on DCI links. |  | Enum: [OSPF] <br />Required: \{\} <br /> |
 
 
 #### OverlayProtocol
@@ -5044,6 +5221,7 @@ _Appears in:_
 - [IPPrefixPoolSpec](#ipprefixpoolspec)
 - [IPPrefixSpec](#ipprefixspec)
 - [IPv4](#ipv4)
+- [InterconnectInterface](#interconnectinterface)
 - [InterfaceIPv4](#interfaceipv4)
 - [InterfaceIPv6](#interfaceipv6)
 - [MulticastGroups](#multicastgroups)
@@ -5475,7 +5653,9 @@ _Appears in:_
 - [FabricLoopbacksSpec](#fabricloopbacksspec)
 - [FabricUnderlayAddressingSpec](#fabricunderlayaddressingspec)
 - [ISISSpec](#isisspec)
+- [InterconnectInterface](#interconnectinterface)
 - [InterconnectInterfaceReference](#interconnectinterfacereference)
+- [InterconnectSpec](#interconnectspec)
 - [InterfaceIPv4Unnumbered](#interfaceipv4unnumbered)
 - [InterfaceSource](#interfacesource)
 - [InterfaceSpec](#interfacespec)

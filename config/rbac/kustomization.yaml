@@ -22,6 +22,9 @@ resources:
 # default, aiding admins in cluster management. Those roles are
 # not used by the network-operator itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
+- evpn_interconnect_admin_role.yaml
+- evpn_interconnect_editor_role.yaml
+- evpn_interconnect_viewer_role.yaml
 - aaa_admin_role.yaml
 - aaa_editor_role.yaml
 - aaa_viewer_role.yaml
@@ -182,3 +185,5 @@ resources:
 - overlay_externalpeering_admin_role.yaml
 - overlay_externalpeering_editor_role.yaml
 - overlay_externalpeering_viewer_role.yaml
+
+
