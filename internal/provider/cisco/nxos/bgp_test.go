@@ -5,14 +5,24 @@ package nxos
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
+	gpb "github.com/openconfig/gnmi/proto/gnmi"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+
+	nxv1alpha1 "github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1"
 	corev1alpha1 "github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 	"github.com/ironcore-dev/network-operator/internal/provider"
 	"github.com/ironcore-dev/network-operator/internal/transport/gnmiext"
+	"github.com/ironcore-dev/network-operator/test/gnmi/server"
 )
 
 func init() {
@@ -285,5 +295,159 @@ func TestBGPPeerAfItemIPv4Idempotent(t *testing.T) {
 	}
 	if !reflect.DeepEqual(want, got) {
 		t.Errorf("desired ipv4-ucast item %+v differs from device item %+v, every reconcile would send a Set", want, got)
+	}
+}
+
+func TestMultisitePeerItemsDevicePeerType(t *testing.T) {
+	// Captured from NX-OS 10.6(4) (bgw-2a, trimmed to the decoded fields): an iBGP peer to
+	// the spine without a configured peer-type reports the default "fabric-internal".
+	device := `{"Peer-list":[{"addr":"10.2.0.5","peerType":"fabric-internal"},{"addr":"10.1.0.3","peerType":"fabric-external"}]}`
+	got := new(MultisitePeerItems)
+	if err := json.Unmarshal([]byte(device), got); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	want := map[string]BorderGatewayPeerType{"10.2.0.5": "", "10.1.0.3": BorderGatewayPeerTypeFabricExternal}
+	for _, p := range got.PeerList {
+		if p.PeerType != want[p.Addr] {
+			t.Errorf("peer %s: PeerType = %q, want %q", p.Addr, p.PeerType, want[p.Addr])
+		}
+	}
+}
+
+func TestBGPPeerMultisiteCoexistence(t *testing.T) {
+	ctx := t.Context()
+	fakeServer, err := server.NewTestServer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fakeServer.Close)
+	fakeServer.State().SetBuf([]byte("{}"))
+
+	var setCount int
+	conn, err := grpc.NewClient(fakeServer.GRPCAddr(),
+		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{InsecureSkipVerify: true})), // #nosec G402 -- in-process test server
+		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			if _, ok := req.(*gpb.SetRequest); ok {
+				setCount++
+			}
+			return invoker(ctx, method, req, reply, cc, opts...)
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	gnmi, err := gnmiext.New(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Provider{client: gnmi}
+
+	// Setup NVE + default BGP + tenant VRF BGP.
+	if err := p.EnsureNVE(ctx, &provider.NVERequest{
+		NVE: &corev1alpha1.NetworkVirtualizationEdge{Spec: corev1alpha1.NetworkVirtualizationEdgeSpec{
+			AdminState: corev1alpha1.AdminStateUp, HostReachability: corev1alpha1.HostReachabilityTypeBGP,
+		}},
+		SourceInterface: &corev1alpha1.Interface{Spec: corev1alpha1.InterfaceSpec{Name: "Loopback1"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defaultBGP := &corev1alpha1.BGP{Spec: corev1alpha1.BGPSpec{
+		AdminState: corev1alpha1.AdminStateUp, ASNumber: intstr.FromInt(65001), RouterID: "10.1.0.1",
+	}}
+	if err := p.EnsureBGP(ctx, &provider.EnsureBGPRequest{BGP: defaultBGP}); err != nil {
+		t.Fatal(err)
+	}
+	tenantVRF := &corev1alpha1.VRF{Spec: corev1alpha1.VRFSpec{Name: "TENANT"}}
+	tenantBGP := &corev1alpha1.BGP{Spec: corev1alpha1.BGPSpec{
+		AdminState: corev1alpha1.AdminStateUp, ASNumber: intstr.FromInt(65001), RouterID: "10.1.0.1",
+	}}
+	if err := p.EnsureBGP(ctx, &provider.EnsureBGPRequest{BGP: tenantBGP, VRF: tenantVRF}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Multisite default-VRF peer: EnsureBGPPeer -> EnsureBorderGatewaySettings -> EnsureBGPPeer update preserves peerType.
+	msPeer := &corev1alpha1.BGPPeer{Spec: corev1alpha1.BGPPeerSpec{
+		AdminState: corev1alpha1.AdminStateUp, Address: "10.2.0.1", ASNumber: intstr.FromInt(65002), Description: "initial",
+	}}
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: defaultBGP, BGPPeer: msPeer}); err != nil {
+		t.Fatal(err)
+	}
+	bgwReq := &BorderGatewaySettingsRequest{
+		BorderGateway: &nxv1alpha1.BorderGateway{Spec: nxv1alpha1.BorderGatewaySpec{
+			AdminState: corev1alpha1.AdminStateUp, MultisiteID: 1, DelayRestoreTime: metav1.Duration{Duration: 300 * time.Second},
+		}},
+		SourceInterface: &corev1alpha1.Interface{Spec: corev1alpha1.InterfaceSpec{Name: "Loopback9"}},
+		Peers:           []BorderGatewayPeer{{BGPPeer: msPeer, PeerType: nxv1alpha1.BGPPeerTypeFabricExternal}},
+	}
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatal(err)
+	}
+
+	// Update description on BGPPeer; peerType must remain fabric-external.
+	msPeer.Spec.Description = "updated"
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: defaultBGP, BGPPeer: msPeer}); err != nil {
+		t.Fatal(err)
+	}
+	mp := &MultisitePeer{Addr: "10.2.0.1"}
+	if err := gnmi.GetConfig(ctx, mp); err != nil {
+		t.Fatalf("failed to read back peerType: %v", err)
+	}
+	if mp.PeerType != BorderGatewayPeerTypeFabricExternal {
+		t.Fatalf("peerType = %q, want %q", mp.PeerType, BorderGatewayPeerTypeFabricExternal)
+	}
+
+	// Repeated reconciles of both BGPPeer and BorderGateway produce zero Sets.
+	before := setCount
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: defaultBGP, BGPPeer: msPeer}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatal(err)
+	}
+	if setCount != before {
+		t.Fatalf("repeated multisite reconciles issued %d Set requests, want 0", setCount-before)
+	}
+
+	// 2. Plain default-VRF peer (no peerType) produces zero Sets on repeat.
+	plainPeer := &corev1alpha1.BGPPeer{Spec: corev1alpha1.BGPPeerSpec{
+		AdminState: corev1alpha1.AdminStateUp, Address: "10.1.0.2", ASNumber: intstr.FromInt(65001),
+	}}
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: defaultBGP, BGPPeer: plainPeer}); err != nil {
+		t.Fatal(err)
+	}
+	before = setCount
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: defaultBGP, BGPPeer: plainPeer}); err != nil {
+		t.Fatal(err)
+	}
+	if setCount != before {
+		t.Fatalf("repeated plain peer reconcile issued %d Set requests, want 0", setCount-before)
+	}
+
+	// 3. Tenant-VRF peer with the same IP as the default-VRF multisite peer must NOT inherit peerType.
+	vrfPeer := &corev1alpha1.BGPPeer{Spec: corev1alpha1.BGPPeerSpec{
+		AdminState: corev1alpha1.AdminStateUp, Address: "10.2.0.1", ASNumber: intstr.FromInt(65099),
+	}}
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: tenantBGP, VRF: tenantVRF, BGPPeer: vrfPeer}); err != nil {
+		t.Fatal(err)
+	}
+	vrfPeerAddr := &BGPPeerAddr{Addr: "10.2.0.1"}
+	vrfPeerAddr.VRFName = "TENANT"
+	vrfPeerPath, err := gnmiext.StringToStructuredPath(vrfPeerAddr.XPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotVRFPeer map[string]any
+	if err := json.Unmarshal(fakeServer.State().Get(vrfPeerPath), &gotVRFPeer); err != nil {
+		t.Fatal(err)
+	}
+	if gotVRFPeer["peerType"] != nil {
+		t.Fatalf("tenant-VRF peer unexpectedly inherited peerType: %v", gotVRFPeer)
+	}
+	before = setCount
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: tenantBGP, VRF: tenantVRF, BGPPeer: vrfPeer}); err != nil {
+		t.Fatal(err)
+	}
+	if setCount != before {
+		t.Fatalf("repeated tenant-VRF peer reconcile issued %d Set requests, want 0", setCount-before)
 	}
 }

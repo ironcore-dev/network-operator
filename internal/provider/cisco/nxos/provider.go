@@ -964,6 +964,16 @@ func (p *Provider) EnsureBGPPeer(ctx context.Context, req *provider.EnsureBGPPee
 		}
 		pe.SrcIf = srcIf
 	}
+
+	// Preserve peerType managed by BorderGateway for default-VRF peers.
+	if bgp.Name == DefaultVRFName {
+		mp := &MultisitePeer{Addr: pe.Addr}
+		if err := p.client.GetConfig(ctx, mp); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+			return err
+		}
+		pe.PeerType = mp.PeerType
+	}
+
 	sb.Update(pe)
 	return p.client.Do(ctx, sb)
 }

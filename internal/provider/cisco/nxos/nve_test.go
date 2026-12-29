@@ -358,6 +358,30 @@ func TestEnsureBorderGatewayPreconditions(t *testing.T) {
 		t.Fatalf("expected 0 Set requests after partial storm-control removal, got %d", setCount-before)
 	}
 
+	// A plain iBGP peer (as to the spine on a real BGW) reports the NX-OS default peer-type
+	// "fabric-internal". It must count as unset, so reconciling sends no peer-type Delete.
+	plain := &corev1alpha1.BGPPeer{Spec: corev1alpha1.BGPPeerSpec{
+		AdminState: corev1alpha1.AdminStateUp,
+		Address:    "10.2.0.5",
+		ASNumber:   intstr.FromInt(65001),
+	}}
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: bgp, BGPPeer: plain}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.client.Update(ctx, &MultisitePeer{Addr: "10.2.0.5", PeerType: "fabric-internal"}); err != nil {
+		t.Fatal(err)
+	}
+	before = setCount
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatalf("reconcile with default peer-type on a plain peer: %v", err)
+	}
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: bgp, BGPPeer: plain}); err != nil {
+		t.Fatal(err)
+	}
+	if setCount != before {
+		t.Fatalf("expected 0 Set requests for a plain peer reporting fabric-internal, got %d", setCount-before)
+	}
+
 	// Unnumbered and non-default-VRF peers are rejected as InvalidArgument (terminal).
 	assertInvalidArgument := func(err error) {
 		t.Helper()
