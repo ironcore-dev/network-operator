@@ -37,7 +37,7 @@ type interconnectTestSite struct {
 	bgps     []*v1alpha1.BGP
 }
 
-func createInterconnectTestSite(prefix string, asn int, memberCount int) *interconnectTestSite {
+func createInterconnectTestSite(prefix string, asn int, memberCount int, mutateFabric ...func(*evpnv1alpha1.FabricSpec)) *interconnectTestSite {
 	const ns = metav1.NamespaceDefault
 	site := &interconnectTestSite{}
 	zone := prefix + "-zone"
@@ -135,6 +135,9 @@ func createInterconnectTestSite(prefix string, asn int, memberCount int) *interc
 				Name:       vniPool.Name,
 			},
 		},
+	}
+	for _, fn := range mutateFabric {
+		fn(&fabric.Spec)
 	}
 	Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
 	site.fabric = fabric
@@ -541,10 +544,8 @@ var _ = Describe("Interconnect Controller", func() {
 
 			// Create an extra default-VRF BGP without FabricLabel (unmanaged by Fabric).
 			extraBGP := &v1alpha1.BGP{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "extra-bgp-" + site.fabric.Name[len(site.fabric.Name)-5:],
-					Namespace: metav1.NamespaceDefault,
-				},
+				Name:      "extra-bgp-" + site.fabric.Name[len(site.fabric.Name)-5:],
+				Namespace: metav1.NamespaceDefault,
 				Spec: v1alpha1.BGPSpec{
 					DeviceRef:  v1alpha1.LocalObjectReference{Name: site.devices[0].Name},
 					AdminState: v1alpha1.AdminStateUp,
@@ -592,13 +593,11 @@ var _ = Describe("Interconnect Controller", func() {
 			icName := "ic-sitepool-" + site.fabric.Name[len(site.fabric.Name)-5:]
 
 			preClaim := &poolv1alpha1.Claim{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      site.fabric.Name + "-site-id",
-					Namespace: metav1.NamespaceDefault,
-					Labels: map[string]string{
-						evpnv1alpha1.InterconnectLabel: icName,
-						evpnv1alpha1.FabricLabel:       site.fabric.Name,
-					},
+				Name:      site.fabric.Name + "-site-id",
+				Namespace: metav1.NamespaceDefault,
+				Labels: map[string]string{
+					evpnv1alpha1.InterconnectLabel: icName,
+					evpnv1alpha1.FabricLabel:       site.fabric.Name,
 				},
 				Spec: poolv1alpha1.ClaimSpec{
 					PoolRef: v1alpha1.TypedLocalObjectReference{
@@ -841,10 +840,8 @@ var _ = Describe("Interconnect Controller", func() {
 
 			// Pre-provision an unlabelled VIP Claim referencing the wrong pool -> ResourceConflict.
 			badVIP := &poolv1alpha1.Claim{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      vipClaimKey.Name,
-					Namespace: vipClaimKey.Namespace,
-				},
+				Name:      vipClaimKey.Name,
+				Namespace: vipClaimKey.Namespace,
 				Spec: poolv1alpha1.ClaimSpec{
 					PoolRef: v1alpha1.TypedLocalObjectReference{
 						APIVersion: poolv1alpha1.GroupVersion.String(),
@@ -890,10 +887,8 @@ var _ = Describe("Interconnect Controller", func() {
 			vipClaimKey := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: icName + "-anycast-vip"}
 
 			goodVIP := &poolv1alpha1.Claim{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      vipClaimKey.Name,
-					Namespace: vipClaimKey.Namespace,
-				},
+				Name:      vipClaimKey.Name,
+				Namespace: vipClaimKey.Namespace,
 				Spec: poolv1alpha1.ClaimSpec{
 					PoolRef: v1alpha1.TypedLocalObjectReference{
 						APIVersion: poolv1alpha1.GroupVersion.String(),
@@ -1099,11 +1094,9 @@ var _ = Describe("Interconnect Controller", func() {
 
 		It("uses optimistic locking when claiming a DCI port so concurrent writers conflict", func() {
 			port := &v1alpha1.Interface{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:            "dci-race",
-					Namespace:       metav1.NamespaceDefault,
-					ResourceVersion: "1",
-				},
+				Name:            "dci-race",
+				Namespace:       metav1.NamespaceDefault,
+				ResourceVersion: "1",
 				Spec: v1alpha1.InterfaceSpec{
 					DeviceRef:  v1alpha1.LocalObjectReference{Name: "dev-a"},
 					Name:       "Ethernet1/1",
@@ -1112,7 +1105,8 @@ var _ = Describe("Interconnect Controller", func() {
 				},
 			}
 			ic := &evpnv1alpha1.Interconnect{
-				ObjectMeta: metav1.ObjectMeta{Name: "ic-race", Namespace: metav1.NamespaceDefault},
+				Name:      "ic-race",
+				Namespace: metav1.NamespaceDefault,
 				Spec: evpnv1alpha1.InterconnectSpec{
 					InterfaceRefs: []evpnv1alpha1.InterconnectInterface{
 						{Name: port.Name, Address: v1alpha1.MustParsePrefix("192.0.2.0/31")},
@@ -1135,6 +1129,187 @@ var _ = Describe("Interconnect Controller", func() {
 			state.dciInterfaces["dev-a"] = []*v1alpha1.Interface{stalePort}
 			err := rec.reconcileUnderlay(ctx, ic, state)
 			Expect(apierrors.IsConflict(err)).To(BeTrue(), "expected 409 Conflict from optimistic lock, got: %v", err)
+		})
+	})
+
+	Context("Phase 5: Inter-AZ EVPN peering", func() {
+		It("reports an invalid interconnectSelector on OverlayConverged instead of a generic no-peers message", func() {
+			site := createInterconnectTestSite("ic-badsel", 65001, 2)
+			ic := makeInterconnect("ic-badsel-"+site.fabric.Name[len(site.fabric.Name)-5:], site, "g-badsel")
+			ic.Spec.DCI.Overlay.InterconnectSelector = metav1.LabelSelector{
+				MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "group", Operator: "Bogus"}},
+			}
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic))).To(Succeed())
+			})
+
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), got)).To(Succeed())
+				g.Expect(conditions.Get(got, evpnv1alpha1.OverlayConvergedCondition)).To(SatisfyAll(
+					HaveField("Reason", v1alpha1.ErrorReason),
+					HaveField("Message", ContainSubstring("interconnectSelector")),
+				))
+			}).Should(Succeed())
+		})
+
+		It("provisions peers for FixedGlobalAdministrator and responds to label-only remote changes", func() {
+			site1 := createInterconnectTestSite("ic-p5-a", 65001, 2)
+			site2 := createInterconnectTestSite("ic-p5-b", 65002, 2)
+			// Share the same siteIDPoolRef across both sites.
+			site2.sitePool = site1.sitePool
+
+			group := "mesh-" + site1.fabric.Name[len(site1.fabric.Name)-5:]
+			ic1 := makeInterconnect("ic-az1-"+site1.fabric.Name[len(site1.fabric.Name)-5:], site1, group)
+			ic2 := makeInterconnect("ic-az2-"+site2.fabric.Name[len(site2.fabric.Name)-5:], site2, group)
+			Expect(k8sClient.Create(ctx, ic1)).To(Succeed())
+			Expect(k8sClient.Create(ctx, ic2)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic1))).To(Succeed())
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic2))).To(Succeed())
+			})
+
+			// Expect 2x2 = 4 BGPPeers on ic1, no BGPPeerConfig, no FabricLabel.
+			Eventually(func(g Gomega) {
+				peers := &v1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(peers.Items).To(HaveLen(4))
+				for i := range peers.Items {
+					p := &peers.Items[i]
+					g.Expect(p.Labels).To(HaveKeyWithValue(evpnv1alpha1.InterconnectPeerLabel, ic2.Name))
+					g.Expect(p.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+					g.Expect(p.Spec.ProviderConfigRef).To(BeNil())
+					g.Expect(p.Spec.TTL).To(HaveValue(Equal(int32(5))))
+				}
+			}).Should(Succeed())
+
+			// Changing only ic2's interconnect-group label prunes ic1's peers via watch.
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic2), ic2)).To(Succeed())
+			ic2.Labels[evpnv1alpha1.InterconnectGroupLabel] = "other-group"
+			Expect(k8sClient.Update(ctx, ic2)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				peers := &v1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(peers.Items).To(BeEmpty())
+			}).Should(Succeed())
+		})
+
+		It("provisions shared BGPPeerConfig for ASNDerived and isolates misconfigured remotes", func() {
+			asnDerived := func(spec *evpnv1alpha1.FabricSpec) {
+				spec.Overlay.RouteTargetAllocation = evpnv1alpha1.FabricRouteTargetAllocationSpec{
+					Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+				}
+			}
+			site1 := createInterconnectTestSite("ic-asn-a", 65011, 2, asnDerived)
+			site2 := createInterconnectTestSite("ic-asn-b", 65012, 2, asnDerived)
+			siteBad := createInterconnectTestSite("ic-asn-c", 65011, 2, asnDerived) // clashing ASN with site1
+			site2.sitePool = site1.sitePool
+			siteBad.sitePool = site1.sitePool
+
+			group := "asn-" + site1.fabric.Name[len(site1.fabric.Name)-5:]
+			ic1 := makeInterconnect("ic-asn1-"+site1.fabric.Name[len(site1.fabric.Name)-5:], site1, group)
+			ic2 := makeInterconnect("ic-asn2-"+site2.fabric.Name[len(site2.fabric.Name)-5:], site2, group)
+			icBad := makeInterconnect("ic-asnb-"+siteBad.fabric.Name[len(siteBad.fabric.Name)-5:], siteBad, group)
+			for _, obj := range []*evpnv1alpha1.Interconnect{ic1, ic2, icBad} {
+				Expect(k8sClient.Create(ctx, obj)).To(Succeed())
+				o := obj
+				DeferCleanup(func() {
+					Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, o))).To(Succeed())
+				})
+			}
+
+			// Wait for ic1 to create shared BGPPeerConfig and 4 peers to ic2, while excluding icBad.
+			Eventually(func(g Gomega) {
+				cfgName := "interconnect-" + hash(ic1) + "-peer"
+				cfg := &nxv1alpha1.BGPPeerConfig{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: cfgName}, cfg)).To(Succeed())
+				g.Expect(cfg.Spec.AddressFamilies.L2vpnEvpnRewriteRouteTargetASN()).To(BeTrue())
+
+				peers := &v1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(peers.Items).To(HaveLen(4))
+				for i := range peers.Items {
+					g.Expect(peers.Items[i].Labels).To(HaveKeyWithValue(evpnv1alpha1.InterconnectPeerLabel, ic2.Name))
+					g.Expect(peers.Items[i].Spec.ProviderConfigRef).NotTo(BeNil())
+					g.Expect(peers.Items[i].Spec.ProviderConfigRef.Name).To(Equal(cfgName))
+				}
+
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic1), got)).To(Succeed())
+				cond := conditions.Get(got, evpnv1alpha1.OverlayConvergedCondition)
+				g.Expect(cond).NotTo(BeNil())
+				g.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+				g.Expect(cond.Message).To(ContainSubstring(icBad.Name))
+
+				bgws := &nxv1alpha1.BorderGatewayList{}
+				g.Expect(k8sClient.List(ctx, bgws, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(bgws.Items).To(HaveLen(2))
+				for i := range bgws.Items {
+					g.Expect(bgws.Items[i].Spec.BGPPeerRefs).To(HaveLen(2))
+				}
+			}).Should(Succeed())
+
+			// Temporarily break ic2 (missing DCI interface) -> existing peers are carried over
+			// and BorderGateways must keep their BGPPeerRefs instead of stripping fabric-external.
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic2), ic2)).To(Succeed())
+			ic2.Spec.InterfaceRefs = append(ic2.Spec.InterfaceRefs, evpnv1alpha1.InterconnectInterface{
+				Name:    "nonexistent-dci-port",
+				Address: v1alpha1.MustParsePrefix("192.0.2.200/31"),
+			})
+			Expect(k8sClient.Update(ctx, ic2)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic1), got)).To(Succeed())
+				cond := conditions.Get(got, evpnv1alpha1.OverlayConvergedCondition)
+				g.Expect(cond).NotTo(BeNil())
+				g.Expect(cond.Message).To(ContainSubstring(ic2.Name))
+			}).Should(Succeed())
+
+			Consistently(func(g Gomega) {
+				peers := &v1alpha1.BGPPeerList{}
+				g.Expect(k8sClient.List(ctx, peers, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(peers.Items).To(HaveLen(4))
+				bgws := &nxv1alpha1.BorderGatewayList{}
+				g.Expect(k8sClient.List(ctx, bgws, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic1.Name})).To(Succeed())
+				g.Expect(bgws.Items).To(HaveLen(2))
+				for i := range bgws.Items {
+					g.Expect(bgws.Items[i].Spec.BGPPeerRefs).To(HaveLen(2))
+				}
+			}, "1s", "200ms").Should(Succeed())
+		})
+
+		It("deletes stale BGPPeerConfig when route-target strategy is not ASNDerived", func() {
+			ic := &evpnv1alpha1.Interconnect{
+				Name:      "ic-rt-switch",
+				Namespace: metav1.NamespaceDefault,
+				UID:       "uid-rt-switch",
+			}
+			cfg := &nxv1alpha1.BGPPeerConfig{
+				Name:            "interconnect-" + hash(ic) + "-peer",
+				Namespace:       metav1.NamespaceDefault,
+				Labels:          map[string]string{evpnv1alpha1.InterconnectLabel: ic.Name},
+				OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(ic, evpnv1alpha1.GroupVersion.WithKind("Interconnect"))},
+			}
+
+			fakeClient := fake.NewClientBuilder().
+				WithScheme(k8sManager.GetScheme()).
+				WithObjects(ic, cfg).
+				Build()
+			rec := &InterconnectReconciler{Client: fakeClient, Scheme: k8sManager.GetScheme()}
+			active := map[string]*v1alpha1.Device{"dev-a": {ObjectMeta: metav1.ObjectMeta{Name: "dev-a"}}}
+
+			// Kept while ASNDerived (keepPeerConfig=true).
+			_, err := rec.pruneOwnedResources(ctx, ic, active, true)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(cfg), &nxv1alpha1.BGPPeerConfig{})).To(Succeed())
+
+			// Deleted once switched away from ASNDerived (keepPeerConfig=false) and unreferenced.
+			_, err = rec.pruneOwnedResources(ctx, ic, active, false)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(apierrors.IsNotFound(fakeClient.Get(ctx, client.ObjectKeyFromObject(cfg), &nxv1alpha1.BGPPeerConfig{}))).To(BeTrue())
 		})
 	})
 })
