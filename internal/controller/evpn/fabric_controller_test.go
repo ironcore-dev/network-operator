@@ -1575,5 +1575,193 @@ var _ = Describe("Fabric Controller", func() {
 				}).Should(Succeed())
 			}
 		})
+
+		It("Should enroll and withdraw Loopback interfaces matched by loopbackSelector in OSPF and ISIS", func() {
+			loSelector := &metav1.LabelSelector{
+				MatchExpressions: []metav1.LabelSelectorRequirement{{
+					Key:      "test.wireapi.dev/extra-lo",
+					Operator: metav1.LabelSelectorOpExists,
+				}},
+			}
+
+			By("Creating an OSPF Fabric with loopbackSelector")
+			fabric := &evpnv1alpha1.Fabric{
+				GenerateName: "fabric-lo-ospf-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: evpnv1alpha1.FabricSpec{
+					DeviceSelector: metav1.LabelSelector{
+						MatchLabels: map[string]string{"topology.kubernetes.io/zone": "test-zone"},
+					},
+					Loopbacks: evpnv1alpha1.FabricLoopbacksSpec{
+						IPAddressPoolRef: corev1alpha1.LocalObjectReference{Name: loopbackPool.Name},
+					},
+					Underlay: evpnv1alpha1.FabricUnderlaySpec{
+						Protocol:          evpnv1alpha1.UnderlayProtocolOSPF,
+						InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "fabric"}},
+						LoopbackSelector:  loSelector,
+						Addressing:        evpnv1alpha1.FabricUnderlayAddressingSpec{Unnumbered: true},
+					},
+					Overlay: evpnv1alpha1.FabricOverlaySpec{
+						Protocol: evpnv1alpha1.OverlayProtocolIBGP,
+						IBGP: &evpnv1alpha1.FabricIBGPSpec{
+							ASNumber: intstr.FromInt(65000),
+							RouteReflectors: []evpnv1alpha1.RouteReflectorGroup{{
+								Name:                 "spines",
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+						RouteTargetAllocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+							Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+						},
+					},
+					BUM: evpnv1alpha1.FabricBUMSpec{
+						Type:                  evpnv1alpha1.BUMTypeMulticast,
+						DefaultMulticastGroup: &defaultMulticastGroup,
+						PIM: &evpnv1alpha1.FabricPIMSpec{
+							AnycastRendezvousPoints: []evpnv1alpha1.AnycastRendezvousPoint{{
+								Name:                 "spine-rp",
+								MulticastGroups:      []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix("224.0.0.0/4")},
+								DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"role": "spine"}},
+								ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+							}},
+						},
+					},
+					VTEP: evpnv1alpha1.FabricVTEPSpec{
+						DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"role": "leaf"}},
+					},
+					VNIPool: corev1alpha1.TypedLocalObjectReference{
+						APIVersion: poolv1alpha1.GroupVersion.String(),
+						Kind:       "IndexPool",
+						Name:       indexPool.Name,
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, fabric))).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+				Eventually(func(g Gomega) {
+					list := &poolv1alpha1.ClaimList{}
+					g.Expect(k8sClient.List(ctx, list, client.InNamespace(metav1.NamespaceDefault))).To(Succeed())
+					g.Expect(list.Items).To(BeEmpty())
+				}).Should(Succeed())
+			})
+
+			ospfKey := client.ObjectKey{Name: fabric.Name + "-" + leaf1.Name + "-underlay", Namespace: metav1.NamespaceDefault}
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, ospfKey, &corev1alpha1.OSPF{})).To(Succeed())
+			}).Should(Succeed())
+
+			By("Creating a matched Loopback without IPv4 and verifying it is not enrolled yet")
+			lo9 := &corev1alpha1.Interface{
+				GenerateName: leaf1.Name + "-lo9-",
+				Namespace:    metav1.NamespaceDefault,
+				Labels:       map[string]string{"test.wireapi.dev/extra-lo": "ic1"},
+				Finalizers:   []string{"test.wireapi.dev/hold"},
+				Spec: corev1alpha1.InterfaceSpec{
+					DeviceRef:  corev1alpha1.LocalObjectReference{Name: leaf1.Name},
+					Name:       "Loopback9",
+					Type:       corev1alpha1.InterfaceTypeLoopback,
+					AdminState: corev1alpha1.AdminStateUp,
+				},
+			}
+			Expect(k8sClient.Create(ctx, lo9)).To(Succeed())
+			lo9Key := client.ObjectKeyFromObject(lo9)
+			DeferCleanup(func() {
+				cur := &corev1alpha1.Interface{}
+				if err := k8sClient.Get(ctx, lo9Key, cur); err == nil {
+					cur.Finalizers = nil
+					Expect(client.IgnoreNotFound(k8sClient.Update(ctx, cur))).To(Succeed())
+				}
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, lo9))).To(Succeed())
+			})
+
+			Consistently(func(g Gomega) {
+				ospf := &corev1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, ospfKey, ospf)).To(Succeed())
+				g.Expect(ospf.Spec.InterfaceRefs).NotTo(ContainElement(HaveField("Name", lo9.Name)))
+			}, "1s", "200ms").Should(Succeed())
+
+			By("Adding IPv4 to lo9 and verifying passive enrollment without mutating lo9")
+			Expect(k8sClient.Get(ctx, lo9Key, lo9)).To(Succeed())
+			lo9.Spec.IPv4 = &corev1alpha1.InterfaceIPv4{
+				Addresses: []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix("10.99.0.1/32")},
+			}
+			Expect(k8sClient.Update(ctx, lo9)).To(Succeed())
+			lo9RV := lo9.ResourceVersion
+
+			Eventually(func(g Gomega) {
+				ospf := &corev1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, ospfKey, ospf)).To(Succeed())
+				g.Expect(ospf.Spec.InterfaceRefs).To(ContainElement(corev1alpha1.OSPFInterface{
+					Name:    lo9.Name,
+					Area:    "0.0.0.0",
+					Passive: new(true),
+				}))
+			}).Should(Succeed())
+			Expect(k8sClient.Get(ctx, lo9Key, lo9)).To(Succeed())
+			Expect(lo9.ResourceVersion).To(Equal(lo9RV))
+
+			By("Removing the matching label and verifying lo9 is dropped from OSPF")
+			delete(lo9.Labels, "test.wireapi.dev/extra-lo")
+			Expect(k8sClient.Update(ctx, lo9)).To(Succeed())
+			Eventually(func(g Gomega) {
+				ospf := &corev1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, ospfKey, ospf)).To(Succeed())
+				g.Expect(ospf.Spec.InterfaceRefs).NotTo(ContainElement(HaveField("Name", lo9.Name)))
+			}).Should(Succeed())
+
+			By("Re-adding the label and starting deletion while a finalizer holds lo9")
+			Expect(k8sClient.Get(ctx, lo9Key, lo9)).To(Succeed())
+			lo9.Labels = map[string]string{"test.wireapi.dev/extra-lo": "ic1"}
+			Expect(k8sClient.Update(ctx, lo9)).To(Succeed())
+			Eventually(func(g Gomega) {
+				ospf := &corev1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, ospfKey, ospf)).To(Succeed())
+				g.Expect(ospf.Spec.InterfaceRefs).To(ContainElement(HaveField("Name", lo9.Name)))
+			}).Should(Succeed())
+
+			Expect(k8sClient.Delete(ctx, lo9)).To(Succeed())
+			Eventually(func(g Gomega) {
+				ospf := &corev1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, ospfKey, ospf)).To(Succeed())
+				g.Expect(ospf.Spec.InterfaceRefs).NotTo(ContainElement(HaveField("Name", lo9.Name)))
+			}).Should(Succeed())
+
+			By("Verifying ISIS also enrolls a matched Loopback")
+			isisLo := &corev1alpha1.Interface{
+				GenerateName: leaf1.Name + "-lo9-isis-",
+				Namespace:    metav1.NamespaceDefault,
+				Labels:       map[string]string{"test.wireapi.dev/extra-lo": "ic2"},
+				Spec: corev1alpha1.InterfaceSpec{
+					DeviceRef:  corev1alpha1.LocalObjectReference{Name: leaf1.Name},
+					Name:       "Loopback9",
+					Type:       corev1alpha1.InterfaceTypeLoopback,
+					AdminState: corev1alpha1.AdminStateUp,
+					IPv4: &corev1alpha1.InterfaceIPv4{
+						Addresses: []corev1alpha1.IPPrefix{corev1alpha1.MustParsePrefix("10.99.0.2/32")},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, isisLo)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, isisLo))).To(Succeed())
+			})
+
+			isisFabric := fabric.DeepCopy()
+			isisFabric.ObjectMeta = metav1.ObjectMeta{GenerateName: "fabric-lo-isis-", Namespace: metav1.NamespaceDefault}
+			isisFabric.Spec.Underlay.Protocol = evpnv1alpha1.UnderlayProtocolISIS
+			Expect(k8sClient.Create(ctx, isisFabric)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, isisFabric))).To(Succeed())
+			})
+
+			Eventually(func(g Gomega) {
+				isis := &corev1alpha1.ISIS{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: isisFabric.Name + "-" + leaf1.Name + "-underlay", Namespace: metav1.NamespaceDefault}, isis)).To(Succeed())
+				g.Expect(isis.Spec.InterfaceRefs).To(ContainElement(corev1alpha1.LocalObjectReference{Name: isisLo.Name}))
+			}).Should(Succeed())
+		})
 	})
 })

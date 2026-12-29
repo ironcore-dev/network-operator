@@ -70,6 +70,14 @@ type FabricUnderlaySpec struct {
 	// +required
 	InterfaceSelector metav1.LabelSelector `json:"interfaceSelector"`
 
+	// loopbackSelector optionally selects additional Loopback interfaces on fabric
+	// devices to enroll passively into the underlay routing process without mutating
+	// them (for example, an Interconnect's Loopback9 selected via
+	// evpn.wireapi.dev/interconnect Exists). Only non-terminating Loopback interfaces
+	// with IPv4 addressing are enrolled.
+	// +optional
+	LoopbackSelector *metav1.LabelSelector `json:"loopbackSelector,omitempty"`
+
 	// addressing configures how IP addresses are assigned to underlay interfaces.
 	// +required
 	Addressing FabricUnderlayAddressingSpec `json:"addressing"`
