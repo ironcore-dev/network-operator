@@ -1,0 +1,80 @@
+# Prerequisites on the site's Fabric:
+#   - spec.underlay.protocol: OSPF
+#   - spec.underlay.loopbackSelector matching evpn.wireapi.dev/interconnect (Exists)
+#   - spec.vtep.anycastVTEP: false (unset)
+#   - member BGW Devices matched by spec.vtep.deviceSelector with no VPCDomain
+#
+# User-owned Physical DCI Interfaces (no ipv4 or mtu set when managed by Interconnect):
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-az1-g1-a-dci
+  namespace: default
+spec:
+  deviceRef:
+    name: bgw-az1-g1-a
+  name: Ethernet1/2
+  type: Physical
+  adminState: Up
+  description: TO-ISN-AZ1-TENANT-FABRIC
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-az1-g1-b-dci
+  namespace: default
+spec:
+  deviceRef:
+    name: bgw-az1-g1-b
+  name: Ethernet1/2
+  type: Physical
+  adminState: Up
+  description: TO-ISN-AZ1-TENANT-FABRIC
+---
+# Optional: pre-provision the site ID for fabric-az1 via Claim name <fabric>-site-id.
+# After Retain cleanup, restore claimRef.name and allow-binding before recreating.
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: Index
+metadata:
+  name: site-id-pool-1
+  namespace: default
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IndexPool
+    name: site-id-pool
+  index: 1
+  claimRef:
+    name: fabric-az1-site-id
+---
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Interconnect
+metadata:
+  name: interconnect-az1
+  namespace: default
+  labels:
+    evpn.wireapi.dev/interconnect-group: tenant-dci
+spec:
+  interfaceRefs:
+    - name: bgw-az1-g1-a-dci
+      address: 192.0.2.0/31
+      mtu: 9216
+    - name: bgw-az1-g1-b-dci
+      address: 192.0.2.2/31
+      mtu: 9216
+  dci:
+    underlay:
+      protocol: OSPF
+    overlay:
+      protocol: BGP
+      interconnectSelector:
+        matchLabels:
+          evpn.wireapi.dev/interconnect-group: tenant-dci
+      bgp:
+        ttl: 5
+  siteIDPoolRef:
+    name: site-id-pool
+  anycastAddressPoolRef:
+    name: multisite-loopback-pool

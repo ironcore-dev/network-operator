@@ -60,6 +60,7 @@ resources:
 - bases/nx.cisco.wireapi.dev_pimconfigs.yaml
 - bases/nx.cisco.wireapi.dev_bgppeerconfigs.yaml
 - bases/nx.cisco.wireapi.dev_dhcprelayconfigs.yaml
+- bases/evpn.wireapi.dev_interconnects.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches: []
