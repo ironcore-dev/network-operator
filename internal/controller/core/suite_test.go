@@ -502,6 +502,7 @@ type DeviceState struct {
 	BGPVRF               *v1alpha1.VRF
 	BGPPeers             sets.Set[string]
 	OSPF                 sets.Set[string]
+	OSPFNeighbors        []provider.OSPFNeighbor
 	VLANs                sets.Set[int16]
 	EVIs                 sets.Set[int32]
 	PrefixSets           sets.Set[string]
@@ -1014,7 +1015,10 @@ func (p *Provider) DeleteOSPF(_ context.Context, req *provider.DeleteOSPFRequest
 }
 
 func (p *Provider) GetOSPFStatus(context.Context, *provider.OSPFStatusRequest) (provider.OSPFStatus, error) {
-	return provider.OSPFStatus{OperStatus: true}, nil
+	s := p.devices.StateFor(p.deviceName)
+	s.Lock()
+	defer s.Unlock()
+	return provider.OSPFStatus{OperStatus: true, Neighbors: s.OSPFNeighbors}, nil
 }
 
 func (p *Provider) EnsureVLAN(_ context.Context, req *provider.VLANRequest) error {

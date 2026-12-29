@@ -422,7 +422,11 @@ func (r *OSPFReconciler) reconcile(ctx context.Context, s *ospfScope) (reterr er
 	}
 
 	slices.SortFunc(s.OSPF.Status.Neighbors, func(i, j v1alpha1.OSPFNeighbor) int {
-		return cmp.Compare(i.InterfaceRef.Name, j.InterfaceRef.Name)
+		return cmp.Or(
+			cmp.Compare(i.RouterID, j.RouterID),
+			cmp.Compare(i.InterfaceRef.Name, j.InterfaceRef.Name),
+			cmp.Compare(i.Address, j.Address),
+		)
 	})
 
 	states := make(map[v1alpha1.OSPFNeighborState]int)
