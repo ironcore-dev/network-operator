@@ -50,6 +50,7 @@ const (
 	dciOSPFArea            = "0.0.0.0"
 	dciPrefixSetName       = "dci-lo"
 	dciRoutingPolicyName   = "dci-lo-direct"
+	defaultOverlayBGPTTL   = int32(5)
 )
 
 // InterconnectReconciler reconciles an Interconnect object.
@@ -72,26 +73,31 @@ type InterconnectReconciler struct {
 // +kubebuilder:rbac:groups=wireapi.dev,resources=devices,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=interfaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=bgppeers,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=prefixsets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=ospf,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=vpcdomains,verbs=get;list;watch
+// +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=bgppeerconfigs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 type interconnectState struct {
-	fabric        *evpnv1alpha1.Fabric
-	site          *poolv1alpha1.Claim
-	devices       map[string]*v1alpha1.Device
-	dciInterfaces map[string][]*v1alpha1.Interface
-	fabInterfaces map[string][]*v1alpha1.Interface
-	lo0           map[string]*v1alpha1.Interface
-	bgps          map[string]*v1alpha1.BGP
-	siteID        int64
-	anycastVIP    v1alpha1.IPPrefix
-	loopbacks     map[string]*v1alpha1.Interface
-	ospfs         map[string]*v1alpha1.OSPF
-	conditionsSet sets.Set[string]
+	fabric         *evpnv1alpha1.Fabric
+	site           *poolv1alpha1.Claim
+	devices        map[string]*v1alpha1.Device
+	dciInterfaces  map[string][]*v1alpha1.Interface
+	fabInterfaces  map[string][]*v1alpha1.Interface
+	lo0            map[string]*v1alpha1.Interface
+	bgps           map[string]*v1alpha1.BGP
+	siteID         int64
+	anycastVIP     v1alpha1.IPPrefix
+	loopbacks      map[string]*v1alpha1.Interface
+	ospfs          map[string]*v1alpha1.OSPF
+	overlayPeers   map[string][]*v1alpha1.BGPPeer
+	overlayPending bool
+	vniWarnings    []string
+	conditionsSet  sets.Set[string]
 }
 
 func newInterconnectState() *interconnectState {
@@ -103,6 +109,7 @@ func newInterconnectState() *interconnectState {
 		bgps:          make(map[string]*v1alpha1.BGP),
 		loopbacks:     make(map[string]*v1alpha1.Interface),
 		ospfs:         make(map[string]*v1alpha1.OSPF),
+		overlayPeers:  make(map[string][]*v1alpha1.BGPPeer),
 		conditionsSet: sets.New[string](),
 	}
 }
@@ -224,7 +231,11 @@ func (r *InterconnectReconciler) reconcile(ctx context.Context, ic *evpnv1alpha1
 		return err
 	}
 
-	if _, err := r.pruneOwnedResources(ctx, ic, state.devices); err != nil {
+	if err := r.reconcileOverlay(ctx, ic, state); err != nil {
+		return err
+	}
+
+	if _, err := r.pruneOwnedResources(ctx, ic, state.devices, state.fabric.Spec.Overlay.RouteTargetAllocation.Strategy == evpnv1alpha1.RouteTargetAllocationStrategyASNDerived); err != nil {
 		return err
 	}
 
@@ -514,6 +525,342 @@ func (r *InterconnectReconciler) reconcileUnderlay(ctx context.Context, ic *evpn
 			return fmt.Errorf("reconcile OSPF %q: %w", ospfName, err)
 		}
 		state.ospfs[devName] = ospf
+	}
+	return nil
+}
+
+type resolvedRemote struct {
+	interconnect *evpnv1alpha1.Interconnect
+	fabric       *evpnv1alpha1.Fabric
+	devices      map[string]*v1alpha1.Device
+	lo0Addr      map[string]string
+}
+
+func (r *InterconnectReconciler) reconcileOverlay(ctx context.Context, ic *evpnv1alpha1.Interconnect, state *interconnectState) error {
+	sel, err := metav1.LabelSelectorAsSelector(&ic.Spec.DCI.Overlay.InterconnectSelector)
+	if err != nil {
+		msg := fmt.Sprintf("Invalid spec.dci.overlay.interconnectSelector: %v", err)
+		state.setCondition(ic, metav1.Condition{Type: evpnv1alpha1.OverlayConvergedCondition, Status: metav1.ConditionFalse, Reason: v1alpha1.ErrorReason, Message: msg})
+		return reconcile.TerminalError(errors.New(msg))
+	}
+
+	remoteList := &evpnv1alpha1.InterconnectList{}
+	if err := r.List(ctx, remoteList, client.InNamespace(ic.Namespace), client.MatchingLabelsSelector{Selector: sel}); err != nil {
+		return fmt.Errorf("list remote interconnects: %w", err)
+	}
+	var remotes []*evpnv1alpha1.Interconnect
+	for i := range remoteList.Items {
+		rem := &remoteList.Items[i]
+		if rem.Name == ic.Name || !rem.DeletionTimestamp.IsZero() {
+			continue
+		}
+		remotes = append(remotes, rem)
+	}
+	slices.SortFunc(remotes, func(a, b *evpnv1alpha1.Interconnect) int { return cmp.Compare(a.Name, b.Name) })
+
+	existingList := &v1alpha1.BGPPeerList{}
+	if err := r.List(ctx, existingList, client.InNamespace(ic.Namespace), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}); err != nil {
+		return fmt.Errorf("list owned BGPPeers: %w", err)
+	}
+	existingByName := make(map[string]*v1alpha1.BGPPeer)
+	existingByRemote := make(map[string][]*v1alpha1.BGPPeer)
+	for i := range existingList.Items {
+		p := &existingList.Items[i]
+		if !metav1.IsControlledBy(p, ic) {
+			continue
+		}
+		existingByName[p.Name] = p
+		if remName := p.Labels[evpnv1alpha1.InterconnectPeerLabel]; remName != "" {
+			existingByRemote[remName] = append(existingByRemote[remName], p)
+		}
+	}
+
+	fabricList := &evpnv1alpha1.FabricList{}
+	if err := r.List(ctx, fabricList, client.InNamespace(ic.Namespace)); err != nil {
+		return fmt.Errorf("list fabrics for remote resolution: %w", err)
+	}
+	activeFabrics := make([]evpnv1alpha1.Fabric, 0, len(fabricList.Items))
+	for i := range fabricList.Items {
+		if fabricList.Items[i].DeletionTimestamp.IsZero() {
+			activeFabrics = append(activeFabrics, fabricList.Items[i])
+		}
+	}
+
+	localASN, err := v1alpha1.ParseASNumber(state.fabric.Spec.Overlay.IBGP.ASNumber)
+	if err != nil {
+		msg := fmt.Sprintf("Fabric %q has an invalid iBGP AS number: %v", state.fabric.Name, err)
+		state.setCondition(ic, metav1.Condition{Type: evpnv1alpha1.OverlayConvergedCondition, Status: metav1.ConditionFalse, Reason: v1alpha1.ErrorReason, Message: msg})
+		return reconcile.TerminalError(errors.New(msg))
+	}
+
+	carryOver := sets.New[string]()
+	var resolved []*resolvedRemote
+	var issues []string
+	var issueReason string
+
+	for _, rem := range remotes {
+		rr, skip, reason, msg, err := r.resolveRemoteInterconnect(ctx, ic, state, rem, activeFabrics, localASN)
+		if err != nil {
+			return err
+		}
+		if skip {
+			continue
+		}
+		if rr == nil {
+			state.overlayPending = true
+			for _, p := range existingByRemote[rem.Name] {
+				carryOver.Insert(p.Name)
+				if p.DeletionTimestamp.IsZero() {
+					state.overlayPeers[p.Spec.DeviceRef.Name] = append(state.overlayPeers[p.Spec.DeviceRef.Name], p)
+				}
+			}
+			issues = append(issues, msg)
+			if issueReason == "" {
+				issueReason = reason
+			}
+			continue
+		}
+		resolved = append(resolved, rr)
+	}
+
+	peerConfigRef, err := r.ensureASNDerivedPeerConfig(ctx, ic, state)
+	if err != nil {
+		return err
+	}
+
+	desired := sets.New[string]()
+	if err := r.reconcileOverlayPeers(ctx, ic, state, resolved, existingByName, peerConfigRef, desired); err != nil {
+		return err
+	}
+
+	for name, peer := range existingByName {
+		if desired.Has(name) || carryOver.Has(name) {
+			continue
+		}
+		if peer.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, peer)); err != nil {
+				return fmt.Errorf("delete stale BGPPeer %q: %w", name, err)
+			}
+		}
+	}
+
+	if len(issues) > 0 && !state.conditionsSet.Has(evpnv1alpha1.OverlayConvergedCondition) {
+		state.setCondition(ic, metav1.Condition{
+			Type:    evpnv1alpha1.OverlayConvergedCondition,
+			Status:  metav1.ConditionFalse,
+			Reason:  cmp.Or(issueReason, v1alpha1.WaitingForDependenciesReason),
+			Message: strings.Join(issues, "; "),
+		})
+	}
+	return nil
+}
+
+func (r *InterconnectReconciler) ensureASNDerivedPeerConfig(
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, state *interconnectState,
+) (*v1alpha1.TypedLocalObjectReference, error) {
+	if state.fabric.Spec.Overlay.RouteTargetAllocation.Strategy != evpnv1alpha1.RouteTargetAllocationStrategyASNDerived {
+		return nil, nil //nolint:nilnil // FixedGlobalAdministrator needs no BGPPeerConfig.
+	}
+	cfgName := "interconnect-" + hash(ic) + "-peer"
+	cfg := &nxv1alpha1.BGPPeerConfig{Name: cfgName, Namespace: ic.Namespace}
+	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, cfg, func() error {
+		if cfg.Labels == nil {
+			cfg.Labels = make(map[string]string)
+		}
+		cfg.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+		cfg.Spec.AddressFamilies = &nxv1alpha1.BGPPeerConfigAddressFamilies{
+			L2vpnEvpn: &nxv1alpha1.BGPPeerConfigL2vpnEvpn{
+				RewriteRouteTargetASN: new(true),
+			},
+		}
+		return controllerutil.SetControllerReference(ic, cfg, r.Scheme)
+	}); err != nil {
+		return nil, fmt.Errorf("reconcile BGPPeerConfig %q: %w", cfgName, err)
+	}
+	return &v1alpha1.TypedLocalObjectReference{
+		APIVersion: nxv1alpha1.GroupVersion.String(),
+		Kind:       "BGPPeerConfig",
+		Name:       cfgName,
+	}, nil
+}
+
+func (r *InterconnectReconciler) resolveRemoteInterconnect(
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, state *interconnectState,
+	rem *evpnv1alpha1.Interconnect, activeFabrics []evpnv1alpha1.Fabric, localASN uint32,
+) (*resolvedRemote, bool, string, string, error) {
+	remDevices := make(map[string]*v1alpha1.Device)
+	for i := range rem.Spec.InterfaceRefs {
+		intf := &v1alpha1.Interface{}
+		if err := r.Get(ctx, client.ObjectKey{Namespace: rem.Namespace, Name: rem.Spec.InterfaceRefs[i].Name}, intf); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, false, v1alpha1.WaitingForDependenciesReason, fmt.Sprintf("remote %q: DCI Interface %q not found", rem.Name, rem.Spec.InterfaceRefs[i].Name), nil
+			}
+			return nil, false, "", "", fmt.Errorf("get remote DCI interface %q: %w", rem.Spec.InterfaceRefs[i].Name, err)
+		}
+		devName := intf.Spec.DeviceRef.Name
+		if _, ok := remDevices[devName]; ok {
+			continue
+		}
+		dev := &v1alpha1.Device{}
+		if err := r.Get(ctx, client.ObjectKey{Namespace: rem.Namespace, Name: devName}, dev); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, false, v1alpha1.WaitingForDependenciesReason, fmt.Sprintf("remote %q: Device %q not found", rem.Name, devName), nil
+			}
+			return nil, false, "", "", fmt.Errorf("get remote device %q: %w", devName, err)
+		}
+		remDevices[devName] = dev
+	}
+
+	selected, err := selectFabrics(remDevices, activeFabrics)
+	if err != nil {
+		return nil, false, evpnv1alpha1.FabricResolutionFailedReason, fmt.Sprintf("remote %q: %v", rem.Name, err), nil
+	}
+	unique := uniqueFabrics(selected)
+	if len(unique) != 1 || unique[0].Spec.Overlay.IBGP == nil {
+		return nil, false, evpnv1alpha1.FabricResolutionFailedReason, fmt.Sprintf("remote %q: Fabric unresolved or missing iBGP", rem.Name), nil
+	}
+	remFabric := unique[0]
+
+	if remFabric.Name == state.fabric.Name {
+		return nil, true, "", "", nil
+	}
+
+	siteClaim := &poolv1alpha1.Claim{}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: rem.Namespace, Name: remFabric.Name + siteClaimSuffix}, siteClaim); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, false, v1alpha1.WaitingForDependenciesReason, fmt.Sprintf("remote %q: site reservation not yet acquired", rem.Name), nil
+		}
+		return nil, false, "", "", fmt.Errorf("get remote site claim for %q: %w", rem.Name, err)
+	}
+	if siteClaim.Labels[evpnv1alpha1.InterconnectLabel] != rem.Name || !siteClaim.DeletionTimestamp.IsZero() {
+		return nil, false, v1alpha1.WaitingForDependenciesReason, fmt.Sprintf("remote %q: does not hold site reservation for Fabric %q", rem.Name, remFabric.Name), nil
+	}
+
+	if rem.Spec.SiteIDPoolRef.Name != ic.Spec.SiteIDPoolRef.Name {
+		return nil, false, evpnv1alpha1.ResourceConflictReason, fmt.Sprintf("remote %q uses siteIDPoolRef %q, want %q", rem.Name, rem.Spec.SiteIDPoolRef.Name, ic.Spec.SiteIDPoolRef.Name), nil
+	}
+
+	localRT := state.fabric.Spec.Overlay.RouteTargetAllocation
+	remRT := remFabric.Spec.Overlay.RouteTargetAllocation
+	if localRT.Strategy != remRT.Strategy {
+		return nil, false, evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason, fmt.Sprintf("remote %q (Fabric %q) uses route target strategy %q, want %q", rem.Name, remFabric.Name, remRT.Strategy, localRT.Strategy), nil
+	}
+	if localRT.Strategy == evpnv1alpha1.RouteTargetAllocationStrategyFixedGlobalAdministrator {
+		if localRT.FixedGlobalAdministrator == nil || remRT.FixedGlobalAdministrator == nil || *localRT.FixedGlobalAdministrator != *remRT.FixedGlobalAdministrator {
+			return nil, false, evpnv1alpha1.UnsupportedRouteTargetAllocationStrategyReason, fmt.Sprintf("remote %q (Fabric %q) uses a different fixedGlobalAdministrator", rem.Name, remFabric.Name), nil
+		}
+	}
+
+	remASN, err := v1alpha1.ParseASNumber(remFabric.Spec.Overlay.IBGP.ASNumber)
+	if err != nil || remASN == localASN {
+		return nil, false, evpnv1alpha1.ResourceConflictReason, fmt.Sprintf("remote %q (Fabric %q) has invalid or clashing AS number %q", rem.Name, remFabric.Name, remFabric.Spec.Overlay.IBGP.ASNumber.String()), nil //nolint:nilerr // Misconfigured remote is excluded per-remote.
+	}
+
+	if remFabric.Spec.VNIPool != state.fabric.Spec.VNIPool {
+		note := fmt.Sprintf("remote %q (Fabric %q) uses VNI pool %q, local Fabric uses %q", rem.Name, remFabric.Name, remFabric.Spec.VNIPool.Name, state.fabric.Spec.VNIPool.Name)
+		state.vniWarnings = append(state.vniWarnings, note)
+		r.recordVNIMismatch(ic, note)
+	}
+
+	lo0Addr := make(map[string]string, len(remDevices))
+	for _, devName := range slices.Sorted(maps.Keys(remDevices)) {
+		lo0Name := fmt.Sprintf("%s-%s-lo%d", remFabric.Name, devName, LoopbackRouterID)
+		lo0 := &v1alpha1.Interface{}
+		if err := r.Get(ctx, client.ObjectKey{Namespace: rem.Namespace, Name: lo0Name}, lo0); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, false, v1alpha1.WaitingForDependenciesReason, fmt.Sprintf("remote %q: Loopback0 %q not found", rem.Name, lo0Name), nil
+			}
+			return nil, false, "", "", fmt.Errorf("get remote lo0 %q: %w", lo0Name, err)
+		}
+		if !lo0.HasIPv4() {
+			return nil, false, v1alpha1.WaitingForDependenciesReason, fmt.Sprintf("remote %q: Loopback0 %q has no IPv4 address", rem.Name, lo0Name), nil
+		}
+		lo0Addr[devName] = lo0.Spec.IPv4.Addresses[0].Addr().String()
+	}
+
+	return &resolvedRemote{
+		interconnect: rem,
+		fabric:       remFabric,
+		devices:      remDevices,
+		lo0Addr:      lo0Addr,
+	}, false, "", "", nil
+}
+
+// recordVNIMismatch emits a Warning Event on every reconcile; the event recorder folds
+// repeats into one Event series, so no deduplication is needed here.
+func (r *InterconnectReconciler) recordVNIMismatch(ic *evpnv1alpha1.Interconnect, note string) {
+	if r.Recorder != nil {
+		r.Recorder.Eventf(ic, nil, "Warning", evpnv1alpha1.FabricConflictReason, "Reconcile", "%s", note)
+	}
+}
+
+func (r *InterconnectReconciler) reconcileOverlayPeers(
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, state *interconnectState,
+	resolved []*resolvedRemote, existingByName map[string]*v1alpha1.BGPPeer,
+	peerConfigRef *v1alpha1.TypedLocalObjectReference, desired sets.Set[string],
+) error {
+	ttl := defaultOverlayBGPTTL
+	if ic.Spec.DCI.Overlay.BGP != nil && ic.Spec.DCI.Overlay.BGP.TTL != nil {
+		ttl = *ic.Spec.DCI.Overlay.BGP.TTL
+	}
+
+	for _, localDevName := range slices.Sorted(maps.Keys(state.devices)) {
+		localDev := state.devices[localDevName]
+		localLo0 := state.lo0[localDevName]
+		localBGP := state.bgps[localDevName]
+
+		for _, rr := range resolved {
+			for _, remDevName := range slices.Sorted(maps.Keys(rr.devices)) {
+				remDev := rr.devices[remDevName]
+				peerName := "interconnect-" + hash(ic, localDev, remDev) + "-peer"
+				desired.Insert(peerName)
+
+				wantAddr := rr.lo0Addr[remDevName]
+				if cur, exists := existingByName[peerName]; exists {
+					if !cur.DeletionTimestamp.IsZero() {
+						state.overlayPending = true
+						continue
+					}
+					if cur.Spec.Address != wantAddr || cur.Spec.BgpRef.Name != localBGP.Name {
+						if err := client.IgnoreNotFound(r.Delete(ctx, cur)); err != nil {
+							return fmt.Errorf("delete BGPPeer %q on immutable mismatch: %w", peerName, err)
+						}
+						state.overlayPending = true
+						continue
+					}
+				}
+
+				peer := &v1alpha1.BGPPeer{Name: peerName, Namespace: ic.Namespace}
+				if _, err := controllerutil.CreateOrPatch(ctx, r.Client, peer, func() error {
+					if peer.Labels == nil {
+						peer.Labels = make(map[string]string)
+					}
+					peer.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+					peer.Labels[evpnv1alpha1.InterconnectPeerLabel] = rr.interconnect.Name
+					peer.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: localDev.Name}
+					peer.Spec.BgpRef = v1alpha1.LocalObjectReference{Name: localBGP.Name}
+					peer.Spec.AdminState = v1alpha1.AdminStateUp
+					peer.Spec.Address = wantAddr
+					peer.Spec.ASNumber = rr.fabric.Spec.Overlay.IBGP.ASNumber
+					peer.Spec.Description = fmt.Sprintf("DCI EVPN to %s (%s)", remDev.Name, rr.fabric.Name)
+					peer.Spec.LocalAddress = &v1alpha1.BGPPeerLocalAddress{
+						InterfaceRef: v1alpha1.LocalObjectReference{Name: localLo0.Name},
+					}
+					peer.Spec.TTL = new(ttl)
+					peer.Spec.AddressFamilies = &v1alpha1.BGPPeerAddressFamilies{
+						L2vpnEvpn: &v1alpha1.BGPPeerAddressFamily{
+							Enabled:       true,
+							SendCommunity: v1alpha1.BGPCommunityTypeBoth,
+						},
+					}
+					peer.Spec.ProviderConfigRef = peerConfigRef
+					return controllerutil.SetControllerReference(ic, peer, r.Scheme)
+				}); err != nil {
+					return fmt.Errorf("reconcile BGPPeer %q: %w", peerName, err)
+				}
+				state.overlayPeers[localDevName] = append(state.overlayPeers[localDevName], peer)
+			}
+		}
 	}
 	return nil
 }
@@ -882,25 +1229,27 @@ func (r *InterconnectReconciler) acquireSiteLock(
 }
 
 type interconnectKeepRefs struct {
-	interfaces sets.Set[string]
-	policies   sets.Set[string]
-	prefixSets sets.Set[string]
+	interfaces  sets.Set[string]
+	policies    sets.Set[string]
+	prefixSets  sets.Set[string]
+	peerConfigs sets.Set[string]
 }
 
 // pruneOwnedResources deletes owned bricks for devices not in activeDevices (or all
 // owned bricks when activeDevices is nil) in dependency tiers and releases unreferenced
 // DCI ports, returning whether any owned Tier 1/2 bricks or unreleased DCI ports remain.
-func (r *InterconnectReconciler) pruneOwnedResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device) (bool, error) {
+func (r *InterconnectReconciler) pruneOwnedResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keepPeerConfig bool) (bool, error) {
 	keep := &interconnectKeepRefs{
-		interfaces: sets.New[string](),
-		policies:   sets.New[string](),
-		prefixSets: sets.New[string](),
+		interfaces:  sets.New[string](),
+		policies:    sets.New[string](),
+		prefixSets:  sets.New[string](),
+		peerConfigs: sets.New[string](),
 	}
 	rem1, err := r.pruneTier1(ctx, ic, activeDevices, keep)
 	if err != nil {
 		return false, err
 	}
-	rem2, err := r.pruneTier2(ctx, ic, activeDevices, keep)
+	rem2, err := r.pruneTier2(ctx, ic, activeDevices, keepPeerConfig, keep)
 	if err != nil {
 		return false, err
 	}
@@ -939,11 +1288,34 @@ func (r *InterconnectReconciler) pruneTier1(
 			}
 		}
 	}
+
+	peers := &v1alpha1.BGPPeerList{}
+	if err := r.List(ctx, peers, inNS, matchLabel); err != nil {
+		return false, fmt.Errorf("list owned BGPPeers: %w", err)
+	}
+	for i := range peers.Items {
+		peer := &peers.Items[i]
+		if !metav1.IsControlledBy(peer, ic) {
+			continue
+		}
+		if peer.Spec.ProviderConfigRef != nil && peer.Spec.ProviderConfigRef.Kind == "BGPPeerConfig" {
+			keep.peerConfigs.Insert(peer.Spec.ProviderConfigRef.Name)
+		}
+		if _, active := activeDevices[peer.Spec.DeviceRef.Name]; active {
+			continue
+		}
+		remaining = true
+		if peer.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, peer)); err != nil {
+				return false, fmt.Errorf("delete stale BGPPeer %q: %w", peer.Name, err)
+			}
+		}
+	}
 	return remaining, nil
 }
 
 func (r *InterconnectReconciler) pruneTier2(
-	ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keep *interconnectKeepRefs,
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keepPeerConfig bool, keep *interconnectKeepRefs,
 ) (bool, error) {
 	matchLabel := client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}
 	inNS := client.InNamespace(ic.Namespace)
@@ -990,6 +1362,26 @@ func (r *InterconnectReconciler) pruneTier2(
 		if !keep.prefixSets.Has(ps.Name) && ps.DeletionTimestamp.IsZero() {
 			if err := client.IgnoreNotFound(r.Delete(ctx, ps)); err != nil {
 				return false, fmt.Errorf("delete stale PrefixSet %q: %w", ps.Name, err)
+			}
+		}
+	}
+
+	peerCfgs := &nxv1alpha1.BGPPeerConfigList{}
+	if err := r.List(ctx, peerCfgs, inNS, matchLabel); err != nil {
+		return false, fmt.Errorf("list owned BGPPeerConfigs: %w", err)
+	}
+	for i := range peerCfgs.Items {
+		cfg := &peerCfgs.Items[i]
+		if !metav1.IsControlledBy(cfg, ic) {
+			continue
+		}
+		if keepPeerConfig {
+			continue
+		}
+		remaining = true
+		if !keep.peerConfigs.Has(cfg.Name) && cfg.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, cfg)); err != nil {
+				return false, fmt.Errorf("delete stale BGPPeerConfig %q: %w", cfg.Name, err)
 			}
 		}
 	}
@@ -1054,7 +1446,7 @@ func (r *InterconnectReconciler) pruneInterfaces(
 // finalize releases owned bricks in tiers and finally deletes the label-held Claims
 // (VIP first, site lock last) only once no owned Tier 1/2 bricks remain.
 func (r *InterconnectReconciler) finalize(ctx context.Context, ic *evpnv1alpha1.Interconnect) (bool, error) {
-	remaining, err := r.pruneOwnedResources(ctx, ic, nil)
+	remaining, err := r.pruneOwnedResources(ctx, ic, nil, false)
 	if err != nil {
 		return false, err
 	}
@@ -1111,6 +1503,8 @@ func (r *InterconnectReconciler) SetupWithManager(ctx context.Context, mgr ctrl.
 		Owns(&v1alpha1.PrefixSet{}).
 		Owns(&v1alpha1.RoutingPolicy{}).
 		Owns(&v1alpha1.OSPF{}).
+		Owns(&v1alpha1.BGPPeer{}).
+		Owns(&nxv1alpha1.BGPPeerConfig{}).
 		Named("evpn-interconnect").
 		// Claims carrying the interconnect label, plus pre-provisioned Claims with the
 		// predictable site-ID or VIP name that carry no label yet. Updates match on the
