@@ -1,0 +1,473 @@
+-- interfaces/lo1 --
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: lo1
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: lo1
+  type: Loopback
+  adminState: Up
+  ipv4:
+    addresses:
+      - 10.1.1.1/32
+
+-- interfaces/lo9 --
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: lo9
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: Loopback9
+  type: Loopback
+  adminState: Up
+  ipv4:
+    addresses:
+      - 10.1.9.1/32
+
+-- interfaces/eth1-1 --
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: eth1-1
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: Ethernet1/1
+  type: Physical
+  adminState: Up
+  ipv4:
+    addresses:
+      - 10.250.1.0/31
+
+-- networkvirtualizationedges/nve1 --
+apiVersion: wireapi.dev/v1alpha1
+kind: NetworkVirtualizationEdge
+metadata:
+  name: nve1
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  adminState: Up
+  sourceInterfaceRef:
+    name: lo1
+  hostReachability: BGP
+
+-- bgps/default --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGP
+metadata:
+  name: default
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  asNumber: 65001
+  routerId: "10.1.0.1"
+  addressFamilies:
+    l2vpnEvpn:
+      enabled: true
+
+-- bgppeers/dci-peer --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGPPeer
+metadata:
+  name: dci-peer
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  bgpRef:
+    name: default
+  address: "10.2.0.1"
+  asNumber: 65002
+  ttl: 5
+  addressFamilies:
+    l2vpnEvpn:
+      enabled: true
+      sendCommunity: Both
+
+-- bordergateways/bgw --
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
+kind: BorderGateway
+metadata:
+  name: bgw
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  adminState: Up
+  multisiteId: 1
+  delayRestoreTime: 300s
+  sourceInterfaceRef:
+    name: lo9
+  interconnectInterfaceRefs:
+    - name: eth1-1
+      tracking: Fabric
+  bgpPeerRefs:
+    - name: dci-peer
+      peerType: FabricExternal
+  stormControl:
+    - traffic: Broadcast
+      level: "60"
+
+-- state/preload --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    }
+  }
+}
+
+-- state/expect --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "intf-items": {
+      "lb-items": {
+        "LbRtdIf-list": [
+          {
+            "id": "lo1",
+            "rtvrfMbr-items": {
+              "tDn": "/System/inst-items/Inst-list[name='default']"
+            },
+            "adminSt": "up",
+            "descr": "DME_UNSET_PROPERTY_MARKER"
+          },
+          {
+            "id": "lo9",
+            "adminSt": "up",
+            "descr": "DME_UNSET_PROPERTY_MARKER",
+            "rtvrfMbr-items": {
+              "tDn": "/System/inst-items/Inst-list[name='default']"
+            }
+          }
+        ]
+      },
+      "phys-items": {
+        "PhysIf-list": [
+          {
+            "id": "eth1/1",
+            "layer": "Layer3",
+            "mode": "access",
+            "nativeVlan": "unknown",
+            "rtvrfMbr-items": {
+              "tDn": "/System/inst-items/Inst-list[name='default']"
+            },
+            "descr": "DME_UNSET_PROPERTY_MARKER",
+            "FECMode": "auto",
+            "mtu": 1500,
+            "medium": "p2p",
+            "userCfgdFlags": "admin_layer,admin_state",
+            "physExtd-items": {
+              "bufferBoost": "enable"
+            },
+            "accessVlan": "unknown",
+            "adminSt": "up",
+            "multisiteiftracking-items": {
+              "tracking": "fabric"
+            }
+          }
+        ]
+      }
+    },
+    "ipv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": [
+                  {
+                    "id": "lo1",
+                    "addr-items": {
+                      "Addr-list": [
+                        {
+                          "addr": "10.1.1.1/32",
+                          "type": "primary",
+                          "pref": 0,
+                          "tag": 0
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "lo9",
+                    "addr-items": {
+                      "Addr-list": [
+                        {
+                          "addr": "10.1.9.1/32",
+                          "pref": 0,
+                          "tag": 0,
+                          "type": "primary"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "eth1/1",
+                    "addr-items": {
+                      "Addr-list": [
+                        {
+                          "addr": "10.250.1.0/31",
+                          "pref": 0,
+                          "tag": 0,
+                          "type": "primary"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "icmpv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": [
+                  {
+                    "id": "lo1",
+                    "ctrl": "port-unreachable,redirect"
+                  },
+                  {
+                    "id": "lo9",
+                    "ctrl": "port-unreachable,redirect"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "fm-items": {
+      "evpn-items": {
+        "adminSt": "enabled"
+      },
+      "nvo-items": {
+        "adminSt": "enabled"
+      },
+      "bgp-items": {
+        "adminSt": "enabled"
+      },
+      "ifvlan-items": {
+        "adminSt": "enabled"
+      },
+      "vnsegment-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "eps-items": {
+      "epId-items": {
+        "Ep-list": [
+          {
+            "epId": 1,
+            "suppressARP": false,
+            "adminSt": "enabled",
+            "anycastIntf": "DME_UNSET_PROPERTY_MARKER",
+            "advertiseVmac": false,
+            "sourceInterface": "lo1",
+            "holdDownTime": 180,
+            "hostReach": "bgp",
+            "mcastGroupL2": "DME_UNSET_PROPERTY_MARKER",
+            "mcastGroupL3": "DME_UNSET_PROPERTY_MARKER",
+            "multisiteBordergwInterface": "lo9"
+          }
+        ]
+      },
+      "multisite-items": {
+        "siteId": "1",
+        "state": "enabled",
+        "delayRestoreTime": 300
+      },
+      "stormcontrol-items": {
+        "EvpnStormControl-list": [
+          {
+            "floatlevel": "60.0",
+            "name": "bcast"
+          }
+        ]
+      }
+    },
+    "hmm-items": {
+      "fwdinst-items": {
+        "adminSt": "disabled",
+        "amac": ""
+      }
+    },
+    "bgp-items": {
+      "inst-items": {
+        "adminSt": "enabled",
+        "asn": "65001",
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "rtrId": "10.1.0.1",
+              "rtrIdAuto": "disabled",
+              "peercont-items": {
+                "PeerCont-list": [
+                  {
+                    "name": "__operator-managed--default__"
+                  }
+                ]
+              },
+              "af-items": {
+                "DomAf-list": [
+                  {
+                    "type": "l2vpn-evpn",
+                    "maxEcmp": 1,
+                    "maxExtEcmp": 1,
+                    "exportGwIp": "disabled",
+                    "advertL2vpnEvpn": "disabled",
+                    "advPip": "disabled",
+                    "retainRttAll": "disabled",
+                    "retainRttRtMap": "DME_UNSET_PROPERTY_MARKER"
+                  }
+                ]
+              },
+              "peer-items": {
+                "Peer-list": [
+                  {
+                    "adminSt": "enabled",
+                    "asn": "65002",
+                    "asnType": "none",
+                    "af-items": {
+                      "PeerAf-list": [
+                        {
+                          "ctrl": "DME_UNSET_PROPERTY_MARKER",
+                          "sendComExt": "enabled",
+                          "sendComStd": "enabled",
+                          "rewriteRtAsn": "disabled",
+                          "type": "l2vpn-evpn"
+                        }
+                      ]
+                    },
+                    "ctrl": "DME_UNSET_PROPERTY_MARKER",
+                    "bfdType": "none",
+                    "addr": "10.2.0.1",
+                    "ttl": 5,
+                    "peerType": "fabric-external"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "intf-items": {
+      "lb-items": {
+        "LbRtdIf-list": []
+      },
+      "phys-items": {
+        "PhysIf-list": [
+          {
+            "accessVlan": "vlan-1",
+            "descr": "DME_UNSET_PROPERTY_MARKER",
+            "FECMode": "auto",
+            "id": "eth1/1",
+            "layer": "Layer2",
+            "mtu": 1500,
+            "medium": "broadcast",
+            "mode": "access",
+            "nativeVlan": "vlan-1",
+            "userCfgdFlags": "",
+            "physExtd-items": {
+              "bufferBoost": "enable"
+            },
+            "trunkVlans": "1-4094"
+          }
+        ]
+      }
+    },
+    "ipv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    "icmpv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": [
+                  {
+                    "id": "lo1",
+                    "ctrl": "port-unreachable,redirect"
+                  },
+                  {
+                    "id": "lo9",
+                    "ctrl": "port-unreachable,redirect"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "fm-items": {
+      "evpn-items": {
+        "adminSt": "enabled"
+      },
+      "nvo-items": {
+        "adminSt": "enabled"
+      },
+      "bgp-items": {
+        "adminSt": "enabled"
+      },
+      "ifvlan-items": {
+        "adminSt": "enabled"
+      },
+      "vnsegment-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "eps-items": {
+      "epId-items": {
+        "Ep-list": []
+      }
+    },
+    "hmm-items": {},
+    "bgp-items": {}
+  }
+}

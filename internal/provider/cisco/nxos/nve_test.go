@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -15,9 +16,12 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	nxv1alpha1 "github.com/ironcore-dev/network-operator/api/cisco/nx/v1alpha1"
 	corev1alpha1 "github.com/ironcore-dev/network-operator/api/core/v1alpha1"
+	"github.com/ironcore-dev/network-operator/internal/apistatus"
 	"github.com/ironcore-dev/network-operator/internal/provider"
 	"github.com/ironcore-dev/network-operator/internal/transport/gnmiext"
 	"github.com/ironcore-dev/network-operator/test/gnmi/server"
@@ -123,7 +127,7 @@ func TestNVEMultisiteCoexistence(t *testing.T) {
 		if got["sourceInterface"] != "lo1" {
 			t.Fatalf("primary source overwritten: %v", got)
 		}
-		if multisite && got["multisiteBordergwInterface"] != "Loopback9" {
+		if multisite && got["multisiteBordergwInterface"] != "lo9" {
 			t.Fatalf("multisite source overwritten: %v", got)
 		}
 		if !multisite && got["multisiteBordergwInterface"] != nil {
@@ -215,6 +219,175 @@ func TestNVEMultisiteCoexistence(t *testing.T) {
 	if len(requests) != count {
 		t.Fatal("multisite cleanup caused NVE reconciliation to rewrite unchanged configuration")
 	}
+}
+
+func TestEnsureBorderGatewayPreconditions(t *testing.T) {
+	ctx := t.Context()
+	fakeServer, err := server.NewTestServer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fakeServer.Close)
+	fakeServer.State().SetBuf([]byte("{}"))
+
+	var setCount int
+	conn, err := grpc.NewClient(fakeServer.GRPCAddr(),
+		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{InsecureSkipVerify: true})), // #nosec G402 -- in-process test server
+		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			if _, ok := req.(*gpb.SetRequest); ok {
+				setCount++
+			}
+			return invoker(ctx, method, req, reply, cc, opts...)
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	gnmi, err := gnmiext.New(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Provider{client: gnmi}
+
+	peer := &corev1alpha1.BGPPeer{
+		Spec: corev1alpha1.BGPPeerSpec{
+			AdminState: corev1alpha1.AdminStateUp,
+			Address:    "10.2.0.1",
+			ASNumber:   intstr.FromInt(65002),
+		},
+	}
+	bgwReq := &BorderGatewaySettingsRequest{
+		BorderGateway: &nxv1alpha1.BorderGateway{Spec: nxv1alpha1.BorderGatewaySpec{
+			AdminState: corev1alpha1.AdminStateUp, MultisiteID: 1, DelayRestoreTime: metav1.Duration{Duration: 300 * time.Second},
+		}},
+		SourceInterface: &corev1alpha1.Interface{Spec: corev1alpha1.InterfaceSpec{Name: "Loopback9"}},
+		Peers:           []BorderGatewayPeer{{BGPPeer: peer, PeerType: nxv1alpha1.BGPPeerTypeFabricExternal}},
+	}
+
+	assertFailedPrecondition := func(err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatal("expected FailedPrecondition error, got nil")
+		}
+		se, ok := apistatus.FromError(err)
+		if !ok || se.Code != apistatus.CodeFailedPrecondition {
+			t.Fatalf("got error %v, want FailedPrecondition", err)
+		}
+		if errors.Is(apistatus.WrapTerminalError(err), reconcile.TerminalError(nil)) {
+			t.Fatalf("FailedPrecondition must not be wrapped as terminal: %v", err)
+		}
+	}
+
+	// Missing nve1 fails precondition without issuing any Set.
+	assertFailedPrecondition(p.EnsureBorderGatewaySettings(ctx, bgwReq))
+	if setCount != 0 {
+		t.Fatalf("expected 0 Set requests without nve1, got %d", setCount)
+	}
+
+	// Create nve1; missing BGP peer still fails precondition without issuing any Set.
+	if err := p.EnsureNVE(ctx, &provider.NVERequest{
+		NVE: &corev1alpha1.NetworkVirtualizationEdge{Spec: corev1alpha1.NetworkVirtualizationEdgeSpec{
+			AdminState: corev1alpha1.AdminStateUp, HostReachability: corev1alpha1.HostReachabilityTypeBGP,
+		}},
+		SourceInterface: &corev1alpha1.Interface{Spec: corev1alpha1.InterfaceSpec{Name: "Loopback1"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := setCount
+	assertFailedPrecondition(p.EnsureBorderGatewaySettings(ctx, bgwReq))
+	if setCount != before {
+		t.Fatalf("expected 0 Set requests without BGP peer, got %d", setCount-before)
+	}
+
+	// Create BGP + BGPPeer; BorderGateway now succeeds.
+	bgp := &corev1alpha1.BGP{Spec: corev1alpha1.BGPSpec{
+		AdminState: corev1alpha1.AdminStateUp,
+		ASNumber:   intstr.FromInt(65001),
+		RouterID:   "10.1.0.1",
+	}}
+	if err := p.EnsureBGP(ctx, &provider.EnsureBGPRequest{BGP: bgp}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.EnsureBGPPeer(ctx, &provider.EnsureBGPPeerRequest{BGP: bgp, BGPPeer: peer}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatalf("unexpected error once nve1 and peer exist: %v", err)
+	}
+
+	// Second identical reconcile must be idempotent (0 Set requests).
+	before = setCount
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatalf("unexpected error on idempotent reconcile: %v", err)
+	}
+	if setCount != before {
+		t.Fatalf("expected 0 Set requests on idempotent reconcile, got %d", setCount-before)
+	}
+
+	// Storm-control partial removal deletes the removed entry and stays idempotent.
+	bgwReq.BorderGateway.Spec.StormControl = []nxv1alpha1.StormControl{
+		{Traffic: nxv1alpha1.TrafficTypeBroadcast, Level: "60"},
+		{Traffic: nxv1alpha1.TrafficTypeMulticast, Level: "70"},
+		{Traffic: nxv1alpha1.TrafficTypeUnicast, Level: "95"},
+	}
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatalf("set initial storm control: %v", err)
+	}
+	bgwReq.BorderGateway.Spec.StormControl = []nxv1alpha1.StormControl{
+		{Traffic: nxv1alpha1.TrafficTypeBroadcast, Level: "60"},
+		{Traffic: nxv1alpha1.TrafficTypeUnicast, Level: "95"},
+	}
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatalf("remove multicast storm control: %v", err)
+	}
+	gotSC := new(StormControlItems)
+	if err := p.client.GetConfig(ctx, gotSC); err != nil {
+		t.Fatalf("get storm control: %v", err)
+	}
+	if gotSC.EvpnStormControlList.Len() != 2 {
+		t.Fatalf("expected 2 storm control entries after partial removal, got %d", gotSC.EvpnStormControlList.Len())
+	}
+	if _, ok := gotSC.EvpnStormControlList[StormControlTypeMulticast]; ok {
+		t.Fatal("removed multicast storm control entry still present on device")
+	}
+	before = setCount
+	if err := p.EnsureBorderGatewaySettings(ctx, bgwReq); err != nil {
+		t.Fatalf("idempotent reconcile after partial removal: %v", err)
+	}
+	if setCount != before {
+		t.Fatalf("expected 0 Set requests after partial storm-control removal, got %d", setCount-before)
+	}
+
+	// Unnumbered and non-default-VRF peers are rejected as InvalidArgument (terminal).
+	assertInvalidArgument := func(err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatal("expected InvalidArgument error, got nil")
+		}
+		se, ok := apistatus.FromError(err)
+		if !ok || se.Code != apistatus.CodeInvalidArgument {
+			t.Fatalf("got error %v, want InvalidArgument", err)
+		}
+		if !errors.Is(apistatus.WrapTerminalError(err), reconcile.TerminalError(nil)) {
+			t.Fatalf("InvalidArgument must be wrapped as terminal: %v", err)
+		}
+	}
+	unnumberedReq := *bgwReq
+	unnumberedReq.Peers = []BorderGatewayPeer{{
+		BGPPeer:  &corev1alpha1.BGPPeer{Name: "unnumbered-peer"},
+		PeerType: nxv1alpha1.BGPPeerTypeFabricExternal,
+	}}
+	assertInvalidArgument(p.EnsureBorderGatewaySettings(ctx, &unnumberedReq))
+
+	vrfReq := *bgwReq
+	vrfReq.Peers = []BorderGatewayPeer{{
+		BGPPeer: peer,
+		BGP: &corev1alpha1.BGP{Spec: corev1alpha1.BGPSpec{
+			VrfRef: &corev1alpha1.LocalObjectReference{Name: "tenant-a"},
+		}},
+		PeerType: nxv1alpha1.BGPPeerTypeFabricExternal,
+	}}
+	assertInvalidArgument(p.EnsureBorderGatewaySettings(ctx, &vrfReq))
 }
 
 func TestNVEUnsetOptions(t *testing.T) {

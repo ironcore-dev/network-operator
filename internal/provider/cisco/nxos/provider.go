@@ -3883,10 +3883,18 @@ type BorderGatewayInterconnect struct {
 
 type BorderGatewayPeer struct {
 	BGPPeer  *v1alpha1.BGPPeer
+	BGP      *v1alpha1.BGP
 	PeerType nxv1alpha1.BGPPeerType
 }
 
 func (p *Provider) EnsureBorderGatewaySettings(ctx context.Context, req *BorderGatewaySettingsRequest) error {
+	if err := p.client.GetConfig(ctx, new(NVE)); err != nil {
+		if !errors.Is(err, gnmiext.ErrNil) {
+			return err
+		}
+		return apistatus.NewFailedPreconditionError("border gateway: NVE interface nve1 must be configured on the device before border gateway settings can be realized")
+	}
+
 	sb := new(gnmiext.SetBuilder).Limit(maxSetOperations)
 
 	f := new(Feature)
@@ -3929,51 +3937,41 @@ func (p *Provider) EnsureBorderGatewaySettings(ctx context.Context, req *BorderG
 	}
 	sb.Update(bg)
 
-	bgi := MultisiteBorderGatewayInterface(req.SourceInterface.Spec.Name)
+	sourceInterface, err := ShortName(req.SourceInterface.Spec.Name)
+	if err != nil {
+		return err
+	}
+	bgi := MultisiteBorderGatewayInterface(sourceInterface)
 	sb.Update(&bgi)
 
-	sc := new(StormControlItems)
-	for _, cfg := range req.BorderGateway.Spec.StormControl {
-		ctrl := new(StormControlItem)
-		f, err := strconv.ParseFloat(cfg.Level, 64)
-		if err != nil {
-			return apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
-				Field:       "spec.stormControl[*].level",
-				Description: fmt.Sprintf("storm control level %q is not a valid floating-point percentage", cfg.Level),
-			})
-		}
-		ctrl.Floatlevel = strconv.FormatFloat(f, 'f', 6, 64)
-		switch cfg.Traffic {
-		case nxv1alpha1.TrafficTypeBroadcast:
-			ctrl.Name = StormControlTypeBroadcast
-		case nxv1alpha1.TrafficTypeMulticast:
-			ctrl.Name = StormControlTypeMulticast
-		case nxv1alpha1.TrafficTypeUnicast:
-			ctrl.Name = StormControlTypeUnicast
-		default:
-			return apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
-				Field:       "spec.stormControl[*].traffic",
-				Description: fmt.Sprintf("storm control traffic type %q is not supported on this platform", cfg.Traffic),
-			})
-		}
-		sc.EvpnStormControlList.Set(ctrl)
+	sc, err := buildStormControlItems(req.BorderGateway.Spec.StormControl)
+	if err != nil {
+		return err
 	}
 
+	currentSC := new(StormControlItems)
+	if err := p.client.GetConfig(ctx, currentSC); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+		return err
+	}
 	if sc.EvpnStormControlList.Len() == 0 {
-		current := new(StormControlItems)
-		if err := p.client.GetConfig(ctx, current); err != nil && !errors.Is(err, gnmiext.ErrNil) {
-			return err
-		}
-		if current.EvpnStormControlList.Len() != 0 {
+		if currentSC.EvpnStormControlList.Len() != 0 {
 			sb.Delete(sc)
 		}
 	} else {
-		sb.Update(sc)
+		for _, cur := range currentSC.EvpnStormControlList {
+			if _, ok := sc.EvpnStormControlList[cur.Name]; !ok {
+				sb.Delete(&StormControlItem{Name: cur.Name})
+			}
+		}
+		sb.Patch(sc)
 	}
 
-	peerItems := new(MultisitePeerItems)
 	trackingItems := new(MultisiteIfTrackingItems)
-	if err := p.client.GetConfig(ctx, trackingItems, peerItems); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+	if err := p.client.GetConfig(ctx, trackingItems); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+		return err
+	}
+	peerItems := new(MultisitePeerItems)
+	if err := p.client.GetConfig(ctx, peerItems); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 		return err
 	}
 
@@ -3990,7 +3988,7 @@ func (p *Provider) EnsureBorderGatewaySettings(ctx context.Context, req *BorderG
 		ic, ok := interconnects[intf.ID]
 		if !ok {
 			if intf.MultisiteIfTracking != nil {
-				sb.Delete(intf.MultisiteIfTracking)
+				sb.Delete(&MultisiteIfTracking{IfName: intf.ID})
 			}
 			continue
 		}
@@ -4003,11 +4001,11 @@ func (p *Provider) EnsureBorderGatewaySettings(ctx context.Context, req *BorderG
 		sb.Update(intf.MultisiteIfTracking)
 	}
 
-	addrs := make([]string, len(req.Peers))
-	for i := range req.Peers {
-		// Unnumbered peers get an empty key and match no address-based peer.
-		addrs[i] = peerAddr(&req.Peers[i].BGPPeer.Spec)
+	addrs, err := borderGatewayPeerAddrs(req.Peers)
+	if err != nil {
+		return err
 	}
+	matched := make([]bool, len(addrs))
 
 	for _, peer := range peerItems.PeerList {
 		idx := slices.Index(addrs, peer.Addr)
@@ -4018,24 +4016,88 @@ func (p *Provider) EnsureBorderGatewaySettings(ctx context.Context, req *BorderG
 			continue
 		}
 
+		matched[idx] = true
 		sb.Update(&MultisitePeer{Addr: peer.Addr, PeerType: BorderGatewayPeerTypeFrom(req.Peers[idx].PeerType)})
+	}
+	for i, ok := range matched {
+		if !ok {
+			return apistatus.NewFailedPreconditionError(fmt.Sprintf("border gateway: BGP peer %q must be configured on the device before border gateway peer-type can be realized", cmp.Or(addrs[i], req.Peers[i].BGPPeer.Name)))
+		}
 	}
 
 	return p.Do(ctx, sb)
+}
+
+func borderGatewayPeerAddrs(peers []BorderGatewayPeer) ([]string, error) {
+	addrs := make([]string, len(peers))
+	for i := range peers {
+		addr := peerAddr(&peers[i].BGPPeer.Spec)
+		if addr == "" {
+			return nil, apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+				Field:       "spec.bgpPeerRefs",
+				Description: fmt.Sprintf("BGP peer %q is unnumbered and cannot be used with BorderGateway", peers[i].BGPPeer.Name),
+			})
+		}
+		if peers[i].BGP != nil && peers[i].BGP.Spec.VrfRef != nil {
+			return nil, apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+				Field:       "spec.bgpPeerRefs",
+				Description: fmt.Sprintf("BGP peer %q is in non-default VRF %q and cannot be used with BorderGateway", peers[i].BGPPeer.Name, peers[i].BGP.Spec.VrfRef.Name),
+			})
+		}
+		addrs[i] = addr
+	}
+	return addrs, nil
+}
+
+func buildStormControlItems(entries []nxv1alpha1.StormControl) (*StormControlItems, error) {
+	sc := new(StormControlItems)
+	for _, cfg := range entries {
+		ctrl := new(StormControlItem)
+		f, err := strconv.ParseFloat(cfg.Level, 64)
+		if err != nil {
+			return nil, apistatus.NewInvalidArgumentError(apistatus.FieldViolation{
+				Field:       "spec.stormControl[*].level",
+				Description: fmt.Sprintf("storm control level %q is not a valid floating-point percentage", cfg.Level),
+			})
+		}
+		level := strconv.FormatFloat(f, 'f', -1, 64)
+		if !strings.Contains(level, ".") {
+			level += ".0"
+		}
+		ctrl.Floatlevel = level
+		switch cfg.Traffic {
+		case nxv1alpha1.TrafficTypeBroadcast:
+			ctrl.Name = StormControlTypeBroadcast
+		case nxv1alpha1.TrafficTypeMulticast:
+			ctrl.Name = StormControlTypeMulticast
+		case nxv1alpha1.TrafficTypeUnicast:
+			ctrl.Name = StormControlTypeUnicast
+		default:
+			return nil, apistatus.NewUnsupportedFieldError(apistatus.FieldViolation{
+				Field:       "spec.stormControl[*].traffic",
+				Description: fmt.Sprintf("storm control traffic type %q is not supported on this platform", cfg.Traffic),
+			})
+		}
+		sc.EvpnStormControlList.Set(ctrl)
+	}
+	return sc, nil
 }
 
 func (p *Provider) ResetBorderGatewaySettings(ctx context.Context) error {
 	sb := new(gnmiext.SetBuilder).Limit(maxSetOperations)
 	sb.Delete(new(MultisiteItems), new(MultisiteBorderGatewayInterface), new(StormControlItems))
 
-	peerItems := new(MultisitePeerItems)
 	trackingItems := new(MultisiteIfTrackingItems)
-	if err := p.client.GetConfig(ctx, trackingItems, peerItems); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+	if err := p.client.GetConfig(ctx, trackingItems); err != nil && !errors.Is(err, gnmiext.ErrNil) {
+		return err
+	}
+	peerItems := new(MultisitePeerItems)
+	if err := p.client.GetConfig(ctx, peerItems); err != nil && !errors.Is(err, gnmiext.ErrNil) {
 		return err
 	}
 	for _, intf := range trackingItems.PhysIfList {
 		if intf.MultisiteIfTracking != nil {
-			sb.Delete(intf.MultisiteIfTracking)
+			sb.Delete(&MultisiteIfTracking{IfName: intf.ID})
 		}
 	}
 	for _, peer := range peerItems.PeerList {
