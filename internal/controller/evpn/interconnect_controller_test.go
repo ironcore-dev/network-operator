@@ -927,4 +927,214 @@ var _ = Describe("Interconnect Controller", func() {
 			}).Should(Succeed())
 		})
 	})
+
+	Context("Phase 4: DCI port addressing and OSPF with loopback redistribution", func() {
+		It("addresses DCI ports, creates PrefixSet/RoutingPolicy/OSPF DCI, reverts edits, and releases ports on removal and finalize", func() {
+			site := createInterconnectTestSite("ic-dci", 65001, 2)
+
+			// Add a second DCI port on member 0 with pre-existing MTU 1600 (unset in Interconnect)
+			// and pre-existing equal IPv4 address (adopted).
+			extraDCI := &v1alpha1.Interface{
+				GenerateName: site.devices[0].Name + "-dci2-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: site.devices[0].Name},
+					Name:       "Ethernet1/3",
+					Type:       v1alpha1.InterfaceTypePhysical,
+					AdminState: v1alpha1.AdminStateUp,
+					MTU:        1600,
+					IPv4: &v1alpha1.InterfaceIPv4{
+						Addresses: []v1alpha1.IPPrefix{v1alpha1.MustParsePrefix("192.0.2.10/31")},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, extraDCI)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, extraDCI))).To(Succeed())
+			})
+
+			ic := makeInterconnect("ic-dci-"+site.fabric.Name[len(site.fabric.Name)-5:], site, "g-dci")
+			ic.Spec.InterfaceRefs[0].MTU = new(int32(9216))
+			ic.Spec.InterfaceRefs = append(ic.Spec.InterfaceRefs, evpnv1alpha1.InterconnectInterface{
+				Name:    extraDCI.Name,
+				Address: v1alpha1.MustParsePrefix("192.0.2.10/31"),
+			})
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic))).To(Succeed())
+			})
+
+			dev0 := site.devices[0]
+			prefix0 := "interconnect-" + hash(ic, dev0)
+
+			// Verify DCI port addressing, PrefixSet, RoutingPolicy, and OSPF DCI.
+			Eventually(func(g Gomega) {
+				p0 := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(site.dciLinks[0]), p0)).To(Succeed())
+				g.Expect(p0.Labels).To(HaveKeyWithValue(evpnv1alpha1.InterconnectLabel, ic.Name))
+				g.Expect(p0.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+				g.Expect(p0.Spec.MTU).To(Equal(int32(9216)))
+				g.Expect(p0.Spec.IPv4).NotTo(BeNil())
+				g.Expect(p0.Spec.IPv4.Addresses).To(ConsistOf(v1alpha1.MustParsePrefix("192.0.2.0/31")))
+
+				pExtra := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(extraDCI), pExtra)).To(Succeed())
+				g.Expect(pExtra.Labels).To(HaveKeyWithValue(evpnv1alpha1.InterconnectLabel, ic.Name))
+				g.Expect(pExtra.Spec.MTU).To(Equal(int32(1600)))
+
+				ps := &v1alpha1.PrefixSet{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: prefix0 + "-lo"}, ps)).To(Succeed())
+				g.Expect(ps.Spec.Name).To(Equal("dci-lo"))
+				lo1 := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: fmt.Sprintf("%s-%s-lo%d", site.fabric.Name, site.devices[0].Name, LoopbackVTEP)}, lo1)).To(Succeed())
+				g.Expect(lo1.HasIPv4()).To(BeTrue())
+				g.Expect(ps.Spec.Entries).To(HaveLen(3))
+				g.Expect(ps.Spec.Entries[0].Prefix).To(Equal(site.lo0s[0].Spec.IPv4.Addresses[0]))
+				g.Expect(ps.Spec.Entries[1].Prefix).To(Equal(lo1.Spec.IPv4.Addresses[0]))
+				g.Expect(ps.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+
+				rp := &v1alpha1.RoutingPolicy{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: prefix0 + "-direct"}, rp)).To(Succeed())
+				g.Expect(rp.Spec.Name).To(Equal("dci-lo-direct"))
+				g.Expect(rp.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+
+				ospf := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: prefix0 + "-ospf"}, ospf)).To(Succeed())
+				g.Expect(ospf.Spec.Instance).To(Equal("DCI"))
+				g.Expect(ospf.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+				g.Expect(ospf.Spec.InterfaceRefs).To(HaveLen(2))
+				g.Expect(ospf.Spec.RedistributeDirectRoutes).To(Equal(&v1alpha1.OSPFRedistributeDirectRoutes{
+					RoutingPolicyRef: v1alpha1.LocalObjectReference{Name: prefix0 + "-direct"},
+				}))
+			}).Should(Succeed())
+
+			// Manual address edit on a managed DCI port is reverted while label remains.
+			p0 := &v1alpha1.Interface{}
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(site.dciLinks[0]), p0)).To(Succeed())
+			p0.Spec.IPv4.Addresses = []v1alpha1.IPPrefix{v1alpha1.MustParsePrefix("192.0.2.98/31")}
+			Expect(k8sClient.Update(ctx, p0)).To(Succeed())
+			Eventually(func(g Gomega) {
+				cur := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(site.dciLinks[0]), cur)).To(Succeed())
+				g.Expect(cur.Spec.IPv4.Addresses).To(ConsistOf(v1alpha1.MustParsePrefix("192.0.2.0/31")))
+			}).Should(Succeed())
+
+			// Removing extraDCI drops it from OSPF and then releases its address and label while keeping MTU.
+			Eventually(func(g Gomega) {
+				cur := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), cur)).To(Succeed())
+				cur.Spec.InterfaceRefs = cur.Spec.InterfaceRefs[:2]
+				g.Expect(k8sClient.Update(ctx, cur)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				ospf := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: prefix0 + "-ospf"}, ospf)).To(Succeed())
+				g.Expect(ospf.Spec.InterfaceRefs).To(HaveLen(1))
+
+				pExtra := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(extraDCI), pExtra)).To(Succeed())
+				g.Expect(pExtra.Labels).NotTo(HaveKey(evpnv1alpha1.InterconnectLabel))
+				g.Expect(pExtra.Spec.IPv4).To(BeNil())
+				g.Expect(pExtra.Spec.MTU).To(Equal(int32(1600)))
+			}).Should(Succeed())
+
+			// Finalize releases all remaining DCI ports while keeping the Interface objects and MTU.
+			Expect(k8sClient.Delete(ctx, ic)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), &evpnv1alpha1.Interconnect{}))).To(BeTrue())
+				for _, link := range site.dciLinks {
+					cur := &v1alpha1.Interface{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(link), cur)).To(Succeed())
+					g.Expect(cur.Labels).NotTo(HaveKey(evpnv1alpha1.InterconnectLabel))
+					g.Expect(cur.Spec.IPv4).To(BeNil())
+				}
+			}).Should(Succeed())
+		})
+
+		It("prunes all owned bricks and releases the DCI port when a member device is removed", func() {
+			site := createInterconnectTestSite("ic-prune3", 65004, 3)
+			ic := makeInterconnect("ic-prune3-"+site.fabric.Name[len(site.fabric.Name)-5:], site, "g-prune3")
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic))).To(Succeed())
+			})
+
+			// Wait for all 3 members to get OSPF, RoutingPolicy, PrefixSet, Loopback9, and BorderGateway.
+			matchIC := client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}
+			Eventually(func(g Gomega) {
+				ospfs := &v1alpha1.OSPFList{}
+				g.Expect(k8sClient.List(ctx, ospfs, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				g.Expect(ospfs.Items).To(HaveLen(3))
+				bgws := &nxv1alpha1.BorderGatewayList{}
+				g.Expect(k8sClient.List(ctx, bgws, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				g.Expect(bgws.Items).To(HaveLen(3))
+			}).Should(Succeed())
+
+			// Remove member 2's DCI port from spec.interfaceRefs.
+			removedPort := site.dciLinks[2]
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), ic)).To(Succeed())
+			ic.Spec.InterfaceRefs = ic.Spec.InterfaceRefs[:2]
+			Expect(k8sClient.Update(ctx, ic)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				ospfs := &v1alpha1.OSPFList{}
+				g.Expect(k8sClient.List(ctx, ospfs, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				g.Expect(ospfs.Items).To(HaveLen(2))
+				rps := &v1alpha1.RoutingPolicyList{}
+				g.Expect(k8sClient.List(ctx, rps, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				g.Expect(rps.Items).To(HaveLen(2))
+				pss := &v1alpha1.PrefixSetList{}
+				g.Expect(k8sClient.List(ctx, pss, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				g.Expect(pss.Items).To(HaveLen(2))
+				bgws := &nxv1alpha1.BorderGatewayList{}
+				g.Expect(k8sClient.List(ctx, bgws, client.InNamespace(metav1.NamespaceDefault), matchIC)).To(Succeed())
+				g.Expect(bgws.Items).To(HaveLen(2))
+				cur := &v1alpha1.Interface{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(removedPort), cur)).To(Succeed())
+				g.Expect(cur.Labels).NotTo(HaveKey(evpnv1alpha1.InterconnectLabel))
+				g.Expect(cur.Spec.IPv4).To(BeNil())
+			}).Should(Succeed())
+		})
+
+		It("uses optimistic locking when claiming a DCI port so concurrent writers conflict", func() {
+			port := &v1alpha1.Interface{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            "dci-race",
+					Namespace:       metav1.NamespaceDefault,
+					ResourceVersion: "1",
+				},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: "dev-a"},
+					Name:       "Ethernet1/1",
+					Type:       v1alpha1.InterfaceTypePhysical,
+					AdminState: v1alpha1.AdminStateUp,
+				},
+			}
+			ic := &evpnv1alpha1.Interconnect{
+				ObjectMeta: metav1.ObjectMeta{Name: "ic-race", Namespace: metav1.NamespaceDefault},
+				Spec: evpnv1alpha1.InterconnectSpec{
+					InterfaceRefs: []evpnv1alpha1.InterconnectInterface{
+						{Name: port.Name, Address: v1alpha1.MustParsePrefix("192.0.2.0/31")},
+					},
+				},
+			}
+			fakeClient := fake.NewClientBuilder().
+				WithScheme(k8sManager.GetScheme()).
+				WithObjects(port).
+				Build()
+
+			// Simulate a concurrent Interconnect updating the port before our patch lands.
+			stalePort := port.DeepCopy()
+			concurrent := port.DeepCopy()
+			concurrent.Labels = map[string]string{evpnv1alpha1.InterconnectLabel: "other-ic"}
+			Expect(fakeClient.Update(ctx, concurrent)).To(Succeed())
+
+			rec := &InterconnectReconciler{Client: fakeClient, Scheme: k8sManager.GetScheme()}
+			state := newInterconnectState()
+			state.dciInterfaces["dev-a"] = []*v1alpha1.Interface{stalePort}
+			err := rec.reconcileUnderlay(ctx, ic, state)
+			Expect(apierrors.IsConflict(err)).To(BeTrue(), "expected 409 Conflict from optimistic lock, got: %v", err)
+		})
+	})
 })

@@ -46,6 +46,10 @@ const (
 	vipClaimSuffix         = "-anycast-vip"
 	maxMultisiteID         = int64(281474976710655)
 	loopbackMultisiteVIP   = 9
+	dciOSPFInstance        = "DCI"
+	dciOSPFArea            = "0.0.0.0"
+	dciPrefixSetName       = "dci-lo"
+	dciRoutingPolicyName   = "dci-lo-direct"
 )
 
 // InterconnectReconciler reconciles an Interconnect object.
@@ -68,6 +72,9 @@ type InterconnectReconciler struct {
 // +kubebuilder:rbac:groups=wireapi.dev,resources=devices,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=interfaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wireapi.dev,resources=prefixsets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=wireapi.dev,resources=ospf,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=nx.cisco.wireapi.dev,resources=vpcdomains,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
@@ -83,6 +90,7 @@ type interconnectState struct {
 	siteID        int64
 	anycastVIP    v1alpha1.IPPrefix
 	loopbacks     map[string]*v1alpha1.Interface
+	ospfs         map[string]*v1alpha1.OSPF
 	conditionsSet sets.Set[string]
 }
 
@@ -94,6 +102,7 @@ func newInterconnectState() *interconnectState {
 		lo0:           make(map[string]*v1alpha1.Interface),
 		bgps:          make(map[string]*v1alpha1.BGP),
 		loopbacks:     make(map[string]*v1alpha1.Interface),
+		ospfs:         make(map[string]*v1alpha1.OSPF),
 		conditionsSet: sets.New[string](),
 	}
 }
@@ -203,15 +212,19 @@ func (r *InterconnectReconciler) reconcile(ctx context.Context, ic *evpnv1alpha1
 		return err
 	}
 
-	if err := r.deleteStaleResources(ctx, ic, state.devices); err != nil {
-		return err
-	}
-
 	if err := r.reconcileSiteID(ic, state); err != nil {
 		return err
 	}
 
 	if err := r.reconcileLoopbacks(ctx, ic, state); err != nil {
+		return err
+	}
+
+	if err := r.reconcileUnderlay(ctx, ic, state); err != nil {
+		return err
+	}
+
+	if _, err := r.pruneOwnedResources(ctx, ic, state.devices); err != nil {
 		return err
 	}
 
@@ -359,6 +372,148 @@ func (r *InterconnectReconciler) reconcileLoopbacks(ctx context.Context, ic *evp
 			return fmt.Errorf("reconcile Loopback9 %q for device %q: %w", lo9Name, dev.Name, err)
 		}
 		state.loopbacks[devName] = lo9
+	}
+	return nil
+}
+
+func (r *InterconnectReconciler) reconcileUnderlay(ctx context.Context, ic *evpnv1alpha1.Interconnect, state *interconnectState) error {
+	// Index DCI interfaces by name for atomic port addressing.
+	dciByName := make(map[string]*v1alpha1.Interface, len(ic.Spec.InterfaceRefs))
+	for _, list := range state.dciInterfaces {
+		for _, intf := range list {
+			dciByName[intf.Name] = intf
+		}
+	}
+
+	// Patch DCI port IPv4 address, optional MTU, and interconnect label atomically.
+	for i := range ic.Spec.InterfaceRefs {
+		ref := &ic.Spec.InterfaceRefs[i]
+		intf := dciByName[ref.Name]
+		if intf == nil {
+			continue
+		}
+		orig := intf.DeepCopy()
+		changed := false
+		if intf.Labels[evpnv1alpha1.InterconnectLabel] != ic.Name {
+			if intf.Labels == nil {
+				intf.Labels = make(map[string]string)
+			}
+			intf.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+			changed = true
+		}
+		wantAddrs := []v1alpha1.IPPrefix{ref.Address}
+		if intf.Spec.IPv4 == nil || !slices.Equal(intf.Spec.IPv4.Addresses, wantAddrs) {
+			if intf.Spec.IPv4 == nil {
+				intf.Spec.IPv4 = &v1alpha1.InterfaceIPv4{}
+			}
+			intf.Spec.IPv4.Addresses = wantAddrs
+			changed = true
+		}
+		if ref.MTU != nil && intf.Spec.MTU != *ref.MTU {
+			intf.Spec.MTU = *ref.MTU
+			changed = true
+		}
+		if changed {
+			if err := r.Patch(ctx, intf, client.MergeFromWithOptions(orig, client.MergeFromWithOptimisticLock{})); err != nil {
+				return fmt.Errorf("patch DCI interface %q: %w", intf.Name, err)
+			}
+		}
+	}
+
+	for _, devName := range slices.Sorted(maps.Keys(state.devices)) {
+		dev := state.devices[devName]
+		lo0 := state.lo0[devName]
+		lo9 := state.loopbacks[devName]
+		if lo0 == nil || !lo0.HasIPv4() || lo9 == nil || !lo9.HasIPv4() {
+			continue
+		}
+		lo1Name := fmt.Sprintf("%s-%s-lo%d", state.fabric.Name, devName, LoopbackVTEP)
+		lo1 := &v1alpha1.Interface{}
+		if err := r.Get(ctx, client.ObjectKey{Namespace: ic.Namespace, Name: lo1Name}, lo1); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return fmt.Errorf("get Fabric lo1 %q: %w", lo1Name, err)
+		}
+		if !lo1.HasIPv4() {
+			continue
+		}
+
+		prefix := "interconnect-" + hash(ic, dev)
+		psName := prefix + "-lo"
+		rpName := prefix + "-direct"
+		ospfName := prefix + "-ospf"
+
+		ps := &v1alpha1.PrefixSet{Name: psName, Namespace: ic.Namespace}
+		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, ps, func() error {
+			if ps.Labels == nil {
+				ps.Labels = make(map[string]string)
+			}
+			ps.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+			ps.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: dev.Name}
+			ps.Spec.Name = dciPrefixSetName
+			ps.Spec.Entries = []v1alpha1.PrefixEntry{
+				{Sequence: 10, Prefix: lo0.Spec.IPv4.Addresses[0]},
+				{Sequence: 20, Prefix: lo1.Spec.IPv4.Addresses[0]},
+				{Sequence: 30, Prefix: lo9.Spec.IPv4.Addresses[0]},
+			}
+			return controllerutil.SetControllerReference(ic, ps, r.Scheme)
+		}); err != nil {
+			return fmt.Errorf("reconcile PrefixSet %q: %w", psName, err)
+		}
+
+		rp := &v1alpha1.RoutingPolicy{Name: rpName, Namespace: ic.Namespace}
+		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, rp, func() error {
+			if rp.Labels == nil {
+				rp.Labels = make(map[string]string)
+			}
+			rp.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+			rp.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: dev.Name}
+			rp.Spec.Name = dciRoutingPolicyName
+			rp.Spec.Statements = []v1alpha1.PolicyStatement{{
+				Sequence: 10,
+				Conditions: &v1alpha1.PolicyConditions{
+					MatchPrefixSet: &v1alpha1.PrefixSetMatchCondition{
+						PrefixSetRef: v1alpha1.LocalObjectReference{Name: psName},
+					},
+				},
+				Actions: v1alpha1.PolicyActions{RouteDisposition: v1alpha1.AcceptRoute},
+			}}
+			return controllerutil.SetControllerReference(ic, rp, r.Scheme)
+		}); err != nil {
+			return fmt.Errorf("reconcile RoutingPolicy %q: %w", rpName, err)
+		}
+
+		dciLinks := slices.Clone(state.dciInterfaces[devName])
+		slices.SortFunc(dciLinks, func(a, b *v1alpha1.Interface) int { return cmp.Compare(a.Name, b.Name) })
+		ospfIntfs := make([]v1alpha1.OSPFInterface, len(dciLinks))
+		for i, link := range dciLinks {
+			ospfIntfs[i] = v1alpha1.OSPFInterface{
+				Name: link.Name,
+				Area: dciOSPFArea,
+			}
+		}
+
+		ospf := &v1alpha1.OSPF{Name: ospfName, Namespace: ic.Namespace}
+		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, ospf, func() error {
+			if ospf.Labels == nil {
+				ospf.Labels = make(map[string]string)
+			}
+			ospf.Labels[evpnv1alpha1.InterconnectLabel] = ic.Name
+			ospf.Spec.DeviceRef = v1alpha1.LocalObjectReference{Name: dev.Name}
+			ospf.Spec.AdminState = v1alpha1.AdminStateUp
+			ospf.Spec.Instance = dciOSPFInstance
+			ospf.Spec.RouterID = lo0.Spec.IPv4.Addresses[0].Addr().String()
+			ospf.Spec.LogAdjacencyChanges = new(true)
+			ospf.Spec.InterfaceRefs = ospfIntfs
+			ospf.Spec.RedistributeDirectRoutes = &v1alpha1.OSPFRedistributeDirectRoutes{
+				RoutingPolicyRef: v1alpha1.LocalObjectReference{Name: rpName},
+			}
+			return controllerutil.SetControllerReference(ic, ospf, r.Scheme)
+		}); err != nil {
+			return fmt.Errorf("reconcile OSPF %q: %w", ospfName, err)
+		}
+		state.ospfs[devName] = ospf
 	}
 	return nil
 }
@@ -726,33 +881,171 @@ func (r *InterconnectReconciler) acquireSiteLock(
 	return siteClaim, true, nil
 }
 
-func (r *InterconnectReconciler) deleteStaleResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device) error {
-	_, err := r.pruneOwnedResources(ctx, ic, activeDevices)
-	return err
+type interconnectKeepRefs struct {
+	interfaces sets.Set[string]
+	policies   sets.Set[string]
+	prefixSets sets.Set[string]
 }
 
 // pruneOwnedResources deletes owned bricks for devices not in activeDevices (or all
-// owned bricks when activeDevices is nil) in dependency tiers, returning whether any
-// owned Tier 1/2 bricks still exist.
+// owned bricks when activeDevices is nil) in dependency tiers and releases unreferenced
+// DCI ports, returning whether any owned Tier 1/2 bricks or unreleased DCI ports remain.
 func (r *InterconnectReconciler) pruneOwnedResources(ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device) (bool, error) {
-	intfs := &v1alpha1.InterfaceList{}
-	if err := r.List(ctx, intfs, client.InNamespace(ic.Namespace), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}); err != nil {
-		return false, fmt.Errorf("list owned interfaces: %w", err)
+	keep := &interconnectKeepRefs{
+		interfaces: sets.New[string](),
+		policies:   sets.New[string](),
+		prefixSets: sets.New[string](),
 	}
+	rem1, err := r.pruneTier1(ctx, ic, activeDevices, keep)
+	if err != nil {
+		return false, err
+	}
+	rem2, err := r.pruneTier2(ctx, ic, activeDevices, keep)
+	if err != nil {
+		return false, err
+	}
+	return rem1 || rem2, nil
+}
+
+func (r *InterconnectReconciler) pruneTier1(
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keep *interconnectKeepRefs,
+) (bool, error) {
+	matchLabel := client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}
+	inNS := client.InNamespace(ic.Namespace)
 	remaining := false
-	for i := range intfs.Items {
-		intf := &intfs.Items[i]
-		if !metav1.IsControlledBy(intf, ic) {
+
+	ospfs := &v1alpha1.OSPFList{}
+	if err := r.List(ctx, ospfs, inNS, matchLabel); err != nil {
+		return false, fmt.Errorf("list owned OSPFs: %w", err)
+	}
+	for i := range ospfs.Items {
+		ospf := &ospfs.Items[i]
+		if !metav1.IsControlledBy(ospf, ic) {
 			continue
 		}
-		if _, active := activeDevices[intf.Spec.DeviceRef.Name]; active {
+		for _, ref := range ospf.Spec.InterfaceRefs {
+			keep.interfaces.Insert(ref.Name)
+		}
+		if ospf.Spec.RedistributeDirectRoutes != nil {
+			keep.policies.Insert(ospf.Spec.RedistributeDirectRoutes.RoutingPolicyRef.Name)
+		}
+		if _, active := activeDevices[ospf.Spec.DeviceRef.Name]; active {
 			continue
 		}
 		remaining = true
-		if intf.DeletionTimestamp.IsZero() {
-			if err := client.IgnoreNotFound(r.Delete(ctx, intf)); err != nil {
-				return false, fmt.Errorf("delete stale interface %q: %w", intf.Name, err)
+		if ospf.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, ospf)); err != nil {
+				return false, fmt.Errorf("delete stale OSPF %q: %w", ospf.Name, err)
 			}
+		}
+	}
+	return remaining, nil
+}
+
+func (r *InterconnectReconciler) pruneTier2(
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keep *interconnectKeepRefs,
+) (bool, error) {
+	matchLabel := client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}
+	inNS := client.InNamespace(ic.Namespace)
+	remaining := false
+
+	rps := &v1alpha1.RoutingPolicyList{}
+	if err := r.List(ctx, rps, inNS, matchLabel); err != nil {
+		return false, fmt.Errorf("list owned RoutingPolicies: %w", err)
+	}
+	for i := range rps.Items {
+		rp := &rps.Items[i]
+		if !metav1.IsControlledBy(rp, ic) {
+			continue
+		}
+		for _, st := range rp.Spec.Statements {
+			if st.Conditions != nil && st.Conditions.MatchPrefixSet != nil {
+				keep.prefixSets.Insert(st.Conditions.MatchPrefixSet.PrefixSetRef.Name)
+			}
+		}
+		if _, active := activeDevices[rp.Spec.DeviceRef.Name]; active {
+			continue
+		}
+		remaining = true
+		if !keep.policies.Has(rp.Name) && rp.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, rp)); err != nil {
+				return false, fmt.Errorf("delete stale RoutingPolicy %q: %w", rp.Name, err)
+			}
+		}
+	}
+
+	pss := &v1alpha1.PrefixSetList{}
+	if err := r.List(ctx, pss, inNS, matchLabel); err != nil {
+		return false, fmt.Errorf("list owned PrefixSets: %w", err)
+	}
+	for i := range pss.Items {
+		ps := &pss.Items[i]
+		if !metav1.IsControlledBy(ps, ic) {
+			continue
+		}
+		if _, active := activeDevices[ps.Spec.DeviceRef.Name]; active {
+			continue
+		}
+		remaining = true
+		if !keep.prefixSets.Has(ps.Name) && ps.DeletionTimestamp.IsZero() {
+			if err := client.IgnoreNotFound(r.Delete(ctx, ps)); err != nil {
+				return false, fmt.Errorf("delete stale PrefixSet %q: %w", ps.Name, err)
+			}
+		}
+	}
+
+	remIntfs, err := r.pruneInterfaces(ctx, ic, activeDevices, keep)
+	if err != nil {
+		return false, err
+	}
+	return remaining || remIntfs, nil
+}
+
+func (r *InterconnectReconciler) pruneInterfaces(
+	ctx context.Context, ic *evpnv1alpha1.Interconnect, activeDevices map[string]*v1alpha1.Device, keep *interconnectKeepRefs,
+) (bool, error) {
+	matchLabel := client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name}
+	inNS := client.InNamespace(ic.Namespace)
+	remaining := false
+
+	listedPorts := sets.New[string]()
+	if activeDevices != nil {
+		for i := range ic.Spec.InterfaceRefs {
+			listedPorts.Insert(ic.Spec.InterfaceRefs[i].Name)
+		}
+	}
+	intfs := &v1alpha1.InterfaceList{}
+	if err := r.List(ctx, intfs, inNS, matchLabel); err != nil {
+		return false, fmt.Errorf("list labeled interfaces: %w", err)
+	}
+	for i := range intfs.Items {
+		intf := &intfs.Items[i]
+		if metav1.IsControlledBy(intf, ic) {
+			if _, active := activeDevices[intf.Spec.DeviceRef.Name]; active {
+				continue
+			}
+			remaining = true
+			if !keep.interfaces.Has(intf.Name) && intf.DeletionTimestamp.IsZero() {
+				if err := client.IgnoreNotFound(r.Delete(ctx, intf)); err != nil {
+					return false, fmt.Errorf("delete stale interface %q: %w", intf.Name, err)
+				}
+			}
+			continue
+		}
+
+		// User-owned DCI port: release once unlisted and no longer referenced by Tier 1 bricks.
+		if intf.Spec.Type != v1alpha1.InterfaceTypePhysical || listedPorts.Has(intf.Name) {
+			continue
+		}
+		if keep.interfaces.Has(intf.Name) {
+			remaining = true
+			continue
+		}
+		orig := intf.DeepCopy()
+		delete(intf.Labels, evpnv1alpha1.InterconnectLabel)
+		intf.Spec.IPv4 = nil
+		if err := r.Patch(ctx, intf, client.MergeFromWithOptions(orig, client.MergeFromWithOptimisticLock{})); err != nil {
+			return false, fmt.Errorf("release DCI interface %q: %w", intf.Name, err)
 		}
 	}
 	return remaining, nil
@@ -815,6 +1108,9 @@ func (r *InterconnectReconciler) SetupWithManager(ctx context.Context, mgr ctrl.
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&evpnv1alpha1.Interconnect{}).
 		Owns(&v1alpha1.Interface{}).
+		Owns(&v1alpha1.PrefixSet{}).
+		Owns(&v1alpha1.RoutingPolicy{}).
+		Owns(&v1alpha1.OSPF{}).
 		Named("evpn-interconnect").
 		// Claims carrying the interconnect label, plus pre-provisioned Claims with the
 		// predictable site-ID or VIP name that carry no label yet. Updates match on the
