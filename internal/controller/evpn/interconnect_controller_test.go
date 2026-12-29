@@ -37,7 +37,8 @@ type interconnectTestSite struct {
 	bgps     []*v1alpha1.BGP
 }
 
-func createInterconnectTestSite(ns, prefix string, asn int, memberCount int, mutateFabric ...func(*evpnv1alpha1.FabricSpec)) *interconnectTestSite {
+func createInterconnectTestSite(prefix string, asn int, memberCount int) *interconnectTestSite {
+	const ns = metav1.NamespaceDefault
 	site := &interconnectTestSite{}
 	zone := prefix + "-zone"
 	uplinkRole := prefix + "-uplink"
@@ -134,9 +135,6 @@ func createInterconnectTestSite(ns, prefix string, asn int, memberCount int, mut
 				Name:       vniPool.Name,
 			},
 		},
-	}
-	for _, fn := range mutateFabric {
-		fn(&fabric.Spec)
 	}
 	Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
 	site.fabric = fabric
@@ -258,7 +256,7 @@ func makeInterconnect(name string, site *interconnectTestSite, group string) *ev
 var _ = Describe("Interconnect Controller", func() {
 	Context("Phase 1: Site reservation and member validation", func() {
 		It("rejects invalid Interconnect manifests via CEL admission", func() {
-			site := createInterconnectTestSite(metav1.NamespaceDefault, "ic-cel", 65001, 2)
+			site := createInterconnectTestSite("ic-cel", 65001, 2)
 
 			// Duplicate IPv4 host address with different prefix length.
 			dup := makeInterconnect("ic-dup", site, "g1")
@@ -277,7 +275,7 @@ var _ = Describe("Interconnect Controller", func() {
 		})
 
 		It("acquires the site lock without Interconnect ownerRef and rejects contenders", func() {
-			site := createInterconnectTestSite(metav1.NamespaceDefault, "ic-lock", 65001, 2)
+			site := createInterconnectTestSite("ic-lock", 65001, 2)
 
 			ic1 := makeInterconnect("ic-holder-"+site.fabric.Name[len(site.fabric.Name)-5:], site, "g-lock")
 			Expect(k8sClient.Create(ctx, ic1)).To(Succeed())
@@ -335,7 +333,7 @@ var _ = Describe("Interconnect Controller", func() {
 		})
 
 		It("reports terminating Device, VPCDomain, and Fabric prerequisite failures", func() {
-			site := createInterconnectTestSite(metav1.NamespaceDefault, "ic-prereq", 65001, 2)
+			site := createInterconnectTestSite("ic-prereq", 65001, 2)
 
 			// Add a VPCDomain on member 0 -> ResourceConflictReason.
 			vpc := &nxv1alpha1.VPCDomain{
@@ -420,7 +418,7 @@ var _ = Describe("Interconnect Controller", func() {
 		})
 
 		It("rejects a DCI port in a non-default VRF and waits for a terminating DCI port", func() {
-			site := createInterconnectTestSite(metav1.NamespaceDefault, "ic-dcivrf", 65001, 2)
+			site := createInterconnectTestSite("ic-dcivrf", 65001, 2)
 
 			// DCI port 0 in a tenant VRF -> InvalidInterfaceReason.
 			port0 := &v1alpha1.Interface{}
@@ -528,7 +526,7 @@ var _ = Describe("Interconnect Controller", func() {
 		})
 
 		It("re-enqueues when BGP FabricLabel is added and removed without spec changes", func() {
-			site := createInterconnectTestSite(metav1.NamespaceDefault, "ic-bgplbl", 65001, 2)
+			site := createInterconnectTestSite("ic-bgplbl", 65001, 2)
 			ic := makeInterconnect("ic-bgplbl-"+site.fabric.Name[len(site.fabric.Name)-5:], site, "g-bgplbl")
 			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
 			DeferCleanup(func() {
@@ -590,7 +588,7 @@ var _ = Describe("Interconnect Controller", func() {
 		})
 
 		It("reports ResourceConflict when a pre-provisioned site Claim references a different pool", func() {
-			site := createInterconnectTestSite(metav1.NamespaceDefault, "ic-sitepool", 65001, 2)
+			site := createInterconnectTestSite("ic-sitepool", 65001, 2)
 			icName := "ic-sitepool-" + site.fabric.Name[len(site.fabric.Name)-5:]
 
 			preClaim := &poolv1alpha1.Claim{
@@ -632,7 +630,7 @@ var _ = Describe("Interconnect Controller", func() {
 		})
 
 		It("adopts an unlabelled pre-provisioned site Claim and sets the Fabric label", func() {
-			site := createInterconnectTestSite(metav1.NamespaceDefault, "ic-adoptsite", 65001, 2)
+			site := createInterconnectTestSite("ic-adoptsite", 65001, 2)
 			siteClaimKey := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: site.fabric.Name + "-site-id"}
 
 			preClaim := &poolv1alpha1.Claim{
@@ -667,6 +665,265 @@ var _ = Describe("Interconnect Controller", func() {
 				cur := &evpnv1alpha1.Interconnect{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), cur)).To(Succeed())
 				g.Expect(cur.Status.SiteID).NotTo(BeNil())
+			}).Should(Succeed())
+		})
+	})
+
+	Context("Phases 2 & 3: Site ID and shared anycast VIP allocation", func() {
+		It("clears status.siteID while the site Claim is not allocated", func() {
+			ic := &evpnv1alpha1.Interconnect{Status: evpnv1alpha1.InterconnectStatus{SiteID: new(int64(7))}}
+			state := newInterconnectState()
+			state.site = &poolv1alpha1.Claim{Name: "fabric-site-id"}
+			rec := &InterconnectReconciler{}
+			Expect(rec.reconcileSiteID(ic, state)).To(Succeed())
+			Expect(ic.Status.SiteID).To(BeNil())
+			Expect(conditions.Get(ic, evpnv1alpha1.OverlayConvergedCondition)).To(HaveField("Reason", v1alpha1.WaitingForDependenciesReason))
+		})
+		It("allocates a site ID and identical /32 Loopback9 on 4 members and holds Claims while bricks finalize", func() {
+			site := createInterconnectTestSite("ic-vip4", 65001, 4)
+
+			ic := makeInterconnect("ic-vip4-"+site.fabric.Name[len(site.fabric.Name)-5:], site, "g-vip4")
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic))).To(Succeed())
+			})
+
+			// Wait for status.siteId and 4 Loopback9 Interfaces sharing one /32.
+			var sharedAddr v1alpha1.IPPrefix
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), got)).To(Succeed())
+				g.Expect(got.Status.SiteID).NotTo(BeNil())
+				g.Expect(*got.Status.SiteID).To(BeNumerically(">=", 1))
+
+				intfs := &v1alpha1.InterfaceList{}
+				g.Expect(k8sClient.List(ctx, intfs, client.InNamespace(metav1.NamespaceDefault), client.MatchingLabels{evpnv1alpha1.InterconnectLabel: ic.Name})).To(Succeed())
+				var lo9s []*v1alpha1.Interface
+				for i := range intfs.Items {
+					if metav1.IsControlledBy(&intfs.Items[i], got) {
+						lo9s = append(lo9s, &intfs.Items[i])
+					}
+				}
+				g.Expect(lo9s).To(HaveLen(4))
+				for _, lo9 := range lo9s {
+					g.Expect(lo9.Spec.Name).To(Equal("Loopback9"))
+					g.Expect(lo9.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
+					g.Expect(lo9.Spec.IPv4).NotTo(BeNil())
+					g.Expect(lo9.Spec.IPv4.Addresses).To(HaveLen(1))
+					if !sharedAddr.IsValid() {
+						sharedAddr = lo9.Spec.IPv4.Addresses[0]
+					}
+					g.Expect(lo9.Spec.IPv4.Addresses[0]).To(Equal(sharedAddr))
+				}
+			}).Should(Succeed())
+
+			// Hold one lo9 with a test finalizer, delete Interconnect, and verify Claims remain.
+			lo9Key := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: "interconnect-" + hash(ic, site.devices[0]) + "-lo9"}
+			lo9 := &v1alpha1.Interface{}
+			Expect(k8sClient.Get(ctx, lo9Key, lo9)).To(Succeed())
+			lo9.Finalizers = append(lo9.Finalizers, "test.wireapi.dev/hold")
+			Expect(k8sClient.Update(ctx, lo9)).To(Succeed())
+
+			Expect(k8sClient.Delete(ctx, ic)).To(Succeed())
+
+			vipClaimKey := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: ic.Name + "-anycast-vip"}
+			siteClaimKey := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: site.fabric.Name + "-site-id"}
+			Consistently(func(g Gomega) {
+				vip := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, vipClaimKey, vip)).To(Succeed())
+				g.Expect(vip.DeletionTimestamp.IsZero()).To(BeTrue())
+				sc := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, siteClaimKey, sc)).To(Succeed())
+				g.Expect(sc.DeletionTimestamp.IsZero()).To(BeTrue())
+			}, "1s", "200ms").Should(Succeed())
+
+			// Release test finalizer -> lo9, Claims, and Interconnect finish deleting.
+			Expect(k8sClient.Get(ctx, lo9Key, lo9)).To(Succeed())
+			lo9.Finalizers = nil
+			Expect(k8sClient.Update(ctx, lo9)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), &evpnv1alpha1.Interconnect{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, vipClaimKey, &poolv1alpha1.Claim{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, siteClaimKey, &poolv1alpha1.Claim{}))).To(BeTrue())
+			}).Should(Succeed())
+		})
+
+		It("binds a pre-provisioned site ID and supports manual Retain rebinding", func() {
+			site := createInterconnectTestSite("ic-retain", 65002, 2)
+
+			// Create a Retain IndexPool for this test.
+			retainPool := &poolv1alpha1.IndexPool{
+				GenerateName: "ic-retain-pool-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: poolv1alpha1.IndexPoolSpec{
+					ReclaimPolicy: poolv1alpha1.ReclaimPolicyRetain,
+					Ranges:        []v1alpha1.IndexRange{{Start: 1, End: 100}},
+				},
+			}
+			Expect(k8sClient.Create(ctx, retainPool)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, retainPool))).To(Succeed())
+			})
+			site.sitePool = retainPool
+
+			// Pre-provision Index 42 for <fabric>-site-id.
+			siteClaimName := site.fabric.Name + "-site-id"
+			idx := &poolv1alpha1.Index{
+				Name:      site.sitePool.Name + "-42",
+				Namespace: metav1.NamespaceDefault,
+				Annotations: map[string]string{
+					poolv1alpha1.AllowBindingAnnotation: "true",
+				},
+				Spec: poolv1alpha1.IndexSpec{
+					PoolRef: v1alpha1.TypedLocalObjectReference{
+						APIVersion: poolv1alpha1.GroupVersion.String(),
+						Kind:       "IndexPool",
+						Name:       site.sitePool.Name,
+					},
+					Index:    42,
+					ClaimRef: &poolv1alpha1.ClaimRef{Name: siteClaimName},
+				},
+			}
+			Expect(k8sClient.Create(ctx, idx)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, idx))).To(Succeed())
+			})
+
+			icName := "ic-ret-" + site.fabric.Name[len(site.fabric.Name)-5:]
+			ic := makeInterconnect(icName, site, "g-ret")
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), got)).To(Succeed())
+				g.Expect(got.Status.SiteID).NotTo(BeNil())
+				g.Expect(*got.Status.SiteID).To(Equal(int64(42)))
+			}).Should(Succeed())
+
+			// Delete Interconnect and wait for old Claim cleanup.
+			Expect(k8sClient.Delete(ctx, ic)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), &evpnv1alpha1.Interconnect{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: siteClaimName}, &poolv1alpha1.Claim{}))).To(BeTrue())
+			}).Should(Succeed())
+
+			// Manual Retain rebinding: restore claimRef.name and allow-binding on the retained Index.
+			Eventually(func(g Gomega) {
+				cur := &poolv1alpha1.Index{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(idx), cur)).To(Succeed())
+				if cur.Annotations == nil {
+					cur.Annotations = make(map[string]string)
+				}
+				cur.Annotations[poolv1alpha1.AllowBindingAnnotation] = "true"
+				cur.Spec.ClaimRef = &poolv1alpha1.ClaimRef{Name: siteClaimName}
+				g.Expect(k8sClient.Update(ctx, cur)).To(Succeed())
+			}).Should(Succeed())
+
+			// Recreate Interconnect -> rebinds to site ID 42.
+			ic2 := makeInterconnect(icName, site, "g-ret")
+			Expect(k8sClient.Create(ctx, ic2)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic2))).To(Succeed())
+			})
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic2), got)).To(Succeed())
+				g.Expect(got.Status.SiteID).NotTo(BeNil())
+				g.Expect(*got.Status.SiteID).To(Equal(int64(42)))
+			}).Should(Succeed())
+		})
+
+		It("rejects a pre-provisioned VIP Claim from the wrong pool and recovers once it is deleted", func() {
+			site := createInterconnectTestSite("ic-previp", 65003, 2)
+			icName := "ic-previp-" + site.fabric.Name[len(site.fabric.Name)-5:]
+			vipClaimKey := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: icName + "-anycast-vip"}
+
+			// Pre-provision an unlabelled VIP Claim referencing the wrong pool -> ResourceConflict.
+			badVIP := &poolv1alpha1.Claim{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      vipClaimKey.Name,
+					Namespace: vipClaimKey.Namespace,
+				},
+				Spec: poolv1alpha1.ClaimSpec{
+					PoolRef: v1alpha1.TypedLocalObjectReference{
+						APIVersion: poolv1alpha1.GroupVersion.String(),
+						Kind:       "IPAddressPool",
+						Name:       "wrong-vip-pool",
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, badVIP)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, badVIP))).To(Succeed())
+			})
+
+			ic := makeInterconnect(icName, site, "g-previp")
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic))).To(Succeed())
+			})
+
+			Eventually(func(g Gomega) {
+				got := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), got)).To(Succeed())
+				cond := conditions.Get(got, evpnv1alpha1.UnderlayConvergedCondition)
+				g.Expect(cond).NotTo(BeNil())
+				g.Expect(cond.Reason).To(Equal(evpnv1alpha1.ResourceConflictReason))
+				g.Expect(cond.Message).To(ContainSubstring("wrong-vip-pool"))
+			}).Should(Succeed())
+
+			// Deleting the unlabelled Claim alone wakes the Interconnect (the Claim watch
+			// matches the predictable name), which then creates its own Claim from the right pool.
+			Expect(k8sClient.Delete(ctx, badVIP)).To(Succeed())
+			Eventually(func(g Gomega) {
+				got := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, vipClaimKey, got)).To(Succeed())
+				g.Expect(got.Labels[evpnv1alpha1.InterconnectLabel]).To(Equal(ic.Name))
+				g.Expect(got.Spec.PoolRef.Name).To(Equal(site.vipPool.Name))
+			}).Should(Succeed())
+		})
+
+		It("adopts an unlabelled pre-provisioned VIP Claim and deletes it on finalize", func() {
+			site := createInterconnectTestSite("ic-adoptvip", 65003, 2)
+			icName := "ic-adoptvip-" + site.fabric.Name[len(site.fabric.Name)-5:]
+			vipClaimKey := client.ObjectKey{Namespace: metav1.NamespaceDefault, Name: icName + "-anycast-vip"}
+
+			goodVIP := &poolv1alpha1.Claim{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      vipClaimKey.Name,
+					Namespace: vipClaimKey.Namespace,
+				},
+				Spec: poolv1alpha1.ClaimSpec{
+					PoolRef: v1alpha1.TypedLocalObjectReference{
+						APIVersion: poolv1alpha1.GroupVersion.String(),
+						Kind:       "IPAddressPool",
+						Name:       site.vipPool.Name,
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, goodVIP)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, goodVIP))).To(Succeed())
+			})
+
+			ic := makeInterconnect(icName, site, "g-adoptvip")
+			Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ic))).To(Succeed())
+			})
+
+			Eventually(func(g Gomega) {
+				got := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, vipClaimKey, got)).To(Succeed())
+				g.Expect(got.UID).To(Equal(goodVIP.UID))
+				g.Expect(got.Labels[evpnv1alpha1.InterconnectLabel]).To(Equal(ic.Name))
+			}).Should(Succeed())
+
+			Expect(k8sClient.Delete(ctx, ic)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(ic), &evpnv1alpha1.Interconnect{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, vipClaimKey, &poolv1alpha1.Claim{}))).To(BeTrue())
 			}).Should(Succeed())
 		})
 	})
