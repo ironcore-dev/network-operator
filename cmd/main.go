@@ -901,6 +901,16 @@ func main() { //nolint:gocyclo
 		os.Exit(1)
 	}
 
+	if err := (&evpncontroller.InterconnectReconciler{
+		Client:           mgr.GetClient(),
+		Scheme:           mgr.GetScheme(),
+		Recorder:         mgr.GetEventRecorder("evpn-interconnect-controller"),
+		WatchFilterValue: watchFilterValue,
+	}).SetupWithManager(ctx, mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "EVPNInterconnect")
+		os.Exit(1)
+	}
+
 	if err := (&corecontroller.ProbeReconciler{
 		Client:           mgr.GetClient(),
 		Scheme:           mgr.GetScheme(),
