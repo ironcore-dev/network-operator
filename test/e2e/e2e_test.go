@@ -281,6 +281,315 @@ var _ = Describe("Manager", Ordered, func() {
 
 		// +kubebuilder:scaffold:e2e-webhooks-checks
 
+		It("should hold Interconnect site-ID Claim across foreground deletion until brick finalizers clear", func(ctx SpecContext) {
+			const gcNS = "e2e-interconnect-gc"
+
+			By("creating a dedicated namespace for the Interconnect GC test")
+			cmd := exec.CommandContext(ctx, "kubectl", "create", "ns", gcNS, "--dry-run=client", "-o", "yaml")
+			nsYAML, err := Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			cmd = exec.CommandContext(ctx, "kubectl", "apply", "-f", "-")
+			cmd.Stdin = strings.NewReader(nsYAML)
+			_, err = Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(func(ctx SpecContext) {
+				delCmd := exec.CommandContext(ctx, "kubectl", "delete", "ns", gcNS, "--ignore-not-found", "--wait=false")
+				_, delErr := Run(delCmd)
+				Expect(delErr).NotTo(HaveOccurred())
+			})
+
+			By("applying paused NX-OS Devices, Pools, Fabric, Interfaces, and Interconnect gc-ic-1")
+			const siteManifest = `
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddressPool
+metadata:
+  name: gc-lo-pool
+spec:
+  prefixes:
+    - 10.10.0.0/24
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddressPool
+metadata:
+  name: gc-vip-pool
+spec:
+  prefixes:
+    - 10.9.0.0/24
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IndexPool
+metadata:
+  name: gc-vni-pool
+spec:
+  ranges:
+    - 10000..10100
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IndexPool
+metadata:
+  name: gc-site-pool
+spec:
+  ranges:
+    - 1..100
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: gc-bgw1
+  labels:
+    site: gc-az1
+    role: bgw
+spec:
+  paused: true
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 192.0.2.10:9339
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: gc-bgw2
+  labels:
+    site: gc-az1
+    role: bgw
+spec:
+  paused: true
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 192.0.2.11:9339
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: gc-bgw1-fab
+  labels:
+    role: gc-uplink
+spec:
+  deviceRef: { name: gc-bgw1 }
+  name: Ethernet1/1
+  type: Physical
+  adminState: Up
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: gc-bgw2-fab
+  labels:
+    role: gc-uplink
+spec:
+  deviceRef: { name: gc-bgw2 }
+  name: Ethernet1/1
+  type: Physical
+  adminState: Up
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: gc-bgw1-dci1
+spec:
+  deviceRef: { name: gc-bgw1 }
+  name: Ethernet1/2
+  type: Physical
+  adminState: Up
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: gc-bgw2-dci1
+spec:
+  deviceRef: { name: gc-bgw2 }
+  name: Ethernet1/2
+  type: Physical
+  adminState: Up
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: gc-bgw1-dci2
+spec:
+  deviceRef: { name: gc-bgw1 }
+  name: Ethernet1/3
+  type: Physical
+  adminState: Up
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: gc-bgw2-dci2
+spec:
+  deviceRef: { name: gc-bgw2 }
+  name: Ethernet1/3
+  type: Physical
+  adminState: Up
+---
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Fabric
+metadata:
+  name: gc-fabric
+spec:
+  deviceSelector:
+    matchLabels: { site: gc-az1 }
+  loopbacks:
+    ipAddressPoolRef: { name: gc-lo-pool }
+  underlay:
+    protocol: OSPF
+    interfaceSelector:
+      matchLabels: { role: gc-uplink }
+    loopbackSelector:
+      matchExpressions:
+        - key: evpn.wireapi.dev/interconnect
+          operator: Exists
+    addressing:
+      unnumbered: true
+  overlay:
+    protocol: IBGP
+    ibgp:
+      asNumber: 65001
+      routeReflectors:
+        - name: rr
+          deviceSelector:
+            matchLabels: { role: spine }
+          clientDeviceSelector:
+            matchLabels: { role: bgw }
+    routeTargetAllocation:
+      strategy: FixedGlobalAdministrator
+      fixedGlobalAdministrator: 65000
+  bum:
+    type: Multicast
+    defaultMulticastGroup: 224.0.0.0/4
+    pim:
+      anycastRendezvousPoints:
+        - name: rp
+          multicastGroups: [224.0.0.0/4]
+          deviceSelector:
+            matchLabels: { role: spine }
+          clientDeviceSelector:
+            matchLabels: { role: bgw }
+  vtep:
+    deviceSelector:
+      matchLabels: { site: gc-az1 }
+  vniPool:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IndexPool
+    name: gc-vni-pool
+---
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Interconnect
+metadata:
+  name: gc-ic-1
+spec:
+  interfaceRefs:
+    - name: gc-bgw1-dci1
+      address: 192.0.2.0/31
+    - name: gc-bgw2-dci1
+      address: 192.0.2.2/31
+  dci:
+    underlay: { protocol: OSPF }
+    overlay:
+      protocol: BGP
+      interconnectSelector:
+        matchLabels: { evpn.wireapi.dev/interconnect-group: gc-test }
+  siteIDPoolRef: { name: gc-site-pool }
+  anycastAddressPoolRef: { name: gc-vip-pool }
+`
+			cmd = exec.CommandContext(ctx, "kubectl", "apply", "-n", gcNS, "-f", "-")
+			cmd.Stdin = strings.NewReader(siteManifest)
+			_, err = Run(cmd)
+			Expect(err).NotTo(HaveOccurred(), "Failed to apply Interconnect GC manifests")
+
+			By("waiting for site-ID Claim, VIP Claim, and BorderGateways to be created")
+			var heldBGW string
+			Eventually(func(g Gomega) {
+				out, kErr := Run(exec.CommandContext(ctx, "kubectl", "get", "claim", "gc-fabric-site-id", "-n", gcNS, "-o", "jsonpath={.status.value}"))
+				g.Expect(kErr).NotTo(HaveOccurred())
+				g.Expect(out).NotTo(BeEmpty())
+
+				out, kErr = Run(exec.CommandContext(ctx, "kubectl", "get", "bordergateways.nx.cisco.wireapi.dev", "-n", gcNS, "-l", "evpn.wireapi.dev/interconnect=gc-ic-1", "-o", "jsonpath={.items[*].metadata.name}"))
+				g.Expect(kErr).NotTo(HaveOccurred())
+				names := strings.Fields(out)
+				g.Expect(names).To(HaveLen(2))
+				heldBGW = names[0]
+			}).Should(Succeed())
+
+			By("adding a holding finalizer to one BorderGateway to simulate active device cleanup")
+			// #nosec G204
+			_, err = Run(exec.CommandContext(ctx, "kubectl", "patch", "bordergateways.nx.cisco.wireapi.dev", heldBGW, "-n", gcNS,
+				"--type=merge", "-p", `{"metadata":{"finalizers":["test.wireapi.dev/hold-gc"]}}`))
+			Expect(err).NotTo(HaveOccurred())
+
+			By("deleting gc-ic-1 with foreground cascading deletion")
+			_, err = Run(exec.CommandContext(ctx, "kubectl", "delete", "interconnect", "gc-ic-1", "-n", gcNS, "--cascade=foreground", "--wait=false"))
+			Expect(err).NotTo(HaveOccurred())
+
+			By("verifying real Kubernetes GC does not delete the label-held site-ID or VIP Claims while the BorderGateway finalizer is held")
+			Consistently(func(g Gomega) {
+				holder, kErr := Run(exec.CommandContext(ctx, "kubectl", "get", "claim", "gc-fabric-site-id", "-n", gcNS,
+					"-o", `jsonpath={.metadata.labels.evpn\.wireapi\.dev/interconnect}|{.metadata.deletionTimestamp}`))
+				g.Expect(kErr).NotTo(HaveOccurred())
+				g.Expect(holder).To(Equal("gc-ic-1|"))
+
+				vipDel, kErr := Run(exec.CommandContext(ctx, "kubectl", "get", "claim", "gc-ic-1-anycast-vip", "-n", gcNS,
+					"-o", "jsonpath={.metadata.deletionTimestamp}"))
+				g.Expect(kErr).NotTo(HaveOccurred())
+				g.Expect(vipDel).To(BeEmpty())
+			}, 5*time.Second, time.Second).Should(Succeed())
+
+			By("creating a competing Interconnect gc-ic-2 for the same Fabric and verifying it is blocked by ResourceConflict")
+			const competingManifest = `
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Interconnect
+metadata:
+  name: gc-ic-2
+spec:
+  interfaceRefs:
+    - name: gc-bgw1-dci2
+      address: 192.0.2.4/31
+    - name: gc-bgw2-dci2
+      address: 192.0.2.6/31
+  dci:
+    underlay: { protocol: OSPF }
+    overlay:
+      protocol: BGP
+      interconnectSelector:
+        matchLabels: { evpn.wireapi.dev/interconnect-group: gc-test }
+  siteIDPoolRef: { name: gc-site-pool }
+  anycastAddressPoolRef: { name: gc-vip-pool }
+`
+			cmd = exec.CommandContext(ctx, "kubectl", "apply", "-n", gcNS, "-f", "-")
+			cmd.Stdin = strings.NewReader(competingManifest)
+			_, err = Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+
+			Eventually(func(g Gomega) {
+				reason, kErr := Run(exec.CommandContext(ctx, "kubectl", "get", "interconnect", "gc-ic-2", "-n", gcNS,
+					"-o", `jsonpath={.status.conditions[?(@.type=="UnderlayConverged")].reason}`))
+				g.Expect(kErr).NotTo(HaveOccurred())
+				g.Expect(reason).To(Equal("ResourceConflict"))
+			}).Should(Succeed())
+
+			bgws2, err := Run(exec.CommandContext(ctx, "kubectl", "get", "bordergateways.nx.cisco.wireapi.dev", "-n", gcNS, "-l", "evpn.wireapi.dev/interconnect=gc-ic-2", "-o", "jsonpath={.items[*].metadata.name}"))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(strings.TrimSpace(bgws2)).To(BeEmpty())
+
+			By("deleting gc-ic-2 and releasing the held BorderGateway finalizer")
+			_, err = Run(exec.CommandContext(ctx, "kubectl", "delete", "interconnect", "gc-ic-2", "-n", gcNS, "--ignore-not-found"))
+			Expect(err).NotTo(HaveOccurred())
+			// #nosec G204
+			_, err = Run(exec.CommandContext(ctx, "kubectl", "patch", "bordergateways.nx.cisco.wireapi.dev", heldBGW, "-n", gcNS,
+				"--type=merge", "-p", `{"metadata":{"finalizers":[]}}`))
+			Expect(err).NotTo(HaveOccurred())
+
+			By("verifying gc-ic-1 and both label-held Claims finish deleting cleanly")
+			Eventually(func(g Gomega) {
+				_, icErr := Run(exec.CommandContext(ctx, "kubectl", "get", "interconnect", "gc-ic-1", "-n", gcNS))
+				g.Expect(icErr).To(HaveOccurred())
+				_, siteErr := Run(exec.CommandContext(ctx, "kubectl", "get", "claim", "gc-fabric-site-id", "-n", gcNS))
+				g.Expect(siteErr).To(HaveOccurred())
+				_, vipErr := Run(exec.CommandContext(ctx, "kubectl", "get", "claim", "gc-ic-1-anycast-vip", "-n", gcNS))
+				g.Expect(vipErr).To(HaveOccurred())
+			}).Should(Succeed())
+		})
+
 		// TODO: Customize the e2e test suite with scenarios specific to your project.
 		// Consider applying sample/CR(s) and check their status and/or verifying
 		// the reconciliation by using the metrics, i.e.:
