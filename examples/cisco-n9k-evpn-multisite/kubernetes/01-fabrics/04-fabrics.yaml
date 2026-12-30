@@ -1,0 +1,146 @@
+# Two EVPN Fabrics in the same namespace with distinct iBGP ASNs, shared VNI pool,
+# matching route-target strategy, and loopbackSelector to enroll Interconnect's Loopback9
+# passively into OSPF UNDERLAY.
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Fabric
+metadata:
+  name: az1
+spec:
+  deviceSelector:
+    matchLabels:
+      topology.kubernetes.io/zone: az1
+  loopbacks:
+    ipAddressPoolRef:
+      name: az1-loopback-pool
+  underlay:
+    protocol: OSPF
+    interfaceSelector:
+      matchLabels:
+        topology.kubernetes.io/zone: az1
+        wireapi.dev/role: fabric
+    loopbackSelector:
+      matchExpressions:
+        - key: evpn.wireapi.dev/interconnect
+          operator: Exists
+    addressing:
+      ipPrefixPoolRef:
+        name: az1-p2p-pool
+  overlay:
+    protocol: IBGP
+    ibgp:
+      asNumber: 65001
+      routeReflectors:
+        - name: spine-1-rr
+          deviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az1
+              wireapi.dev/role: evpn-spine
+          clientDeviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az1
+            matchExpressions:
+              - { key: wireapi.dev/role, operator: In, values: [evpn-leaf, evpn-bgw] }
+    routeTargetAllocation:
+      strategy: FixedGlobalAdministrator
+      fixedGlobalAdministrator: 65000
+  bum:
+    type: Multicast
+    defaultMulticastGroup: 239.1.1.1/32
+    pim:
+      anycastRendezvousPoints:
+        - name: spine-1-rp
+          multicastGroups: [239.0.0.0/8]
+          deviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az1
+              wireapi.dev/role: evpn-spine
+          clientDeviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az1
+            matchExpressions:
+              - { key: wireapi.dev/role, operator: In, values: [evpn-leaf, evpn-bgw] }
+  vtep:
+    deviceSelector:
+      matchLabels:
+        topology.kubernetes.io/zone: az1
+      matchExpressions:
+        - { key: wireapi.dev/role, operator: In, values: [evpn-leaf, evpn-bgw] }
+    anycastVTEP: false
+    anycastGateway:
+      virtualMAC: f0:0c:c1:5c:00:00
+  vniPool:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IndexPool
+    name: vni-pool
+---
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Fabric
+metadata:
+  name: az2
+spec:
+  deviceSelector:
+    matchLabels:
+      topology.kubernetes.io/zone: az2
+  loopbacks:
+    ipAddressPoolRef:
+      name: az2-loopback-pool
+  underlay:
+    protocol: OSPF
+    interfaceSelector:
+      matchLabels:
+        topology.kubernetes.io/zone: az2
+        wireapi.dev/role: fabric
+    loopbackSelector:
+      matchExpressions:
+        - key: evpn.wireapi.dev/interconnect
+          operator: Exists
+    addressing:
+      ipPrefixPoolRef:
+        name: az2-p2p-pool
+  overlay:
+    protocol: IBGP
+    ibgp:
+      asNumber: 65002
+      routeReflectors:
+        - name: spine-2-rr
+          deviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az2
+              wireapi.dev/role: evpn-spine
+          clientDeviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az2
+            matchExpressions:
+              - { key: wireapi.dev/role, operator: In, values: [evpn-leaf, evpn-bgw] }
+    routeTargetAllocation:
+      strategy: FixedGlobalAdministrator
+      fixedGlobalAdministrator: 65000
+  bum:
+    type: Multicast
+    defaultMulticastGroup: 239.1.2.1/32
+    pim:
+      anycastRendezvousPoints:
+        - name: spine-2-rp
+          multicastGroups: [239.0.0.0/8]
+          deviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az2
+              wireapi.dev/role: evpn-spine
+          clientDeviceSelector:
+            matchLabels:
+              topology.kubernetes.io/zone: az2
+            matchExpressions:
+              - { key: wireapi.dev/role, operator: In, values: [evpn-leaf, evpn-bgw] }
+  vtep:
+    deviceSelector:
+      matchLabels:
+        topology.kubernetes.io/zone: az2
+      matchExpressions:
+        - { key: wireapi.dev/role, operator: In, values: [evpn-leaf, evpn-bgw] }
+    anycastVTEP: false
+    anycastGateway:
+      virtualMAC: f0:0c:c1:5c:00:00
+  vniPool:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IndexPool
+    name: vni-pool

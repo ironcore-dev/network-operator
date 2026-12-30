@@ -1,0 +1,304 @@
+# Fabric underlay links (zone-scoped) and plain physical DCI ports (addressed by Interconnect).
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: spine-1-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: leaf-1-eth1-1
+spec:
+  deviceRef:
+    name: spine-1
+  name: eth1/1
+  description: spine-1 to leaf-1
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: spine-1-eth1-2
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: bgw-1a-eth1-1
+spec:
+  deviceRef:
+    name: spine-1
+  name: eth1/2
+  description: spine-1 to bgw-1a
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: spine-1-eth1-3
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: bgw-1b-eth1-1
+spec:
+  deviceRef:
+    name: spine-1
+  name: eth1/3
+  description: spine-1 to bgw-1b
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: leaf-1-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: spine-1-eth1-1
+spec:
+  deviceRef:
+    name: leaf-1
+  name: eth1/1
+  description: leaf-1 to spine-1
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-1a-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: spine-1-eth1-2
+spec:
+  deviceRef:
+    name: bgw-1a
+  name: eth1/1
+  description: bgw-1a to spine-1
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-1a-eth1-2
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-1a
+  name: eth1/2
+  description: bgw-1a to isn-1a eth1 (DCI)
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-1a-eth1-3
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-1a
+  name: eth1/3
+  description: bgw-1a to isn-1b eth1 (DCI)
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-1b-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: spine-1-eth1-3
+spec:
+  deviceRef:
+    name: bgw-1b
+  name: eth1/1
+  description: bgw-1b to spine-1
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-1b-eth1-2
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-1b
+  name: eth1/2
+  description: bgw-1b to isn-1a eth2 (DCI)
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-1b-eth1-3
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-1b
+  name: eth1/3
+  description: bgw-1b to isn-1b eth2 (DCI)
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: spine-2-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: leaf-2-eth1-1
+spec:
+  deviceRef:
+    name: spine-2
+  name: eth1/1
+  description: spine-2 to leaf-2
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: spine-2-eth1-2
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: bgw-2a-eth1-1
+spec:
+  deviceRef:
+    name: spine-2
+  name: eth1/2
+  description: spine-2 to bgw-2a
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: spine-2-eth1-3
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: bgw-2b-eth1-1
+spec:
+  deviceRef:
+    name: spine-2
+  name: eth1/3
+  description: spine-2 to bgw-2b
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: leaf-2-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: spine-2-eth1-1
+spec:
+  deviceRef:
+    name: leaf-2
+  name: eth1/1
+  description: leaf-2 to spine-2
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-2a-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: spine-2-eth1-2
+spec:
+  deviceRef:
+    name: bgw-2a
+  name: eth1/1
+  description: bgw-2a to spine-2
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-2a-eth1-2
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-2a
+  name: eth1/2
+  description: bgw-2a to isn-2a eth1 (DCI)
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-2a-eth1-3
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-2a
+  name: eth1/3
+  description: bgw-2a to isn-2b eth1 (DCI)
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-2b-eth1-1
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: fabric
+    wireapi.dev/interface-neighbor: spine-2-eth1-3
+spec:
+  deviceRef:
+    name: bgw-2b
+  name: eth1/1
+  description: bgw-2b to spine-2
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-2b-eth1-2
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-2b
+  name: eth1/2
+  description: bgw-2b to isn-2a eth2 (DCI)
+  adminState: Up
+  type: Physical
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: bgw-2b-eth1-3
+  labels:
+    wireapi.dev/role: dci
+spec:
+  deviceRef:
+    name: bgw-2b
+  name: eth1/3
+  description: bgw-2b to isn-2b eth2 (DCI)
+  adminState: Up
+  type: Physical
