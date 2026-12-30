@@ -1,0 +1,70 @@
+# One Interconnect per Fabric; both share the evpn.wireapi.dev/interconnect-group: lab label.
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Interconnect
+metadata:
+  name: interconnect-az1
+  labels:
+    evpn.wireapi.dev/interconnect-group: lab
+spec:
+  interfaceRefs:
+    - name: bgw-1a-eth1-2
+      address: 192.0.2.0/31
+      mtu: 1500
+    - name: bgw-1a-eth1-3
+      address: 192.0.2.4/31
+      mtu: 1500
+    - name: bgw-1b-eth1-2
+      address: 192.0.2.2/31
+      mtu: 1500
+    - name: bgw-1b-eth1-3
+      address: 192.0.2.6/31
+      mtu: 1500
+  dci:
+    underlay:
+      protocol: OSPF
+    overlay:
+      protocol: BGP
+      interconnectSelector:
+        matchLabels:
+          evpn.wireapi.dev/interconnect-group: lab
+      bgp:
+        ttl: 5
+  siteIDPoolRef:
+    name: site-id-pool
+  anycastAddressPoolRef:
+    name: az1-anycast-vip-pool
+---
+apiVersion: evpn.wireapi.dev/v1alpha1
+kind: Interconnect
+metadata:
+  name: interconnect-az2
+  labels:
+    evpn.wireapi.dev/interconnect-group: lab
+spec:
+  interfaceRefs:
+    - name: bgw-2a-eth1-2
+      address: 192.0.2.8/31
+      mtu: 1500
+    - name: bgw-2a-eth1-3
+      address: 192.0.2.12/31
+      mtu: 1500
+    - name: bgw-2b-eth1-2
+      address: 192.0.2.10/31
+      mtu: 1500
+    - name: bgw-2b-eth1-3
+      address: 192.0.2.14/31
+      mtu: 1500
+  dci:
+    underlay:
+      protocol: OSPF
+    overlay:
+      protocol: BGP
+      interconnectSelector:
+        matchLabels:
+          evpn.wireapi.dev/interconnect-group: lab
+      bgp:
+        ttl: 5
+  siteIDPoolRef:
+    name: site-id-pool
+  anycastAddressPoolRef:
+    name: az2-anycast-vip-pool

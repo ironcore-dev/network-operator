@@ -1,0 +1,179 @@
+# Two-AZ EVPN Multi-Site topology for Cisco Nexus 9000v and unmanaged FRR ISN routers.
+#
+#   AZ-1: spine-1, leaf-1, bgw-1a, bgw-1b   (az1, ASN 65001)
+#   AZ-2: spine-2, leaf-2, bgw-2a, bgw-2b   (az2, ASN 65002)
+#   ISN:  isn-1a, isn-1b, isn-2a, isn-2b  (FRR, OSPF area 0)
+#
+# Interface mapping: containerlab ethN = NX-OS Ethernet1/N.
+#   spine eth1 -> leaf, eth2 -> bgw-a, eth3 -> bgw-b
+#   leaf  eth1 -> spine
+#   bgw   eth1 -> spine (fabric-tracking), eth2 -> isn-1, eth3 -> isn-2 (dci-tracking)
+#   isn-1 eth1 <- bgw-a, eth2 <- bgw-b, eth3 <-> isn-2 (same AZ), eth4 <-> other AZ isn-1
+#   isn-2 eth1 <- bgw-a, eth2 <- bgw-b, eth3 <-> isn-1 (same AZ), eth4 <-> other AZ isn-2
+name: evpn-multisite
+topology:
+  defaults:
+    kind: cisco_n9kv
+  kinds:
+    cisco_n9kv:
+      image: ${IMAGE:=vrnetlab/cisco_n9kv:9300-10.6.4}
+    linux:
+      image: quay.io/frrouting/frr:10.2.1
+      exec:
+        - ip link set eth1 mtu 1500
+        - ip link set eth2 mtu 1500
+  nodes:
+    spine-1:
+      group: spine
+      labels: { az: az-1 }
+      startup-config: |
+        hostname spine-1
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1-3
+         no shutdown
+    leaf-1:
+      group: leaf
+      labels: { az: az-1 }
+      startup-config: |
+        hostname leaf-1
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1,Ethernet1/4
+         no shutdown
+    bgw-1a:
+      group: bgw
+      labels: { az: az-1 }
+      startup-config: |
+        hostname bgw-1a
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1-3
+         no shutdown
+    bgw-1b:
+      group: bgw
+      labels: { az: az-1 }
+      startup-config: |
+        hostname bgw-1b
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1-3
+         no shutdown
+    spine-2:
+      group: spine
+      labels: { az: az-2 }
+      startup-config: |
+        hostname spine-2
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1-3
+         no shutdown
+    leaf-2:
+      group: leaf
+      labels: { az: az-2 }
+      startup-config: |
+        hostname leaf-2
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1,Ethernet1/4
+         no shutdown
+    bgw-2a:
+      group: bgw
+      labels: { az: az-2 }
+      startup-config: |
+        hostname bgw-2a
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1-3
+         no shutdown
+    bgw-2b:
+      group: bgw
+      labels: { az: az-2 }
+      startup-config: |
+        hostname bgw-2b
+        grpc port 9339
+        feature lldp
+        interface Ethernet1/1-64
+         shutdown
+        interface Ethernet1/1-3
+         no shutdown
+    isn-1a:
+      kind: linux
+      group: isn
+      labels: { az: az-1 }
+      binds:
+        - isn/daemons:/etc/frr/daemons
+        - isn/isn-1a.conf:/etc/frr/frr.conf
+    isn-1b:
+      kind: linux
+      group: isn
+      labels: { az: az-1 }
+      binds:
+        - isn/daemons:/etc/frr/daemons
+        - isn/isn-1b.conf:/etc/frr/frr.conf
+    isn-2a:
+      kind: linux
+      group: isn
+      labels: { az: az-2 }
+      binds:
+        - isn/daemons:/etc/frr/daemons
+        - isn/isn-2a.conf:/etc/frr/frr.conf
+    isn-2b:
+      kind: linux
+      group: isn
+      labels: { az: az-2 }
+      binds:
+        - isn/daemons:/etc/frr/daemons
+        - isn/isn-2b.conf:/etc/frr/frr.conf
+    host-1:
+      kind: linux
+      image: ghcr.io/hellt/network-multitool
+      group: host
+      labels: { az: az-1 }
+    host-2:
+      kind: linux
+      image: ghcr.io/hellt/network-multitool
+      group: host
+      labels: { az: az-2 }
+
+  links:
+    # Tenant host links (unused by this example; kept for the Layer 2 follow-up)
+    - endpoints: ["leaf-1:eth4", "host-1:eth1"]
+    - endpoints: ["leaf-2:eth4", "host-2:eth1"]
+    # AZ-1 fabric
+    - endpoints: ["spine-1:eth1", "leaf-1:eth1"]
+    - endpoints: ["spine-1:eth2", "bgw-1a:eth1"]
+    - endpoints: ["spine-1:eth3", "bgw-1b:eth1"]
+    # AZ-2 fabric
+    - endpoints: ["spine-2:eth1", "leaf-2:eth1"]
+    - endpoints: ["spine-2:eth2", "bgw-2a:eth1"]
+    - endpoints: ["spine-2:eth3", "bgw-2b:eth1"]
+    # AZ-1 DCI
+    - endpoints: ["bgw-1a:eth2", "isn-1a:eth1"]
+    - endpoints: ["bgw-1b:eth2", "isn-1a:eth2"]
+    - endpoints: ["bgw-1a:eth3", "isn-1b:eth1"]
+    - endpoints: ["bgw-1b:eth3", "isn-1b:eth2"]
+    # AZ-2 DCI
+    - endpoints: ["bgw-2a:eth2", "isn-2a:eth1"]
+    - endpoints: ["bgw-2b:eth2", "isn-2a:eth2"]
+    - endpoints: ["bgw-2a:eth3", "isn-2b:eth1"]
+    - endpoints: ["bgw-2b:eth3", "isn-2b:eth2"]
+    # ISN mesh
+    - endpoints: ["isn-1a:eth3", "isn-1b:eth3"]
+    - endpoints: ["isn-2a:eth3", "isn-2b:eth3"]
+    - endpoints: ["isn-1a:eth4", "isn-2a:eth4"]
+    - endpoints: ["isn-1b:eth4", "isn-2b:eth4"]
