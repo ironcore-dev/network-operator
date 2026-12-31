@@ -3,7 +3,7 @@
     "stormcontrol-items": {
       "EvpnStormControl-list": [
         {
-          "floatlevel": "0.100000",
+          "floatlevel": "0.1",
           "name": "bcast"
         }
       ]

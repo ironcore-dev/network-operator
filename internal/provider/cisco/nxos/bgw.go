@@ -40,6 +40,10 @@ type StormControlItem struct {
 
 func (ctrl *StormControlItem) Key() StormControlType { return ctrl.Name }
 
+func (ctrl *StormControlItem) XPath() string {
+	return "System/eps-items/stormcontrol-items/EvpnStormControl-list[name=" + string(ctrl.Name) + "]"
+}
+
 type StormControlType string
 
 const (

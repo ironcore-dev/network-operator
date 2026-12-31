@@ -322,9 +322,10 @@ func NewBGPNeighborBfd(peer *v1alpha1.BFD) (*BGPNeighborBfd, error) {
 type BGPPeerAddr struct {
 	BGPPeer
 
-	Addr  string        `json:"addr"`
-	SrcIf string        `json:"srcIf,omitempty"`
-	TTL   Option[int32] `json:"ttl"`
+	Addr     string                `json:"addr"`
+	SrcIf    string                `json:"srcIf,omitempty"`
+	TTL      Option[int32]         `json:"ttl"`
+	PeerType BorderGatewayPeerType `json:"peerType,omitempty"`
 }
 
 func (*BGPPeerAddr) IsListItem() {}
@@ -524,8 +525,7 @@ func (p MultisitePeer) MarshalText() ([]byte, error) {
 }
 
 func (p *MultisitePeer) UnmarshalText(b []byte) error {
-	p.PeerType = BorderGatewayPeerType(b)
-	return nil
+	return p.PeerType.UnmarshalText(b)
 }
 
 type AsFormat string
@@ -678,12 +678,29 @@ const (
 	BfdTypeMultiHop  BfdType = "multihop"
 )
 
+// BorderGatewayPeerType is the NX-OS peer-type of a default-VRF BGP peer as managed by
+// the BorderGateway brick.
 type BorderGatewayPeerType string
 
 const (
 	BorderGatewayPeerTypeFabricExternal   BorderGatewayPeerType = "fabric-external"
 	BorderGatewayPeerTypeFabricBorderLeaf BorderGatewayPeerType = "fabric-border-leaf"
 )
+
+var _ encoding.TextUnmarshaler = (*BorderGatewayPeerType)(nil)
+
+// UnmarshalText decodes every value other than the two BorderGateway peer-types as unset.
+// NX-OS reports its default "fabric-internal" (bgp_PeerFabType in Cisco-NX-OS-device.yang)
+// for every peer without a configured peer-type.
+func (t *BorderGatewayPeerType) UnmarshalText(b []byte) error {
+	switch v := BorderGatewayPeerType(b); v {
+	case BorderGatewayPeerTypeFabricExternal, BorderGatewayPeerTypeFabricBorderLeaf:
+		*t = v
+	default:
+		*t = ""
+	}
+	return nil
+}
 
 func BorderGatewayPeerTypeFrom(t nxv1alpha1.BGPPeerType) BorderGatewayPeerType {
 	switch t {

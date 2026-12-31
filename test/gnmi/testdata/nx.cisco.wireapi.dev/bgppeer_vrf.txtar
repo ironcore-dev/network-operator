@@ -1,0 +1,167 @@
+-- vrfs/tenant --
+apiVersion: wireapi.dev/v1alpha1
+kind: VRF
+metadata:
+  name: tenant
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: TENANT
+
+-- bgps/tenant-bgp --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGP
+metadata:
+  name: tenant-bgp
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  vrfRef:
+    name: tenant
+  asNumber: 65001
+  routerId: "10.1.0.1"
+  addressFamilies:
+    ipv4Unicast:
+      enabled: true
+
+-- bgppeers/tenant-peer --
+apiVersion: wireapi.dev/v1alpha1
+kind: BGPPeer
+metadata:
+  name: tenant-peer
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  bgpRef:
+    name: tenant-bgp
+  address: "10.2.0.1"
+  asNumber: 65099
+  addressFamilies:
+    ipv4Unicast:
+      enabled: true
+
+-- state/preload --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    }
+  }
+}
+
+-- state/expect --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "inst-items": {
+      "Inst-list": [
+        {
+          "name": "TENANT",
+          "dom-items": {
+            "Dom-list": [
+              {
+                "name": "TENANT",
+                "rd": "DME_UNSET_PROPERTY_MARKER"
+              }
+            ]
+          },
+          "descr": "DME_UNSET_PROPERTY_MARKER"
+        }
+      ]
+    },
+    "fm-items": {
+      "bgp-items": {
+        "adminSt": "enabled"
+      },
+      "evpn-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "bgp-items": {
+      "inst-items": {
+        "adminSt": "enabled",
+        "asn": "65001",
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "TENANT",
+              "rtrId": "10.1.0.1",
+              "rtrIdAuto": "disabled",
+              "af-items": {
+                "DomAf-list": [
+                  {
+                    "type": "ipv4-ucast",
+                    "maxEcmp": 1,
+                    "maxExtEcmp": 1,
+                    "exportGwIp": "disabled",
+                    "advertL2vpnEvpn": "disabled"
+                  }
+                ]
+              },
+              "peer-items": {
+                "Peer-list": [
+                  {
+                    "adminSt": "enabled",
+                    "asn": "65099",
+                    "asnType": "none",
+                    "af-items": {
+                      "PeerAf-list": [
+                        {
+                          "ctrl": "DME_UNSET_PROPERTY_MARKER",
+                          "sendComExt": "disabled",
+                          "sendComStd": "disabled",
+                          "rewriteRtAsn": "disabled",
+                          "type": "ipv4-ucast"
+                        }
+                      ]
+                    },
+                    "ctrl": "DME_UNSET_PROPERTY_MARKER",
+                    "bfdType": "none",
+                    "addr": "10.2.0.1",
+                    "ttl": "DME_UNSET_PROPERTY_MARKER"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "default",
+              "peercont-items": {
+                "PeerCont-list": [
+                  {
+                    "name": "__operator-managed--TENANT__"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "inst-items": {
+      "Inst-list": []
+    },
+    "fm-items": {
+      "bgp-items": {
+        "adminSt": "enabled"
+      },
+      "evpn-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "bgp-items": {}
+  }
+}
