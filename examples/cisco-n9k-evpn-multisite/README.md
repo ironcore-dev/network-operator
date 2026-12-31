@@ -46,6 +46,16 @@ This example deploys two independent EVPN/VXLAN Fabrics (`az1` in AS `65001`, `a
    - On `bgw-1a`: `show nve vni` (shows the shared L2VNI with `MS-IR` enabled) and `show nve peers` (`10.2.9.1` `Up`).
    - On `leaf-1`: `show bgp l2vpn evpn route-type 2`, `show bgp l2vpn evpn route-type 3`, and `show l2route evpn mac all` (remote-site routes and MACs learned via the local Multi-Site VIP `10.1.9.1`).
 
+6. *(Optional)* Stretch a Layer 3 `RoutingDomain` (`TENANT-L3`) and routed `Network` (VLAN `210`, anycast gateway `172.16.210.1/24`) across both AZs using only leaf host-facing trunk ports (no BGW ports):
+   ```bash
+   kubectl apply -k kubernetes/05-tenant-l3
+   kubectl get routingdomain,vrf,evpninstance,bgp -l evpn.wireapi.dev/routing-domain=tenant-l3-demo -o wide
+   kubectl get network,evpninstance,evpninstanceconfig -l evpn.wireapi.dev/network=tenant-l3-net -o wide
+   ```
+   `RoutingDomainReconciler` automatically realizes `VRF TENANT-L3`, the shared VLAN-less L3VNI (`vni <N> l3`), VRF BGP, and `nx.cisco.wireapi.dev/BGPConfig` (`advertiseL2vpnEvpn: true`) on `leaf-1`, `leaf-2`, and all four Border Gateways. `NetworkReconciler` verifies that `az1` and `az2` share the same `spec.vtep.anycastGateway.virtualMAC` and extends `VLAN 210` and the bridged L2VNI with `multisiteIngressReplication: Enabled` onto the BGWs while keeping the anycast gateway SVI on `leaf-1` and `leaf-2`. Verify on the switches:
+   - On `bgw-1a`: `show nve vni` (shows both the shared L3VNI `l3` and L2VNI with `MS-IR`) and `show bgp l2vpn evpn route-type 5` (Type-5 routes re-originated across sites with `Loopback9` VIP `10.1.9.1` / `10.2.9.1`).
+   - On `leaf-1`: `show ip route vrf TENANT-L3` and `show bgp l2vpn evpn route-type 5`.
+
 ## Known N9Kv Limitations
 
 - **MTU:** Containerlab/clabernetes may create FRR veth interfaces with MTU `9500`, which exceeds NX-OS's maximum (`9216`). `topology.clab.yml` sets `eth1`/`eth2` to `1500` on startup to match `02-interconnects.yaml`.
