@@ -74,9 +74,10 @@ type NetworkAttachmentStatus struct {
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
-	// forwardingContextRef references the forwarding context realizing this attachment.
+	// forwardingContextRefs references the forwarding contexts realizing this attachment, sorted by name.
+	// +listType=atomic
 	// +optional
-	ForwardingContextRef *corev1alpha1.TypedLocalObjectReference `json:"forwardingContextRef,omitempty"`
+	ForwardingContextRefs []corev1alpha1.TypedLocalObjectReference `json:"forwardingContextRefs,omitempty"`
 
 	// interfaces records Interface/VLAN memberships owned by this attachment.
 	// Entries may represent memberships being provisioned or cleaned up.

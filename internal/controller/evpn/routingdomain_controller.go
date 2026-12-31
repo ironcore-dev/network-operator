@@ -173,12 +173,12 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return r.deleteStaleResources(ctx, rd, nil)
 	}
 
-	vni, routeTarget, fabric, err := r.reconcileEncapsulation(ctx, rd, devices)
+	vni, routeTargets, fabrics, err := r.reconcileEncapsulation(ctx, rd, devices)
 	if err != nil && !errors.Is(err, reconcile.TerminalError(nil)) {
 		// Transient errors keep the last observed status.
 		return err
 	}
-	if fabric == nil {
+	if fabrics == nil {
 		// Without an encapsulation the routing context is left untouched, so Realized
 		// reports the routing context that is still present on the Devices.
 		rd.Status.Encapsulations = nil
@@ -190,7 +190,7 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 		return err
 	}
 
-	realized, pendingDeps, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabric, vni, routeTarget)
+	realized, pendingDeps, conflicts, err := r.reconcileRoutingContext(ctx, rd, devices, fabrics, vni, routeTargets)
 	if err != nil {
 		return fmt.Errorf("reconcile routing context for routing domain %q: %w", rd.Name, err)
 	}
@@ -204,36 +204,37 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 }
 
 // reconcileEncapsulation claims the VNI of the RoutingDomain and reports it as the VXLAN encapsulation.
-// It returns a nil Fabric if the encapsulation is not allocated yet; the EncapsulationAllocated condition reports why.
-func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (uint64, string, *evpnv1alpha1.Fabric, error) {
-	fabric, err := resolveFabric(ctx, r.Client, rd, evpnv1alpha1.EncapsulationAllocatedCondition, rd.GetNamespace(), devices)
+// It returns a nil map if the encapsulation is not allocated yet; the EncapsulationAllocated condition reports why.
+func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (uint64, map[string]string, map[string]*evpnv1alpha1.Fabric, error) {
+	fabrics, err := resolveFabrics(ctx, r.Client, rd, evpnv1alpha1.EncapsulationAllocatedCondition, rd.GetNamespace(), devices)
 	if err != nil {
-		return 0, "", nil, fmt.Errorf("resolve fabric for routing domain %q: %w", rd.Name, err)
+		return 0, nil, nil, fmt.Errorf("resolve fabrics for routing domain %q: %w", rd.Name, err)
 	}
 
 	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
-	// otherwise the VNI is allocated from the Fabric's pool via a Claim. The route target is
+	// otherwise the VNI is allocated from the Fabrics' pool via a Claim. The route target is
 	// auto-derived from the VNI in both cases. The webhook enforces label immutability
 	// and rejects pinned-VNI conflicts visible at validation time.
 	var vni uint64
-	var routeTarget, message string
+	var routeTargets map[string]string
+	var message string
 	if vniLabel, ok := rd.Labels[evpnv1alpha1.DangerouslySetVNILabel]; ok {
-		vni, routeTarget, err = computeVNIRouteTargetFromLabel(rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabric, vniLabel)
+		vni, routeTargets, err = computeVNIRouteTargetFromLabel(rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabrics, vniLabel)
 		if err != nil {
-			return 0, "", nil, fmt.Errorf("compute VNI route target: %w", err)
+			return 0, nil, nil, fmt.Errorf("compute VNI route target: %w", err)
 		}
 		message = fmt.Sprintf("Using VNI %d pinned via label %q", vni, evpnv1alpha1.DangerouslySetVNILabel)
 	} else {
-		vniClaim, err := r.reconcileVNIClaim(ctx, rd, fabric)
+		vniClaim, err := r.reconcileVNIClaim(ctx, rd, uniqueFabrics(fabrics))
 		if err != nil {
-			return 0, "", nil, fmt.Errorf("reconcile VNI claim for routing domain %q: %w", rd.Name, err)
+			return 0, nil, nil, fmt.Errorf("reconcile VNI claim for routing domain %q: %w", rd.Name, err)
 		}
-		if vniClaim == nil { // binding conflict or waiting for allocation
-			return 0, "", nil, nil
+		if vniClaim == nil { // waiting for allocation
+			return 0, nil, nil, nil
 		}
-		vni, routeTarget, err = computeVNIRouteTargetFromClaim(rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabric, vniClaim)
+		vni, routeTargets, err = computeVNIRouteTargetFromClaim(rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabrics, vniClaim)
 		if err != nil {
-			return 0, "", nil, fmt.Errorf("compute VNI route target: %w", err)
+			return 0, nil, nil, fmt.Errorf("compute VNI route target: %w", err)
 		}
 		message = fmt.Sprintf("Allocated VNI %d from Claim %q", vni, vniClaim.Name)
 	}
@@ -248,7 +249,7 @@ func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd
 		Reason:  poolv1alpha1.AllocatedReason,
 		Message: message,
 	})
-	return vni, routeTarget, fabric, nil
+	return vni, routeTargets, fabrics, nil
 }
 
 // reportRealized reports on how many of the desired Devices the RoutingDomain is realized.
@@ -353,13 +354,13 @@ func (r *RoutingDomainReconciler) resolveDevicesAndNetworks(ctx context.Context,
 	return len(networks.Items), devices, nil
 }
 
-func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, fabric *evpnv1alpha1.Fabric) (*poolv1alpha1.Claim, error) {
+func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, fabrics []*evpnv1alpha1.Fabric) (*poolv1alpha1.Claim, error) {
 	claim := &poolv1alpha1.Claim{
 		Name:      "vni-" + hash(rd),
 		Namespace: rd.Namespace,
 	}
 
-	return resolveVNIClaim(ctx, r.Client, rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabric, claim, map[string]string{
+	return resolveVNIClaim(ctx, r.Client, rd, evpnv1alpha1.EncapsulationAllocatedCondition, fabrics, claim, map[string]string{
 		evpnv1alpha1.RoutingDomainLabel: rd.Name,
 	})
 }
@@ -369,8 +370,9 @@ func (r *RoutingDomainReconciler) reconcileVNIClaim(ctx context.Context, rd *ove
 // It returns the number of Devices on which the VRF, EVPNInstance and BGP instance are configured,
 // the sorted names of Devices whose BGP instance waits for the default BGP instance providing the AS number
 // and router ID, and of Devices whose BGP instance is not reconciled because they have multiple default BGP instances.
-func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabric *evpnv1alpha1.Fabric, vni uint64, routeTarget string) (realized int, pendingDeps, conflicts []string, err error) {
+func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device, fabrics map[string]*evpnv1alpha1.Fabric, vni uint64, routeTargets map[string]string) (realized int, pendingDeps, conflicts []string, err error) {
 	for _, device := range devices {
+		fabric := fabrics[device.Name]
 		prefix := "routing-" + hash(rd, device)
 		vrf := &v1alpha1.VRF{Name: prefix + "-vrf", Namespace: rd.Namespace}
 		if _, err := controllerutil.CreateOrPatch(ctx, r.Client, vrf, func() error {
@@ -385,7 +387,7 @@ func (r *RoutingDomainReconciler) reconcileRoutingContext(ctx context.Context, r
 			vrf.Spec.RouteDistinguisher = v1alpha1.RouteDistinguisherAuto
 			vrf.Spec.RouteTargets = []v1alpha1.RouteTarget{
 				{
-					Value: routeTarget,
+					Value: routeTargets[device.Name],
 					// TODO: Currently we only support IPv4 and IPv4 EVPN address families.
 					AddressFamilies: []v1alpha1.RouteTargetAF{v1alpha1.IPv4, v1alpha1.IPv4EVPN},
 					Action:          v1alpha1.RouteTargetActionBoth,
@@ -714,7 +716,7 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 				UpdateFunc: func(e event.UpdateEvent) bool {
 					oldNA := e.ObjectOld.(*overlayv1alpha1.NetworkAttachment)
 					newNA := e.ObjectNew.(*overlayv1alpha1.NetworkAttachment)
-					return !equality.Semantic.DeepEqual(oldNA.Status.ForwardingContextRef, newNA.Status.ForwardingContextRef) ||
+					return !equality.Semantic.DeepEqual(oldNA.Status.ForwardingContextRefs, newNA.Status.ForwardingContextRefs) ||
 						!equality.Semantic.DeepEqual(oldNA.DeletionTimestamp, newNA.DeletionTimestamp) ||
 						!equality.Semantic.DeepEqual(oldNA.Spec.InterfaceSelector, newNA.Spec.InterfaceSelector) ||
 						!equality.Semantic.DeepEqual(oldNA.Status.Interfaces, newNA.Status.Interfaces)
@@ -740,7 +742,7 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 				},
 			}),
 		).
-		// Claims are Fabric-owned, so map their allocation and deletion changes to the RoutingDomain explicitly.
+		// Claims are mapped to their RoutingDomain via labels, so enqueue allocation and deletion changes explicitly.
 		Watches(
 			&poolv1alpha1.Claim{},
 			handler.EnqueueRequestsFromMapFunc(r.claimToRoutingDomain),

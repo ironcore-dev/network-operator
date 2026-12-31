@@ -58,4 +58,5 @@ resources:
 - cisco/nx/v1alpha1_ethernetsegmentconfig.yaml
 - cisco/nx/v1alpha1_pimconfig.yaml
 - cisco/nx/v1alpha1_bgppeerconfig.yaml
+- evpn_v1alpha1_interconnect.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

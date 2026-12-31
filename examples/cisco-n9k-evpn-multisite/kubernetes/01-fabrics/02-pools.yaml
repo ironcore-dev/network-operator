@@ -1,0 +1,171 @@
+# Per-AZ loopback and underlay /31 pools, one shared VNI pool across both Fabrics,
+# and pre-provisioned lo0 reservations for predictable router-IDs (used by the probes).
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IndexPool
+metadata:
+  name: vni-pool
+spec:
+  ranges:
+    - 10000..19999
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddressPool
+metadata:
+  name: az1-loopback-pool
+spec:
+  prefixes:
+    - 10.1.0.0/24
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPPrefixPool
+metadata:
+  name: az1-p2p-pool
+spec:
+  prefixes:
+    - 10.1.250.0/24
+  allocationPrefixLength: 31
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: spine-1-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az1-loopback-pool
+  address: 10.1.0.1
+  claimRef:
+    name: az1-spine-1-lo0
+    uid: ""
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: leaf-1-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az1-loopback-pool
+  address: 10.1.0.2
+  claimRef:
+    name: az1-leaf-1-lo0
+    uid: ""
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: bgw-1a-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az1-loopback-pool
+  address: 10.1.0.3
+  claimRef:
+    name: az1-bgw-1a-lo0
+    uid: ""
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: bgw-1b-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az1-loopback-pool
+  address: 10.1.0.4
+  claimRef:
+    name: az1-bgw-1b-lo0
+    uid: ""
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddressPool
+metadata:
+  name: az2-loopback-pool
+spec:
+  prefixes:
+    - 10.2.0.0/24
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPPrefixPool
+metadata:
+  name: az2-p2p-pool
+spec:
+  prefixes:
+    - 10.2.250.0/24
+  allocationPrefixLength: 31
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: spine-2-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az2-loopback-pool
+  address: 10.2.0.1
+  claimRef:
+    name: az2-spine-2-lo0
+    uid: ""
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: leaf-2-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az2-loopback-pool
+  address: 10.2.0.2
+  claimRef:
+    name: az2-leaf-2-lo0
+    uid: ""
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: bgw-2a-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az2-loopback-pool
+  address: 10.2.0.3
+  claimRef:
+    name: az2-bgw-2a-lo0
+    uid: ""
+---
+apiVersion: pool.wireapi.dev/v1alpha1
+kind: IPAddress
+metadata:
+  name: bgw-2b-lo0
+  annotations:
+    pool.wireapi.dev/allow-binding: "true"
+spec:
+  poolRef:
+    apiVersion: pool.wireapi.dev/v1alpha1
+    kind: IPAddressPool
+    name: az2-loopback-pool
+  address: 10.2.0.4
+  claimRef:
+    name: az2-bgw-2b-lo0
+    uid: ""

@@ -40,6 +40,27 @@ const (
 	// RoutingDomainLabel identifies the RoutingDomain associated with an EVPN resource.
 	RoutingDomainLabel = "evpn.wireapi.dev/routing-domain"
 
+	// InterconnectLabel identifies the Interconnect that owns a child brick or
+	// addresses a user-owned DCI Interface. The controller sets this label on
+	// every owned child and, atomically with the IPv4 address and optional MTU,
+	// on each DCI Interface listed in spec.interfaceRefs, and removes it when
+	// releasing the port. Users must not remove or modify this label while a
+	// DCI port is managed by an Interconnect.
+	//
+	// Fabrics select an Interconnect's Loopback9 for passive underlay enrollment
+	// via spec.underlay.loopbackSelector matching this key with operator Exists.
+	InterconnectLabel = "evpn.wireapi.dev/interconnect"
+
+	// InterconnectPeerLabel is set by the Interconnect controller on owned
+	// inter-AZ BGPPeer resources, with the value set to the remote Interconnect
+	// name, to support per-remote carry-over and pruning.
+	InterconnectPeerLabel = "evpn.wireapi.dev/interconnect-peer"
+
+	// InterconnectGroupLabel is the documented user-authored label convention
+	// for grouping Interconnect resources that mesh with each other via
+	// spec.dci.overlay.interconnectSelector.
+	InterconnectGroupLabel = "evpn.wireapi.dev/interconnect-group"
+
 	// DangerouslySetVNILabel pins a resource's VNI to the label value verbatim instead of
 	// allocating one from the fabric's VNI pool. It applies to RoutingDomains and
 	// Networks, which share a single VNI namespace.
@@ -100,8 +121,11 @@ const (
 	// DeviceResolutionFailedReason indicates that selected Interfaces reference unresolved Devices.
 	DeviceResolutionFailedReason = "DeviceResolutionFailed"
 
-	// FabricResolutionFailedReason indicates that selected Devices do not resolve to exactly one Fabric.
+	// FabricResolutionFailedReason indicates that a selected Device does not match exactly one Fabric.
 	FabricResolutionFailedReason = "FabricResolutionFailed"
+
+	// FabricConflictReason indicates that the Fabrics involved in an object reference different VNI pools.
+	FabricConflictReason = "FabricConflict"
 
 	// EncapsulationConflictReason indicates that attachments request the same encapsulation on a Device.
 	EncapsulationConflictReason = "EncapsulationConflict"
@@ -123,10 +147,6 @@ const (
 
 	// ResourceConflictReason indicates that an existing resource prevents attachment realization.
 	ResourceConflictReason = "ResourceConflict"
-
-	// StretchedNetworkNotSupportedReason indicates that a Network
-	// resolves to multiple Fabrics or a Fabric other than the one owning its VNI Claim.
-	StretchedNetworkNotSupportedReason = "StretchedNetworkNotSupported"
 )
 
 // VTEP label and reason constants.

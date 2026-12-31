@@ -154,7 +154,7 @@ var _ = Describe("Network Controller", func() {
 				g.Expect(apierrors.IsNotFound(err)).To(BeTrue())
 			}).Should(Succeed())
 
-			// Envtest has no garbage collector; Claims must finalize before their pools disappear.
+			// Envtest has no garbage collector; delete the Fabric-owned loopback Claims.
 			Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(fabricKey.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: fabricKey.Name})).To(Succeed())
 			Eventually(func(g Gomega) {
 				claims := &poolv1alpha1.ClaimList{}
@@ -162,7 +162,7 @@ var _ = Describe("Network Controller", func() {
 				g.Expect(claims.Items).To(BeEmpty())
 			}).Should(Succeed())
 
-			// Claim finalization recycles its Index allocation without relying on garbage collection.
+			// The Network finalizer deleted its VNI Claim; Claim finalization recycles the Index allocation.
 			Eventually(func(g Gomega) {
 				indices := &poolv1alpha1.IndexList{}
 				g.Expect(k8sClient.List(ctx, indices, client.InNamespace(vniPoolKey.Namespace))).To(Succeed())
@@ -214,12 +214,12 @@ var _ = Describe("Network Controller", func() {
 				)))
 				na := &overlayv1alpha1.NetworkAttachment{}
 				g.Expect(k8sClient.Get(ctx, key, na)).To(Succeed())
-				g.Expect(na.Status.ForwardingContextRef).To(Equal(&v1alpha1.TypedLocalObjectReference{
+				g.Expect(na.Status.ForwardingContextRefs).To(Equal([]v1alpha1.TypedLocalObjectReference{{
 					APIVersion: evpnv1alpha1.GroupVersion.String(), Kind: "Fabric", Name: fabricKey.Name,
-				}))
+				}}))
 			}).Should(Succeed())
 
-			By("Allocating one deterministic Fabric-owned Claim from its VNI pool")
+			By("Allocating one deterministic Claim from its VNI pool")
 			claims := &poolv1alpha1.ClaimList{}
 			Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkLabel: key.Name})).To(Succeed())
 			Expect(claims.Items).To(HaveLen(1))
@@ -227,8 +227,10 @@ var _ = Describe("Network Controller", func() {
 			Expect(claim.Name).To(Equal("vni-" + hash(net)))
 			fabric := &evpnv1alpha1.Fabric{}
 			Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
-			Expect(metav1.IsControlledBy(&claim, fabric)).To(BeTrue())
-			Expect(claim.Labels).To(HaveKeyWithValue(evpnv1alpha1.FabricLabel, fabric.Name))
+			var fabricRefs []metav1.OwnerReference
+			Expect(claim.OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+			Expect(fabricRefs).To(HaveExactElements(SatisfyAll(HaveField("UID", fabric.UID), HaveField("Controller", BeNil()))))
+			Expect(claim.Labels).NotTo(HaveKey(evpnv1alpha1.FabricLabel))
 			Expect(claim.Spec.PoolRef).To(Equal(fabric.Spec.VNIPool))
 			Expect(claim.Status.Value).To(Equal("10000"))
 			Expect(claim.Status.Conditions).To(ContainElement(SatisfyAll(
@@ -349,7 +351,6 @@ var _ = Describe("Network Controller", func() {
 				Eventually(func(g Gomega) {
 					g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(other), &evpnv1alpha1.Fabric{}))).To(BeTrue())
 				}).Should(Succeed())
-				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: other.Name})).To(Succeed())
 			})
 			device := &v1alpha1.Device{}
 			Expect(k8sClient.Get(ctx, deviceKey, device)).To(Succeed())
@@ -359,14 +360,186 @@ var _ = Describe("Network Controller", func() {
 				net := &overlayv1alpha1.Network{}
 				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
 				g.Expect(net.Status.Conditions).To(ContainElement(SatisfyAll(
-					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.StretchedNetworkNotSupportedReason),
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
 				)))
 				current := &poolv1alpha1.Claim{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(&claim), current)).To(Succeed())
 				g.Expect(current.UID).To(Equal(claim.UID))
-				g.Expect(current.OwnerReferences).To(Equal(claim.OwnerReferences))
+				var fabricRefs []metav1.OwnerReference
+				g.Expect(current.OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+				g.Expect(fabricRefs).To(HaveExactElements(SatisfyAll(HaveField("UID", other.UID), HaveField("Controller", BeNil()))))
 				g.Expect(current.Spec.PoolRef).To(Equal(claim.Spec.PoolRef))
 				g.Expect(current.Status.Value).To(Equal(claim.Status.Value))
+			}).Should(Succeed())
+		})
+
+		It("prunes Claim Fabric owners when an attachment in another Fabric is removed", func() {
+			intf := &v1alpha1.Interface{}
+			Expect(k8sClient.Get(ctx, interfaceKey, intf)).To(Succeed())
+			intf.Labels = map[string]string{"pod": "ap101"}
+			Expect(k8sClient.Update(ctx, intf)).To(Succeed())
+
+			By("Attaching a Device in a second Fabric with the same VNI pool")
+			fabric := &evpnv1alpha1.Fabric{}
+			Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
+			other := &evpnv1alpha1.Fabric{
+				GenerateName: "second-fabric-", Namespace: key.Namespace, Spec: fabric.Spec,
+			}
+			other.Spec.DeviceSelector = metav1.LabelSelector{MatchLabels: map[string]string{"second-fabric": key.Name}}
+			Expect(k8sClient.Create(ctx, other)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, other))).To(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(other), &evpnv1alpha1.Fabric{}))).To(BeTrue())
+				}).Should(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &poolv1alpha1.Claim{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: other.Name})).To(Succeed())
+				Eventually(func(g Gomega) {
+					claims := &poolv1alpha1.ClaimList{}
+					g.Expect(k8sClient.List(ctx, claims, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.FabricLabel: other.Name})).To(Succeed())
+					g.Expect(claims.Items).To(BeEmpty())
+				}).Should(Succeed())
+			})
+			otherDevice := &v1alpha1.Device{
+				GenerateName: "second-fabric-device-", Namespace: key.Namespace,
+				Labels: other.Spec.DeviceSelector.MatchLabels,
+				Spec:   v1alpha1.DeviceSpec{Provider: "test-provider", Endpoint: v1alpha1.Endpoint{Address: "192.0.2.2:9339"}},
+			}
+			Expect(k8sClient.Create(ctx, otherDevice)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, otherDevice))).To(Succeed())
+			})
+			otherIntf := &v1alpha1.Interface{
+				GenerateName: "second-fabric-interface-", Namespace: key.Namespace,
+				Labels: map[string]string{"pod": "ap102"},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: otherDevice.Name},
+					Name:       "Ethernet1/1",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+					Switchport: &v1alpha1.Switchport{Mode: v1alpha1.SwitchportModeTrunk},
+				},
+			}
+			Expect(k8sClient.Create(ctx, otherIntf)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, otherIntf))).To(Succeed())
+			})
+			otherNA := &overlayv1alpha1.NetworkAttachment{
+				Name: key.Name + "-second", Namespace: key.Namespace,
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:        v1alpha1.LocalObjectReference{Name: key.Name},
+					InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"pod": "ap102"}},
+					Encapsulation:     overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 100},
+				},
+			}
+			Expect(k8sClient.Create(ctx, otherNA)).To(Succeed())
+
+			By("Owning the Claim by both Fabrics")
+			claim := &poolv1alpha1.Claim{}
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				g.Expect(net.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "vni-" + hash(net)}, claim)).To(Succeed())
+				var fabricRefs []metav1.OwnerReference
+				g.Expect(claim.OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+				g.Expect(fabricRefs).To(ConsistOf(
+					SatisfyAll(HaveField("UID", fabric.UID), HaveField("Controller", BeNil())),
+					SatisfyAll(HaveField("UID", other.UID), HaveField("Controller", BeNil())),
+				))
+				g.Expect(claim.Status.Value).NotTo(BeEmpty())
+			}).Should(Succeed())
+
+			By("Pruning the second Fabric after its attachment is deleted")
+			Expect(k8sClient.Delete(ctx, otherNA)).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(otherNA), &overlayv1alpha1.NetworkAttachment{}))).To(BeTrue())
+			}).Should(Succeed())
+			// Envtest does not garbage-collect attachment-owned resources.
+			Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.EVPNInstance{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: otherNA.Name})).To(Succeed())
+			Expect(k8sClient.DeleteAllOf(ctx, &v1alpha1.VLAN{}, client.InNamespace(key.Namespace), client.MatchingLabels{evpnv1alpha1.NetworkAttachmentLabel: otherNA.Name})).To(Succeed())
+			Eventually(func(g Gomega) {
+				current := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), current)).To(Succeed())
+				g.Expect(current.UID).To(Equal(claim.UID))
+				g.Expect(current.Status.Value).To(Equal(claim.Status.Value))
+				var fabricRefs []metav1.OwnerReference
+				g.Expect(current.OwnerReferences).To(ContainElement(HaveField("Kind", "Fabric"), &fabricRefs))
+				g.Expect(fabricRefs).To(HaveExactElements(SatisfyAll(HaveField("UID", fabric.UID), HaveField("Controller", BeNil()))))
+			}).Should(Succeed())
+		})
+
+		It("reports a FabricConflict when attachments use Fabrics with different VNI pools", func() {
+			intf := &v1alpha1.Interface{}
+			Expect(k8sClient.Get(ctx, interfaceKey, intf)).To(Succeed())
+			intf.Labels = map[string]string{"pod": "ap101"}
+			Expect(k8sClient.Update(ctx, intf)).To(Succeed())
+			claim := &poolv1alpha1.Claim{}
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				g.Expect(net.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionTrue), HaveField("Reason", v1alpha1.ReadyReason),
+				)))
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: key.Namespace, Name: "vni-" + hash(net)}, claim)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Attaching a Device in a second Fabric with another VNI pool")
+			fabric := &evpnv1alpha1.Fabric{}
+			Expect(k8sClient.Get(ctx, fabricKey, fabric)).To(Succeed())
+			other := &evpnv1alpha1.Fabric{
+				GenerateName: "other-pool-fabric-", Namespace: key.Namespace, Spec: fabric.Spec,
+			}
+			other.Spec.DeviceSelector = metav1.LabelSelector{MatchLabels: map[string]string{"other-pool-fabric": key.Name}}
+			other.Spec.VNIPool.Name = "other-vni-pool"
+			Expect(k8sClient.Create(ctx, other)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, other))).To(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(other), &evpnv1alpha1.Fabric{}))).To(BeTrue())
+				}).Should(Succeed())
+			})
+			otherDevice := &v1alpha1.Device{
+				GenerateName: "other-pool-device-", Namespace: key.Namespace,
+				Labels: other.Spec.DeviceSelector.MatchLabels,
+				Spec: v1alpha1.DeviceSpec{
+					Provider: "test-provider",
+					Endpoint: v1alpha1.Endpoint{Address: "192.0.2.2:9339"},
+				},
+			}
+			Expect(k8sClient.Create(ctx, otherDevice)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, otherDevice))).To(Succeed())
+			})
+			otherIntf := &v1alpha1.Interface{
+				GenerateName: "other-pool-interface-", Namespace: key.Namespace,
+				Labels: map[string]string{"pod": "ap101"},
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: otherDevice.Name},
+					Name:       "Ethernet1/1",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+					Switchport: &v1alpha1.Switchport{Mode: v1alpha1.SwitchportModeTrunk},
+				},
+			}
+			Expect(k8sClient.Create(ctx, otherIntf)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, otherIntf))).To(Succeed())
+			})
+
+			Eventually(func(g Gomega) {
+				net := &overlayv1alpha1.Network{}
+				g.Expect(k8sClient.Get(ctx, key, net)).To(Succeed())
+				g.Expect(net.Status.Conditions).To(ContainElement(SatisfyAll(
+					HaveField("Type", v1alpha1.ReadyCondition), HaveField("Status", metav1.ConditionFalse), HaveField("Reason", evpnv1alpha1.FabricConflictReason),
+				)))
+			}).Should(Succeed())
+			Consistently(func(g Gomega) {
+				current := &poolv1alpha1.Claim{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), current)).To(Succeed())
+				g.Expect(current.Spec).To(Equal(claim.Spec))
+				g.Expect(current.OwnerReferences).To(Equal(claim.OwnerReferences))
 			}).Should(Succeed())
 		})
 	})

@@ -107,8 +107,9 @@ var _ = BeforeSuite(func() {
 	Expect(k8sClient).NotTo(BeNil())
 
 	provider.Register("test-provider", NewProvider)
+	provider.Register(nxv1alpha1.GroupVersion.Group, NewProvider)
 
-	for _, obj := range []client.Object{&v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.EVPNInstance{}, &v1alpha1.BGP{}} {
+	for _, obj := range []client.Object{&v1alpha1.Interface{}, &v1alpha1.VLAN{}, &v1alpha1.EVPNInstance{}, &v1alpha1.BGP{}, &nxv1alpha1.VPCDomain{}} {
 		err = k8sManager.GetFieldIndexer().IndexField(ctx, obj, v1alpha1.DeviceRefIndexKey, func(obj client.Object) []string {
 			switch obj := obj.(type) {
 			case *v1alpha1.Interface:
@@ -118,6 +119,8 @@ var _ = BeforeSuite(func() {
 			case *v1alpha1.EVPNInstance:
 				return []string{obj.Spec.DeviceRef.Name}
 			case *v1alpha1.BGP:
+				return []string{obj.Spec.DeviceRef.Name}
+			case *nxv1alpha1.VPCDomain:
 				return []string{obj.Spec.DeviceRef.Name}
 			default:
 				panic(fmt.Sprintf("unexpected device resource %T", obj))
@@ -152,6 +155,13 @@ var _ = BeforeSuite(func() {
 		Scheme:   k8sManager.GetScheme(),
 		Recorder: recorder,
 	}).SetupWithManager(k8sManager)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = (&InterconnectReconciler{
+		Client:   k8sManager.GetClient(),
+		Scheme:   k8sManager.GetScheme(),
+		Recorder: recorder,
+	}).SetupWithManager(ctx, k8sManager)
 	Expect(err).NotTo(HaveOccurred())
 
 	err = (&poolcontroller.IndexPoolReconciler{
