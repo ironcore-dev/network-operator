@@ -37,9 +37,16 @@ This example deploys two independent EVPN/VXLAN Fabrics (`az1` in AS `65001`, `a
    ```
    Expected results: the four `*-expect-true` probes report `True`, and `cross-az-leaf-underlay-isolation-expect-false` reports `False` (proving site underlays remain isolated).
 
-Stretching tenant networks across sites (per-VNI `multisite ingress-replication` on the border gateways) is not part of this example; it comes with the Layer 2 follow-up.
+5. *(Optional)* Stretch a pure Layer 2 tenant `Network` (VLAN `200`) across both AZs using only the leaf host-facing trunk ports (`leaf-1` and `leaf-2`, no BGW trunks):
+   ```bash
+   kubectl apply -k kubernetes/04-tenant-l2
+   kubectl get network,networkattachment,evpninstance,evpninstanceconfig -l evpn.wireapi.dev/network=tenant-l2-demo -o wide
+   ```
+   `NetworkReconciler` detects that `tenant-l2-demo` spans `az1` and `az2` and automatically realizes `VLAN 200`, the shared bridged `EVPNInstance`, and `nx.cisco.wireapi.dev/EVPNInstanceConfig` (`multisiteIngressReplication: Enabled`) on all four Border Gateways (`bgw-1a`, `bgw-1b`, `bgw-2a`, `bgw-2b`) without creating any SVI. Verify on the switches:
+   - On `bgw-1a`: `show nve vni` (shows the shared L2VNI with `MS-IR` enabled) and `show nve peers` (`10.2.9.1` `Up`).
+   - On `leaf-1`: `show bgp l2vpn evpn route-type 2`, `show bgp l2vpn evpn route-type 3`, and `show l2route evpn mac all` (remote-site routes and MACs learned via the local Multi-Site VIP `10.1.9.1`).
 
 ## Known N9Kv Limitations
 
 - **MTU:** Containerlab/clabernetes may create FRR veth interfaces with MTU `9500`, which exceeds NX-OS's maximum (`9216`). `topology.clab.yml` sets `eth1`/`eth2` to `1500` on startup to match `02-interconnects.yaml`.
-- **Data plane:** Cisco Nexus 9000v (`10.6(4)`) validates the full EVPN Multi-Site **control plane** (OSPF DCI, `fabric-external` eBGP, `BorderGateway`, Type-5 route re-origination with `Loopback9` VIP, and remote VIP `nve1` peers), but its virtual software data plane does not forward VLAN-less L3VNI (`vni N l3`) or cross-AZ Multi-Site VXLAN packets. Cross-AZ tenant data-plane forwarding requires physical Nexus 9300 hardware.
+- **Data plane:** Cisco Nexus 9000v (`10.6(4)`) validates the full EVPN Multi-Site **control plane** (OSPF DCI, `fabric-external` eBGP, `BorderGateway`, Type-2/Type-3/Type-5 route re-origination with `Loopback9` VIP, per-VNI `multisite ingress-replication`, and remote VIP `nve1` peers), but its virtual software data plane does not forward VLAN-less L3VNI (`vni N l3`) or cross-AZ Multi-Site VXLAN packets. Cross-AZ tenant data-plane forwarding requires physical Nexus 9300 hardware.
