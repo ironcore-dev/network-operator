@@ -77,6 +77,19 @@ The v1 implementation supports Cisco NX-OS Border Gateways (2..6 members per Fab
 - **eBGP multihop:** Inter-site sessions default to TTL `5` (overridable via `spec.dci.overlay.bgp.ttl`) to accommodate multi-hop ISN paths.
 - **Brick preconditions and coexistence:** The NX-OS `BorderGateway` provider waits (`FailedPrecondition`) until `nve1` and all referenced BGP peers exist on the device. Because both `BGPPeer` and `BorderGateway` touch the default-VRF BGP peer entry on NX-OS, `BGPPeer` reconciliation preserves the peer-type leaf set by `BorderGateway` in the default VRF only. Moving `peerType` into `nx.cisco.wireapi.dev/BGPPeerConfig` is tracked as future cleanup.
 
+### 7. Layer 2 Stretched Networks (BGW-Side Extension)
+
+Pure Layer 2 `Network` resources (`spec.routingDomainRef == nil`) are extended across Border Gateways automatically when their non-terminating `NetworkAttachment`s resolve to more than one `Fabric` and at least one involved `Fabric` has an active `Interconnect`:
+
+- **Implicit trigger:** Selective VNI extension requires no new API field. Single-Fabric `Network`s never touch BGWs. Multi-Fabric `Network`s whose Fabrics have no active `Interconnect` (for example, Multi-Pod topologies without BGWs) remain unaffected.
+- **Same VLAN ID across sites:** All non-terminating `NetworkAttachment`s of a stretched `Network` must declare the same VLAN encapsulation ID, which is also realized on each participating BGW. Mismatched VLAN IDs report `Ready=False` (`EncapsulationConflict`) without mutating BGWs; collisions with an existing VLAN or VNI on a BGW report `Ready=False` (`ResourceConflict`).
+- **`Network` ownership:** `NetworkReconciler` owns the BGW-side `VLAN`, bridged `EVPNInstance`, and `nx.cisco.wireapi.dev/EVPNInstanceConfig` bricks (`network-<hash(network, device)>-{vlan,evi}`), discovered via `evpn.wireapi.dev/network` and verified with `metav1.IsControlledBy`. Because extension is a per-`Network` property while `NetworkAttachment`s are per site, owning BGW bricks on `Network` avoids cross-attachment conflicts and reuses `NetworkReconciler.finalize()`'s VNI `Claim` release gate.
+- **Route targets:** Extended L2VNIs use each Fabric's existing route-target allocation strategy (`FixedGlobalAdministrator` or `ASNDerived`, introduced in `fd896d5e`), superseding ADR 0448's `0:<VNI>` convention. All participating Fabrics must use the same strategy as enforced by `Interconnect`.
+- **BUM traffic:** Each `Fabric` retains its intra-AZ PIM multicast BUM domain unchanged. On Cisco NX-OS BGW members, `NetworkReconciler` creates an owned `nx.cisco.wireapi.dev/EVPNInstanceConfig` with `multisiteIngressReplication: Enabled` and references it from each BGW's bridged `EVPNInstance`.
+- **BGW set consistency and joining:** Every involved `Fabric` must have a `Ready` `Interconnect` before BGW bricks are realized. Every member `Device` of each participating `Interconnect` receives the same extended VLAN and L2VNI; a newly joining BGW member receives all extended `Network`s automatically via the `Interconnect` watch.
+- **Pure L2 BGW realization:** BGW members receive only `VLAN`, bridged `EVPNInstance`, and `EVPNInstanceConfig` — no tenant-facing host ports, no SVI (`RoutedVLAN`), no `DHCPRelay`, and no `SuppressARP` override. When a `Network` shrinks back to one `Fabric`, loses its active `Interconnect`s, or is deleted, `EVPNInstance`s are removed before their `VLAN`s and `EVPNInstanceConfig`s, and before the shared VNI `Claim` is released.
+- **Scale & follow-ups:** The Cisco NX-OS verified Anycast BGW (VIP-only, no-PIP) limit of 3,900 L2VNIs per BGW node is documented rather than enforced by the controller. Port-free BGW extension for stretched Layer 3 `RoutingDomain`s (VRF / L3VNI) is left as a subsequent follow-up.
+
 ## Consequences
 
 - Clear ownership boundaries between user-managed `Device`/`Interface` objects, `Fabric`-managed intra-site bricks, and `Interconnect`-managed DCI/gateway bricks.
