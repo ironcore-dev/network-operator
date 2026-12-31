@@ -1,0 +1,195 @@
+-- vlans/evpn-vlan --
+apiVersion: wireapi.dev/v1alpha1
+kind: VLAN
+metadata:
+  name: evpn-vlan
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  id: 200
+  name: EVPN-VLAN-200
+
+-- evpninstanceconfigs/l2vni-msir --
+apiVersion: nx.cisco.wireapi.dev/v1alpha1
+kind: EVPNInstanceConfig
+metadata:
+  name: l2vni-msir
+  namespace: default
+spec:
+  multisiteIngressReplication: Enabled
+
+-- evpninstances/l2vni --
+apiVersion: wireapi.dev/v1alpha1
+kind: EVPNInstance
+metadata:
+  name: l2vni
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  providerConfigRef:
+    apiVersion: nx.cisco.wireapi.dev/v1alpha1
+    kind: EVPNInstanceConfig
+    name: l2vni-msir
+  vni: 10200
+  type: Bridged
+  routeDistinguisher: Auto
+  routeTargets:
+    - value: "65000:268445656"
+      action: Both
+  vlanRef:
+    name: evpn-vlan
+
+-- state/preload --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "fm-items": {
+      "evpn-items": {
+        "adminSt": "enabled"
+      },
+      "nvo-items": {
+        "adminSt": "enabled"
+      },
+      "vnsegment-items": {
+        "adminSt": "enabled"
+      }
+    }
+  }
+}
+
+-- state/expect --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "fm-items": {
+      "evpn-items": {
+        "adminSt": "enabled"
+      },
+      "nvo-items": {
+        "adminSt": "enabled"
+      },
+      "vnsegment-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "bd-items": {
+      "bd-items": {
+        "BD-list": [
+          {
+            "adminSt": "active",
+            "BdState": "active",
+            "fabEncap": "vlan-200",
+            "name": "EVPN-VLAN-200",
+            "accEncap": "vxlan-10200"
+          }
+        ]
+      }
+    },
+    "eps-items": {
+      "epId-items": {
+        "Ep-list": [
+          {
+            "epId": 1,
+            "nws-items": {
+              "vni-items": {
+                "Nw-list": [
+                  {
+                    "associateVrfFlag": false,
+                    "mcastGroup": "DME_UNSET_PROPERTY_MARKER",
+                    "multisiteIngRepl": "enable",
+                    "vni": 10200,
+                    "suppressARP": "off"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "evpn-items": {
+      "bdevi-items": {
+        "BDEvi-list": [
+          {
+            "encap": "vxlan-10200",
+            "rd": "rd:unknown:0:0",
+            "rttp-items": {
+              "RttP-list": [
+                {
+                  "type": "import",
+                  "ent-items": {
+                    "RttEntry-list": [
+                      {
+                        "rtt": "route-target:as2-nn4:65000:268445656"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "export",
+                  "ent-items": {
+                    "RttEntry-list": [
+                      {
+                        "rtt": "route-target:as2-nn4:65000:268445656"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "fm-items": {
+      "evpn-items": {
+        "adminSt": "enabled"
+      },
+      "nvo-items": {
+        "adminSt": "enabled"
+      },
+      "vnsegment-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "bd-items": {
+      "bd-items": {
+        "BD-list": []
+      }
+    },
+    "eps-items": {
+      "epId-items": {
+        "Ep-list": [
+          {
+            "epId": 1,
+            "nws-items": {
+              "vni-items": {
+                "Nw-list": []
+              }
+            }
+          }
+        ]
+      }
+    },
+    "evpn-items": {
+      "bdevi-items": {
+        "BDEvi-list": []
+      }
+    }
+  }
+}
