@@ -12,6 +12,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -1091,6 +1092,496 @@ var _ = Describe("RoutingDomain Controller", func() {
 			err := r.reconcile(ctx, rd)
 			Expect(apierrors.IsServiceUnavailable(err)).To(BeTrue())
 			Expect(rd.Status).To(Equal(*want))
+		})
+	})
+
+	Context("When stretching a RoutingDomain across interconnected Fabrics", func() {
+		type l3Site struct {
+			fabric *evpnv1alpha1.Fabric
+			ic     *evpnv1alpha1.Interconnect
+			leaf   *v1alpha1.Device
+			hostIf *v1alpha1.Interface
+			bgws   []*v1alpha1.Device
+			dcis   []*v1alpha1.Interface
+		}
+
+		// setupTwoSite creates two NX-OS Fabrics with shared VNI/site pools, 1 leaf + 2 BGWs per site,
+		// and optionally an Interconnect per site. Interconnects are left non-Ready (only holding their
+		// <fabric>-site-id Claim) to verify active-Interconnect gating.
+		setupTwoSite := func(createIC1, createIC2 bool) (string, *l3Site, *l3Site) {
+			nsObj := &corev1.Namespace{GenerateName: "l3-stretch-"}
+			Expect(k8sClient.Create(ctx, nsObj)).To(Succeed())
+			ns := nsObj.Name
+
+			vniPool := &poolv1alpha1.IndexPool{
+				GenerateName: "vni-pool-",
+				Namespace:    ns,
+				Spec:         poolv1alpha1.IndexPoolSpec{Ranges: []v1alpha1.IndexRange{v1alpha1.MustParseIndexRange("30000..30100")}},
+			}
+			Expect(k8sClient.Create(ctx, vniPool)).To(Succeed())
+
+			sitePool := &poolv1alpha1.IndexPool{
+				GenerateName: "site-pool-",
+				Namespace:    ns,
+				Spec:         poolv1alpha1.IndexPoolSpec{Ranges: []v1alpha1.IndexRange{{Start: 1, End: 100}}},
+			}
+			Expect(k8sClient.Create(ctx, sitePool)).To(Succeed())
+
+			createSite := func(zone string, asn int, loSubnet, vipSubnet, dciBase string, loOctet int, withIC bool) *l3Site {
+				s := &l3Site{}
+				loPool := &poolv1alpha1.IPAddressPool{
+					GenerateName: zone + "-lo-",
+					Namespace:    ns,
+					Spec:         poolv1alpha1.IPAddressPoolSpec{Prefixes: []v1alpha1.IPPrefix{v1alpha1.MustParsePrefix(loSubnet)}},
+				}
+				Expect(k8sClient.Create(ctx, loPool)).To(Succeed())
+
+				vipPool := &poolv1alpha1.IPAddressPool{
+					GenerateName: zone + "-vip-",
+					Namespace:    ns,
+					Spec:         poolv1alpha1.IPAddressPoolSpec{Prefixes: []v1alpha1.IPPrefix{v1alpha1.MustParsePrefix(vipSubnet)}},
+				}
+				Expect(k8sClient.Create(ctx, vipPool)).To(Succeed())
+
+				fabric := &evpnv1alpha1.Fabric{
+					Name:      "fabric-" + zone,
+					Namespace: ns,
+					Spec: evpnv1alpha1.FabricSpec{
+						DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"site": zone}},
+						Loopbacks:      evpnv1alpha1.FabricLoopbacksSpec{IPAddressPoolRef: v1alpha1.LocalObjectReference{Name: loPool.Name}},
+						Underlay: evpnv1alpha1.FabricUnderlaySpec{
+							Protocol:          evpnv1alpha1.UnderlayProtocolOSPF,
+							InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"site": zone, "role": "uplink"}},
+							LoopbackSelector: &metav1.LabelSelector{
+								MatchExpressions: []metav1.LabelSelectorRequirement{{
+									Key:      evpnv1alpha1.InterconnectLabel,
+									Operator: metav1.LabelSelectorOpExists,
+								}},
+							},
+							Addressing: evpnv1alpha1.FabricUnderlayAddressingSpec{Unnumbered: true},
+						},
+						Overlay: evpnv1alpha1.FabricOverlaySpec{
+							Protocol: evpnv1alpha1.OverlayProtocolIBGP,
+							IBGP: &evpnv1alpha1.FabricIBGPSpec{
+								ASNumber: intstr.FromInt(asn),
+								RouteReflectors: []evpnv1alpha1.RouteReflectorGroup{{
+									Name:                 "rr",
+									DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"never": "match"}},
+									ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"never": "match"}},
+								}},
+							},
+							RouteTargetAllocation: evpnv1alpha1.FabricRouteTargetAllocationSpec{
+								Strategy: evpnv1alpha1.RouteTargetAllocationStrategyASNDerived,
+							},
+						},
+						BUM: evpnv1alpha1.FabricBUMSpec{
+							Type:                  evpnv1alpha1.BUMTypeMulticast,
+							DefaultMulticastGroup: new(v1alpha1.MustParsePrefix("239.1.1.1/32")),
+							PIM: &evpnv1alpha1.FabricPIMSpec{
+								AnycastRendezvousPoints: []evpnv1alpha1.AnycastRendezvousPoint{{
+									Name:                 "rp",
+									MulticastGroups:      []v1alpha1.IPPrefix{v1alpha1.MustParsePrefix("239.0.0.0/8")},
+									DeviceSelector:       metav1.LabelSelector{MatchLabels: map[string]string{"never": "match"}},
+									ClientDeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"never": "match"}},
+								}},
+							},
+						},
+						VTEP: evpnv1alpha1.FabricVTEPSpec{
+							DeviceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"site": zone}},
+						},
+						VNIPool: v1alpha1.TypedLocalObjectReference{
+							APIVersion: poolv1alpha1.GroupVersion.String(),
+							Kind:       "IndexPool",
+							Name:       vniPool.Name,
+						},
+					},
+				}
+				Expect(k8sClient.Create(ctx, fabric)).To(Succeed())
+				s.fabric = fabric
+
+				leaf := &v1alpha1.Device{
+					Name:      zone + "-leaf",
+					Namespace: ns,
+					Labels:    map[string]string{"site": zone},
+					Spec: v1alpha1.DeviceSpec{
+						Provider: nxv1alpha1.GroupVersion.Group,
+						Endpoint: v1alpha1.Endpoint{Address: fmt.Sprintf("192.0.2.%d:9339", 100+loOctet)},
+					},
+				}
+				Expect(k8sClient.Create(ctx, leaf)).To(Succeed())
+				s.leaf = leaf
+
+				hostIf := &v1alpha1.Interface{
+					Name:      zone + "-leaf-host",
+					Namespace: ns,
+					Labels:    map[string]string{"site": zone, "tenant": "l3"},
+					Spec: v1alpha1.InterfaceSpec{
+						DeviceRef:  v1alpha1.LocalObjectReference{Name: leaf.Name},
+						Name:       "Ethernet1/4",
+						AdminState: v1alpha1.AdminStateUp,
+						Type:       v1alpha1.InterfaceTypePhysical,
+						Switchport: &v1alpha1.Switchport{Mode: v1alpha1.SwitchportModeTrunk},
+					},
+				}
+				Expect(k8sClient.Create(ctx, hostIf)).To(Succeed())
+				s.hostIf = hostIf
+
+				icRefs := make([]evpnv1alpha1.InterconnectInterface, 0, 2)
+				for idx, suffix := range []string{"a", "b"} {
+					bgw := &v1alpha1.Device{
+						Name:      fmt.Sprintf("%s-bgw-%s", zone, suffix),
+						Namespace: ns,
+						Labels:    map[string]string{"site": zone},
+						Spec: v1alpha1.DeviceSpec{
+							Provider: nxv1alpha1.GroupVersion.Group,
+							Endpoint: v1alpha1.Endpoint{Address: fmt.Sprintf("192.0.2.%d:9339", 10+loOctet*10+idx)},
+						},
+					}
+					Expect(k8sClient.Create(ctx, bgw)).To(Succeed())
+					s.bgws = append(s.bgws, bgw)
+
+					uplink := &v1alpha1.Interface{
+						Name:      bgw.Name + "-uplink",
+						Namespace: ns,
+						Labels:    map[string]string{"site": zone, "role": "uplink"},
+						Spec: v1alpha1.InterfaceSpec{
+							DeviceRef:  v1alpha1.LocalObjectReference{Name: bgw.Name},
+							Name:       "Ethernet1/1",
+							AdminState: v1alpha1.AdminStateUp,
+							Type:       v1alpha1.InterfaceTypePhysical,
+						},
+					}
+					Expect(k8sClient.Create(ctx, uplink)).To(Succeed())
+
+					dci := &v1alpha1.Interface{
+						Name:      bgw.Name + "-dci",
+						Namespace: ns,
+						Spec: v1alpha1.InterfaceSpec{
+							DeviceRef:  v1alpha1.LocalObjectReference{Name: bgw.Name},
+							Name:       "Ethernet1/2",
+							AdminState: v1alpha1.AdminStateUp,
+							Type:       v1alpha1.InterfaceTypePhysical,
+						},
+					}
+					Expect(k8sClient.Create(ctx, dci)).To(Succeed())
+					s.dcis = append(s.dcis, dci)
+
+					icRefs = append(icRefs, evpnv1alpha1.InterconnectInterface{
+						Name:    dci.Name,
+						Address: v1alpha1.MustParsePrefix(fmt.Sprintf("%s.%d/31", dciBase, idx*2)),
+					})
+				}
+
+				// Wait for Fabric to materialize lo0 and default-VRF BGP on leaf and BGWs.
+				for _, dev := range append([]*v1alpha1.Device{leaf}, s.bgws...) {
+					Eventually(func(g Gomega) {
+						bgps := &v1alpha1.BGPList{}
+						g.Expect(k8sClient.List(ctx, bgps, client.InNamespace(ns))).To(Succeed())
+						found := false
+						for i := range bgps.Items {
+							if bgps.Items[i].Spec.DeviceRef.Name == dev.Name && bgps.Items[i].Spec.VrfRef == nil {
+								found = true
+								break
+							}
+						}
+						g.Expect(found).To(BeTrue())
+					}).Should(Succeed())
+				}
+
+				if withIC {
+					ic := &evpnv1alpha1.Interconnect{
+						Name:      "ic-" + zone,
+						Namespace: ns,
+						Labels:    map[string]string{evpnv1alpha1.InterconnectGroupLabel: "mesh"},
+						Spec: evpnv1alpha1.InterconnectSpec{
+							InterfaceRefs: icRefs,
+							DCI: evpnv1alpha1.InterconnectDCISpec{
+								Underlay: evpnv1alpha1.InterconnectUnderlaySpec{Protocol: evpnv1alpha1.InterconnectUnderlayProtocolOSPF},
+								Overlay: evpnv1alpha1.InterconnectOverlaySpec{
+									Protocol:             evpnv1alpha1.InterconnectOverlayProtocolBGP,
+									InterconnectSelector: metav1.LabelSelector{MatchLabels: map[string]string{evpnv1alpha1.InterconnectGroupLabel: "mesh"}},
+								},
+							},
+							SiteIDPoolRef:         v1alpha1.LocalObjectReference{Name: sitePool.Name},
+							AnycastAddressPoolRef: &v1alpha1.LocalObjectReference{Name: vipPool.Name},
+						},
+					}
+					Expect(k8sClient.Create(ctx, ic)).To(Succeed())
+					s.ic = ic
+
+					// Wait for Interconnect to acquire its authoritative <fabric>-site-id Claim (stays non-Ready).
+					Eventually(func(g Gomega) {
+						claim := &poolv1alpha1.Claim{}
+						g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: fabric.Name + siteClaimSuffix}, claim)).To(Succeed())
+						g.Expect(claim.Labels).To(HaveKeyWithValue(evpnv1alpha1.InterconnectLabel, ic.Name))
+					}).Should(Succeed())
+				}
+
+				return s
+			}
+
+			s1 := createSite("az1", 65001, "10.11.0.0/24", "10.11.9.0/24", "192.0.2", 1, createIC1)
+			s2 := createSite("az2", 65002, "10.12.0.0/24", "10.12.9.0/24", "198.51.100", 2, createIC2)
+			return ns, s1, s2
+		}
+
+		It("realizes a stretched RoutingDomain port-free on active BGWs, handles member join/leave, and prunes on shrink", func() {
+			ns, s1, s2 := setupTwoSite(true, true)
+
+			// Interconnects are active (holding their site Claim) but not Ready.
+			ic1 := &evpnv1alpha1.Interconnect{}
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(s1.ic), ic1)).To(Succeed())
+			Expect(conditions.IsReady(ic1)).To(BeFalse())
+
+			By("Creating a stretched RoutingDomain attached only to leaf ports in az1 and az2")
+			rd := &overlayv1alpha1.RoutingDomain{
+				Name:      "rd-stretched",
+				Namespace: ns,
+				Spec:      overlayv1alpha1.RoutingDomainSpec{Name: "TENANT-L3"},
+			}
+			Expect(k8sClient.Create(ctx, rd)).To(Succeed())
+			net := &overlayv1alpha1.Network{
+				Name:      "net-stretched",
+				Namespace: ns,
+				Spec:      overlayv1alpha1.NetworkSpec{RoutingDomainRef: &v1alpha1.LocalObjectReference{Name: rd.Name}},
+			}
+			Expect(k8sClient.Create(ctx, net)).To(Succeed())
+			na1 := &overlayv1alpha1.NetworkAttachment{
+				Name:      "na-az1",
+				Namespace: ns,
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:        v1alpha1.LocalObjectReference{Name: net.Name},
+					InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"site": "az1", "tenant": "l3"}},
+					Encapsulation:     overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 210},
+				},
+			}
+			na2 := &overlayv1alpha1.NetworkAttachment{
+				Name:      "na-az2",
+				Namespace: ns,
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:        v1alpha1.LocalObjectReference{Name: net.Name},
+					InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"site": "az2", "tenant": "l3"}},
+					Encapsulation:     overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 210},
+				},
+			}
+			Expect(k8sClient.Create(ctx, na1)).To(Succeed())
+			Expect(k8sClient.Create(ctx, na2)).To(Succeed())
+
+			allSix := []*v1alpha1.Device{s1.leaf, s2.leaf, s1.bgws[0], s1.bgws[1], s2.bgws[0], s2.bgws[1]}
+
+			By("Verifying VRF, routed EVPNInstance, RoutingPolicy, NX-OS BGPConfig, and VRF BGP on all 2 leaves and 4 BGWs with per-Fabric RTs")
+			var vni int64
+			Eventually(func(g Gomega) {
+				cur := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(rd), cur)).To(Succeed())
+				g.Expect(cur.Status.Encapsulations).To(HaveLen(1))
+				g.Expect(cur.Status.DeviceCount).NotTo(BeNil())
+				g.Expect(cur.Status.DeviceCount.Total).To(Equal(int32(6)))
+				vni = int64(cur.Status.Encapsulations[0].ID)
+
+				wantRT := map[string]string{
+					s1.leaf.Name:    fmt.Sprintf("65001:%d", (int64(1)<<28)|vni),
+					s1.bgws[0].Name: fmt.Sprintf("65001:%d", (int64(1)<<28)|vni),
+					s1.bgws[1].Name: fmt.Sprintf("65001:%d", (int64(1)<<28)|vni),
+					s2.leaf.Name:    fmt.Sprintf("65002:%d", (int64(1)<<28)|vni),
+					s2.bgws[0].Name: fmt.Sprintf("65002:%d", (int64(1)<<28)|vni),
+					s2.bgws[1].Name: fmt.Sprintf("65002:%d", (int64(1)<<28)|vni),
+				}
+				for _, dev := range allSix {
+					prefix := "routing-" + hash(cur, dev)
+					vrf := &v1alpha1.VRF{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefix + "-vrf"}, vrf)).To(Succeed())
+					g.Expect(vrf.Spec.RouteTargets).To(HaveExactElements(HaveField("Value", wantRT[dev.Name])))
+
+					evi := &v1alpha1.EVPNInstance{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefix + "-evi"}, evi)).To(Succeed())
+					g.Expect(evi.Spec.Type).To(Equal(v1alpha1.EVPNInstanceTypeRouted))
+					g.Expect(evi.Spec.VNI).To(Equal(int32(vni)))
+					g.Expect(evi.Spec.VRFRef).To(Equal(&v1alpha1.LocalObjectReference{Name: vrf.Name}))
+
+					cfg := &nxv1alpha1.BGPConfig{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefix + "-bgp"}, cfg)).To(Succeed())
+					g.Expect(cfg.Spec.AddressFamilies.Ipv4Unicast.AdvertiseL2vpnEvpn).To(HaveValue(BeTrue()))
+
+					bgp := &v1alpha1.BGP{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefix + "-bgp"}, bgp)).To(Succeed())
+					g.Expect(bgp.Spec.VrfRef).To(Equal(&v1alpha1.LocalObjectReference{Name: vrf.Name}))
+					g.Expect(bgp.Spec.ProviderConfigRef).To(Equal(&v1alpha1.TypedLocalObjectReference{
+						APIVersion: nxv1alpha1.GroupVersion.String(),
+						Kind:       "BGPConfig",
+						Name:       cfg.Name,
+					}))
+				}
+			}).Should(Succeed())
+
+			By("Adding a third BGW member to ic-az1 and observing automatic realization")
+			bgwC := &v1alpha1.Device{
+				Name:      "az1-bgw-c",
+				Namespace: ns,
+				Labels:    map[string]string{"site": "az1"},
+				Spec: v1alpha1.DeviceSpec{
+					Provider: nxv1alpha1.GroupVersion.Group,
+					Endpoint: v1alpha1.Endpoint{Address: "192.0.2.99:9339"},
+				},
+			}
+			Expect(k8sClient.Create(ctx, bgwC)).To(Succeed())
+			dciC := &v1alpha1.Interface{
+				Name:      bgwC.Name + "-dci",
+				Namespace: ns,
+				Spec: v1alpha1.InterfaceSpec{
+					DeviceRef:  v1alpha1.LocalObjectReference{Name: bgwC.Name},
+					Name:       "Ethernet1/2",
+					AdminState: v1alpha1.AdminStateUp,
+					Type:       v1alpha1.InterfaceTypePhysical,
+				},
+			}
+			Expect(k8sClient.Create(ctx, dciC)).To(Succeed())
+			Eventually(func(g Gomega) {
+				ic := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(s1.ic), ic)).To(Succeed())
+				ic.Spec.InterfaceRefs = append(ic.Spec.InterfaceRefs, evpnv1alpha1.InterconnectInterface{
+					Name:    dciC.Name,
+					Address: v1alpha1.MustParsePrefix("192.0.2.4/31"),
+				})
+				g.Expect(k8sClient.Update(ctx, ic)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				cur := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(rd), cur)).To(Succeed())
+				g.Expect(cur.Status.DeviceCount.Total).To(Equal(int32(7)))
+				prefix := "routing-" + hash(cur, bgwC)
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefix + "-vrf"}, &v1alpha1.VRF{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefix + "-evi"}, &v1alpha1.EVPNInstance{})).To(Succeed())
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefix + "-bgp"}, &v1alpha1.BGP{})).To(Succeed())
+			}).Should(Succeed())
+
+			By("Removing az1-bgw-c and verifying BGP is deleted before VRF")
+			curRD := &overlayv1alpha1.RoutingDomain{}
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(rd), curRD)).To(Succeed())
+			prefixC := "routing-" + hash(curRD, bgwC)
+			const holdFinalizer = "test.wireapi.dev/hold"
+			Eventually(func(g Gomega) {
+				bgpC := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefixC + "-bgp"}, bgpC)).To(Succeed())
+				controllerutil.AddFinalizer(bgpC, holdFinalizer)
+				g.Expect(k8sClient.Update(ctx, bgpC)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				ic := &evpnv1alpha1.Interconnect{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(s1.ic), ic)).To(Succeed())
+				ic.Spec.InterfaceRefs = ic.Spec.InterfaceRefs[:2]
+				g.Expect(k8sClient.Update(ctx, ic)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				bgpC := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefixC + "-bgp"}, bgpC)).To(Succeed())
+				g.Expect(bgpC.DeletionTimestamp.IsZero()).To(BeFalse())
+				vrfC := &v1alpha1.VRF{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefixC + "-vrf"}, vrfC)).To(Succeed())
+				g.Expect(vrfC.DeletionTimestamp.IsZero()).To(BeTrue())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				bgpC := &v1alpha1.BGP{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefixC + "-bgp"}, bgpC)).To(Succeed())
+				controllerutil.RemoveFinalizer(bgpC, holdFinalizer)
+				g.Expect(k8sClient.Update(ctx, bgpC)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefixC + "-vrf"}, &v1alpha1.VRF{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefixC + "-evi"}, &v1alpha1.EVPNInstance{}))).To(BeTrue())
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: prefixC + "-bgp"}, &nxv1alpha1.BGPConfig{}))).To(BeTrue())
+			}).Should(Succeed())
+
+			By("Shrinking back to a single Fabric and observing all BGW bricks pruned")
+			Expect(k8sClient.Delete(ctx, na2)).To(Succeed())
+			Eventually(func(g Gomega) {
+				cur := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(rd), cur)).To(Succeed())
+				g.Expect(cur.Status.DeviceCount.Total).To(Equal(int32(1)))
+
+				vrfs := &v1alpha1.VRFList{}
+				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(ns), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: rd.Name})).To(Succeed())
+				g.Expect(vrfs.Items).To(HaveExactElements(HaveField("Spec.DeviceRef.Name", s1.leaf.Name)))
+			}).Should(Succeed())
+		})
+
+		It("does not touch BGWs without Interconnects and realizes only Fabrics that have an active Interconnect", func() {
+			ns, s1, s2 := setupTwoSite(true, false)
+
+			By("Keeping a single-Fabric RoutingDomain off BGWs even when its Fabric has an active Interconnect")
+			localRD := &overlayv1alpha1.RoutingDomain{
+				Name:      "rd-local",
+				Namespace: ns,
+				Spec:      overlayv1alpha1.RoutingDomainSpec{Name: "LOCAL-L3"},
+			}
+			Expect(k8sClient.Create(ctx, localRD)).To(Succeed())
+			localNet := &overlayv1alpha1.Network{
+				Name:      "net-local",
+				Namespace: ns,
+				Spec:      overlayv1alpha1.NetworkSpec{RoutingDomainRef: &v1alpha1.LocalObjectReference{Name: localRD.Name}},
+			}
+			Expect(k8sClient.Create(ctx, localNet)).To(Succeed())
+			Expect(k8sClient.Create(ctx, &overlayv1alpha1.NetworkAttachment{
+				Name:      "na-local",
+				Namespace: ns,
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:        v1alpha1.LocalObjectReference{Name: localNet.Name},
+					InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"site": "az1", "tenant": "l3"}},
+					Encapsulation:     overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 211},
+				},
+			})).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				cur := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(localRD), cur)).To(Succeed())
+				g.Expect(cur.Status.DeviceCount).NotTo(BeNil())
+				g.Expect(cur.Status.DeviceCount.Total).To(Equal(int32(1)))
+			}).Should(Succeed())
+
+			By("Realizing a multi-Fabric RoutingDomain on az1 BGWs without blocking when az2 has no Interconnect")
+			partialRD := &overlayv1alpha1.RoutingDomain{
+				Name:      "rd-partial",
+				Namespace: ns,
+				Spec:      overlayv1alpha1.RoutingDomainSpec{Name: "PARTIAL-L3"},
+			}
+			Expect(k8sClient.Create(ctx, partialRD)).To(Succeed())
+			partialNet := &overlayv1alpha1.Network{
+				Name:      "net-partial",
+				Namespace: ns,
+				Spec:      overlayv1alpha1.NetworkSpec{RoutingDomainRef: &v1alpha1.LocalObjectReference{Name: partialRD.Name}},
+			}
+			Expect(k8sClient.Create(ctx, partialNet)).To(Succeed())
+			Expect(k8sClient.Create(ctx, &overlayv1alpha1.NetworkAttachment{
+				Name:      "na-partial",
+				Namespace: ns,
+				Spec: overlayv1alpha1.NetworkAttachmentSpec{
+					NetworkRef:        v1alpha1.LocalObjectReference{Name: partialNet.Name},
+					InterfaceSelector: metav1.LabelSelector{MatchLabels: map[string]string{"tenant": "l3"}},
+					Encapsulation:     overlayv1alpha1.Encapsulation{Type: overlayv1alpha1.EncapsulationTypeVLAN, ID: 212},
+				},
+			})).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				cur := &overlayv1alpha1.RoutingDomain{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(partialRD), cur)).To(Succeed())
+				g.Expect(cur.Status.DeviceCount).NotTo(BeNil())
+				// 2 leaves + 2 az1 BGWs; az2 has no Interconnect so az2 BGWs are skipped.
+				g.Expect(cur.Status.DeviceCount.Total).To(Equal(int32(4)))
+
+				vrfs := &v1alpha1.VRFList{}
+				g.Expect(k8sClient.List(ctx, vrfs, client.InNamespace(ns), client.MatchingLabels{evpnv1alpha1.RoutingDomainLabel: partialRD.Name})).To(Succeed())
+				g.Expect(vrfs.Items).To(ConsistOf(
+					HaveField("Spec.DeviceRef.Name", s1.leaf.Name),
+					HaveField("Spec.DeviceRef.Name", s2.leaf.Name),
+					HaveField("Spec.DeviceRef.Name", s1.bgws[0].Name),
+					HaveField("Spec.DeviceRef.Name", s1.bgws[1].Name),
+				))
+			}).Should(Succeed())
 		})
 	})
 })
