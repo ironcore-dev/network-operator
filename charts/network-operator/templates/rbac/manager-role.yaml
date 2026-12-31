@@ -80,7 +80,6 @@ rules:
   - aaaconfigs
   - dhcprelayconfigs
   - ethernetsegmentconfigs
-  - evpninstanceconfigs
   - interfaceconfigs
   - lldpconfigs
   - managementaccessconfigs
@@ -96,6 +95,7 @@ rules:
   - bgpconfigs
   - bgppeerconfigs
   - bordergateways
+  - evpninstanceconfigs
   - systems
   - vpcdomains
   verbs:

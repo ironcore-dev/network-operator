@@ -1,0 +1,55 @@
+# Stretched pure Layer 2 tenant Network across both AZs (leaf-1 and leaf-2 host ports).
+# Because the Network spans multiple interconnected Fabrics (az1 and az2), NetworkReconciler
+# automatically extends VLAN 200, the shared bridged L2VNI, and Cisco NX-OS EVPNInstanceConfig
+# (multisiteIngressReplication: Enabled) onto all four Border Gateways with no BGW trunk ports.
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: leaf-1-eth1-4
+  labels:
+    wireapi.dev/role: tenant-l2
+spec:
+  deviceRef:
+    name: leaf-1
+  name: eth1/4
+  description: host-1 trunk
+  adminState: Up
+  type: Physical
+  switchport:
+    mode: Trunk
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: leaf-2-eth1-4
+  labels:
+    wireapi.dev/role: tenant-l2
+spec:
+  deviceRef:
+    name: leaf-2
+  name: eth1/4
+  description: host-2 trunk
+  adminState: Up
+  type: Physical
+  switchport:
+    mode: Trunk
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: Network
+metadata:
+  name: tenant-l2-demo
+spec: {}
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: NetworkAttachment
+metadata:
+  name: tenant-l2-demo-att
+spec:
+  networkRef:
+    name: tenant-l2-demo
+  interfaceSelector:
+    matchLabels:
+      wireapi.dev/role: tenant-l2
+  encapsulation:
+    type: VLAN
+    id: 200
