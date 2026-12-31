@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -214,4 +215,170 @@ func resolveVNIClaim(ctx context.Context, c client.Client, owner conditions.Sett
 		return nil, nil //nolint:nilnil // The Claim watch retriggers reconciliation after allocation or deletion.
 	}
 	return claim, nil
+}
+
+// checkAnycastGatewayMAC reports a FabricConflict unless all Fabrics specify the same anycast gateway
+// virtual MAC (case-insensitively), or leave anycastGateway unset on every Fabric.
+func checkAnycastGatewayMAC(owner conditions.Setter, conditionType string, fabrics []*evpnv1alpha1.Fabric) error {
+	if len(fabrics) <= 1 {
+		return nil
+	}
+	macOf := func(f *evpnv1alpha1.Fabric) string {
+		if f.Spec.VTEP.AnycastGateway == nil {
+			return ""
+		}
+		return strings.ToLower(f.Spec.VTEP.AnycastGateway.VirtualMAC)
+	}
+	first := macOf(fabrics[0])
+	disagree := false
+	macs := make([]string, len(fabrics))
+	for i, fabric := range fabrics {
+		mac := macOf(fabric)
+		disagree = disagree || mac != first
+		if mac == "" {
+			macs[i] = fmt.Sprintf("%q (unset)", fabric.Name)
+		} else {
+			macs[i] = fmt.Sprintf("%q (%q)", fabric.Name, fabric.Spec.VTEP.AnycastGateway.VirtualMAC)
+		}
+	}
+	if !disagree {
+		return nil
+	}
+	msg := "Fabrics specify different anycast gateway virtual MACs: " + strings.Join(macs, ", ")
+	conditions.Set(owner, metav1.Condition{
+		Type:    conditionType,
+		Status:  metav1.ConditionFalse,
+		Reason:  evpnv1alpha1.FabricConflictReason,
+		Message: msg,
+	})
+	return reconcile.TerminalError(errors.New(msg))
+}
+
+// resolveInterconnectsForFabrics maps each involved Fabric to its active (non-terminating) Interconnect
+// using the authoritative <fabric>-site-id Claim. When includeUnbound is true, it also detects active
+// Interconnects whose members target an involved Fabric before acquiring their site Claim.
+func resolveInterconnectsForFabrics(
+	ctx context.Context,
+	c client.Reader,
+	namespace string,
+	attachedFabrics []*evpnv1alpha1.Fabric,
+	includeUnbound bool,
+) (map[string]*evpnv1alpha1.Interconnect, bool, error) {
+	interconnects := &evpnv1alpha1.InterconnectList{}
+	if err := c.List(ctx, interconnects, client.InNamespace(namespace)); err != nil {
+		return nil, false, fmt.Errorf("list interconnects: %w", err)
+	}
+
+	activeICs := make(map[string]*evpnv1alpha1.Interconnect, len(interconnects.Items))
+	for i := range interconnects.Items {
+		ic := &interconnects.Items[i]
+		if ic.DeletionTimestamp.IsZero() {
+			activeICs[ic.Name] = ic
+		}
+	}
+	if len(activeICs) == 0 {
+		return nil, false, nil
+	}
+
+	icByFabric := make(map[string]*evpnv1alpha1.Interconnect, len(attachedFabrics))
+	boundICs := sets.New[string]()
+	attachedNames := sets.New[string]()
+	for _, fabric := range attachedFabrics {
+		attachedNames.Insert(fabric.Name)
+		siteClaim := &poolv1alpha1.Claim{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: fabric.Name + siteClaimSuffix}, siteClaim); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, false, fmt.Errorf("get site claim for fabric %q: %w", fabric.Name, err)
+		}
+		if !siteClaim.DeletionTimestamp.IsZero() {
+			continue
+		}
+		holder := siteClaim.Labels[evpnv1alpha1.InterconnectLabel]
+		if ic, ok := activeICs[holder]; ok {
+			icByFabric[fabric.Name] = ic
+			boundICs.Insert(ic.Name)
+		}
+	}
+
+	hasAny := len(icByFabric) > 0
+	if includeUnbound && len(boundICs) < len(activeICs) && len(icByFabric) < len(attachedFabrics) {
+		fabricList := &evpnv1alpha1.FabricList{}
+		if err := c.List(ctx, fabricList, client.InNamespace(namespace)); err != nil {
+			return nil, false, fmt.Errorf("list fabrics: %w", err)
+		}
+		allActiveFabrics := make([]evpnv1alpha1.Fabric, 0, len(fabricList.Items))
+		for i := range fabricList.Items {
+			if fabricList.Items[i].DeletionTimestamp.IsZero() {
+				allActiveFabrics = append(allActiveFabrics, fabricList.Items[i])
+			}
+		}
+		for _, icName := range slices.Sorted(maps.Keys(activeICs)) {
+			if boundICs.Has(icName) {
+				continue
+			}
+			ic := activeICs[icName]
+			devs, err := collectInterconnectDevices(ctx, c, namespace, map[string]*evpnv1alpha1.Interconnect{icName: ic})
+			if err != nil {
+				return nil, false, err
+			}
+			if len(devs) == 0 {
+				continue
+			}
+			selected, err := selectFabrics(devs, allActiveFabrics)
+			if err != nil {
+				continue
+			}
+			unique := uniqueFabrics(selected)
+			if len(unique) == 1 && attachedNames.Has(unique[0].Name) {
+				hasAny = true
+				if _, exists := icByFabric[unique[0].Name]; !exists {
+					icByFabric[unique[0].Name] = ic
+				}
+			}
+		}
+	}
+
+	return icByFabric, hasAny, nil
+}
+
+// collectInterconnectDevices best-effort resolves all existing non-terminating member Devices referenced by the given Interconnects.
+func collectInterconnectDevices(
+	ctx context.Context,
+	c client.Reader,
+	namespace string,
+	icByFabric map[string]*evpnv1alpha1.Interconnect,
+) (map[string]*v1alpha1.Device, error) {
+	devices := make(map[string]*v1alpha1.Device)
+	for _, fabricName := range slices.Sorted(maps.Keys(icByFabric)) {
+		ic := icByFabric[fabricName]
+		if ic == nil {
+			continue
+		}
+		for i := range ic.Spec.InterfaceRefs {
+			intf := &v1alpha1.Interface{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ic.Spec.InterfaceRefs[i].Name}, intf); err != nil {
+				if apierrors.IsNotFound(err) {
+					continue
+				}
+				return nil, fmt.Errorf("get DCI interface %q for interconnect %q: %w", ic.Spec.InterfaceRefs[i].Name, ic.Name, err)
+			}
+			devName := intf.Spec.DeviceRef.Name
+			if _, seen := devices[devName]; seen {
+				continue
+			}
+			dev := &v1alpha1.Device{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: devName}, dev); err != nil {
+				if apierrors.IsNotFound(err) {
+					continue
+				}
+				return nil, fmt.Errorf("get device %q for interconnect %q: %w", devName, ic.Name, err)
+			}
+			if dev.DeletionTimestamp.IsZero() {
+				devices[devName] = dev
+			}
+		}
+	}
+	return devices, nil
 }

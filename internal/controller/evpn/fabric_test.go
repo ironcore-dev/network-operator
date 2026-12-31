@@ -427,6 +427,61 @@ func TestReconcileVNIClaim(t *testing.T) {
 	g.Expect(stored.OwnerReferences).To(HaveExactElements(SatisfyAll(HaveField("UID", fabric.UID), HaveField("Controller", BeNil()))))
 }
 
+func TestCheckAnycastGatewayMAC(t *testing.T) {
+	fabricWithMAC := func(name, mac string) *evpnv1alpha1.Fabric {
+		f := &evpnv1alpha1.Fabric{Name: name}
+		if mac != "" {
+			f.Spec.VTEP.AnycastGateway = &evpnv1alpha1.FabricAnycastGatewaySpec{VirtualMAC: mac}
+		}
+		return f
+	}
+
+	tests := []struct {
+		name    string
+		fabrics []*evpnv1alpha1.Fabric
+		wantErr string
+	}{
+		{
+			name:    "both unset",
+			fabrics: []*evpnv1alpha1.Fabric{fabricWithMAC("az1", ""), fabricWithMAC("az2", "")},
+		},
+		{
+			name:    "equal case-insensitively",
+			fabrics: []*evpnv1alpha1.Fabric{fabricWithMAC("az1", "f0:0c:c1:5c:00:00"), fabricWithMAC("az2", "F0:0C:C1:5C:00:00")},
+		},
+		{
+			name:    "different MACs",
+			fabrics: []*evpnv1alpha1.Fabric{fabricWithMAC("az1", "f0:0c:c1:5c:00:00"), fabricWithMAC("az2", "f0:0c:c1:5c:00:01")},
+			wantErr: `"az1" ("f0:0c:c1:5c:00:00"), "az2" ("f0:0c:c1:5c:00:01")`,
+		},
+		{
+			name:    "set vs unset",
+			fabrics: []*evpnv1alpha1.Fabric{fabricWithMAC("az1", "f0:0c:c1:5c:00:00"), fabricWithMAC("az2", "")},
+			wantErr: `"az1" ("f0:0c:c1:5c:00:00"), "az2" (unset)`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			net := &overlayv1alpha1.Network{Name: "net"}
+			err := checkAnycastGatewayMAC(net, v1alpha1.ReadyCondition, tc.fabrics)
+			if tc.wantErr == "" {
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(conditions.Get(net, v1alpha1.ReadyCondition)).To(BeNil())
+				return
+			}
+			g.Expect(err).To(HaveOccurred())
+			g.Expect(errors.Is(err, reconcile.TerminalError(nil))).To(BeTrue())
+			g.Expect(err.Error()).To(ContainSubstring(tc.wantErr))
+			g.Expect(conditions.Get(net, v1alpha1.ReadyCondition)).To(SatisfyAll(
+				HaveField("Status", metav1.ConditionFalse),
+				HaveField("Reason", evpnv1alpha1.FabricConflictReason),
+			))
+		})
+	}
+}
+
 func newFabricTestClient(t *testing.T, objects ...client.Object) client.Client {
 	t.Helper()
 	g := NewWithT(t)
