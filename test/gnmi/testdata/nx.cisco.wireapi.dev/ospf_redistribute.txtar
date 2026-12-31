@@ -1,0 +1,309 @@
+-- interfaces/dci-link --
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: dci-link
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: Ethernet1/2
+  type: Physical
+  adminState: Up
+  ipv4:
+    addresses:
+      - 192.0.2.0/31
+
+-- prefixsets/dci-lo --
+apiVersion: wireapi.dev/v1alpha1
+kind: PrefixSet
+metadata:
+  name: dci-lo
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: dci-lo
+  entries:
+    - sequence: 10
+      prefix: 10.1.0.1/32
+    - sequence: 20
+      prefix: 10.1.9.1/32
+
+-- routingpolicies/dci-lo-direct --
+apiVersion: wireapi.dev/v1alpha1
+kind: RoutingPolicy
+metadata:
+  name: dci-lo-direct
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  name: dci-lo-direct
+  statements:
+    - sequence: 10
+      conditions:
+        matchPrefixSet:
+          prefixSetRef:
+            name: dci-lo
+      actions:
+        routeDisposition: AcceptRoute
+
+-- ospf/dci --
+apiVersion: wireapi.dev/v1alpha1
+kind: OSPF
+metadata:
+  name: dci
+  namespace: default
+spec:
+  deviceRef:
+    name: device
+  adminState: Up
+  instance: DCI
+  routerId: "10.1.0.1"
+  logAdjacencyChanges: true
+  interfaceRefs:
+    - name: dci-link
+      area: "0.0.0.0"
+  redistributeDirectRoutes:
+    routingPolicyRef:
+      name: dci-lo-direct
+
+-- state/preload --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    }
+  }
+}
+
+-- state/expect --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "intf-items": {
+      "phys-items": {
+        "PhysIf-list": [
+          {
+            "id": "eth1/2",
+            "mode": "access",
+            "nativeVlan": "unknown",
+            "descr": "DME_UNSET_PROPERTY_MARKER",
+            "layer": "Layer3",
+            "userCfgdFlags": "admin_layer,admin_state",
+            "rtvrfMbr-items": {
+              "tDn": "/System/inst-items/Inst-list[name='default']"
+            },
+            "physExtd-items": {
+              "bufferBoost": "enable"
+            },
+            "accessVlan": "unknown",
+            "adminSt": "up",
+            "FECMode": "auto",
+            "mtu": 1500,
+            "medium": "p2p"
+          }
+        ]
+      }
+    },
+    "ipv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": [
+                  {
+                    "id": "eth1/2",
+                    "addr-items": {
+                      "Addr-list": [
+                        {
+                          "addr": "192.0.2.0/31",
+                          "pref": 0,
+                          "tag": 0,
+                          "type": "primary"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rpm-items": {
+      "pfxlistv4-items": {
+        "RuleV4-list": [
+          {
+            "name": "dci-lo",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "action": "permit",
+                  "criteria": "exact",
+                  "fromPfxLen": 0,
+                  "order": 10,
+                  "pfx": "10.1.0.1/32",
+                  "toPfxLen": 0
+                },
+                {
+                  "action": "permit",
+                  "criteria": "exact",
+                  "fromPfxLen": 0,
+                  "order": 20,
+                  "pfx": "10.1.9.1/32",
+                  "toPfxLen": 0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "rtmap-items": {
+        "Rule-list": [
+          {
+            "name": "dci-lo-direct",
+            "ent-items": {
+              "Entry-list": [
+                {
+                  "action": "permit",
+                  "order": 10,
+                  "mrtdst-items": {
+                    "rsrtDstAtt-items": {
+                      "RsRtDstAtt-list": [
+                        {
+                          "tDn": "/System/rpm-items/pfxlistv4-items/RuleV4-list[name='dci-lo']"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "fm-items": {
+      "ospf-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "ospf-items": {
+      "inst-items": {
+        "Inst-list": [
+          {
+            "adminSt": "enabled",
+            "name": "DCI",
+            "dom-items": {
+              "Dom-list": [
+                {
+                  "adjChangeLogLevel": "brief",
+                  "adminSt": "enabled",
+                  "bwRef": 40000,
+                  "bwRefUnit": "mbps",
+                  "ctrl": "default-passive",
+                  "dist": 110,
+                  "name": "default",
+                  "rtrId": "10.1.0.1",
+                  "if-items": {
+                    "If-list": [
+                      {
+                        "adminSt": "enabled",
+                        "advertiseSecondaries": true,
+                        "area": "0.0.0.0",
+                        "id": "eth1/2",
+                        "nwT": "p2p",
+                        "passiveCtrl": "disabled",
+                        "bfdCtrl": "unspecified"
+                      }
+                    ]
+                  },
+                  "interleak-items": {
+                    "InterLeakP-list": [
+                      {
+                        "asn": "none",
+                        "inst": "none",
+                        "proto": "direct",
+                        "rtMap": "dci-lo-direct"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
+
+-- state/delete --
+{
+  "System": {
+    "procsys-items": {
+      "bootTime": "1700000000"
+    },
+    "intf-items": {
+      "phys-items": {
+        "PhysIf-list": [
+          {
+            "accessVlan": "vlan-1",
+            "descr": "DME_UNSET_PROPERTY_MARKER",
+            "FECMode": "auto",
+            "id": "eth1/2",
+            "layer": "Layer2",
+            "mtu": 1500,
+            "medium": "broadcast",
+            "mode": "access",
+            "nativeVlan": "vlan-1",
+            "userCfgdFlags": "",
+            "physExtd-items": {
+              "bufferBoost": "enable"
+            },
+            "trunkVlans": "1-4094"
+          }
+        ]
+      }
+    },
+    "ipv4-items": {
+      "inst-items": {
+        "dom-items": {
+          "Dom-list": [
+            {
+              "name": "default",
+              "if-items": {
+                "If-list": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rpm-items": {
+      "pfxlistv4-items": {
+        "RuleV4-list": []
+      },
+      "rtmap-items": {
+        "Rule-list": []
+      }
+    },
+    "fm-items": {
+      "ospf-items": {
+        "adminSt": "enabled"
+      }
+    },
+    "ospf-items": {
+      "inst-items": {
+        "Inst-list": []
+      }
+    }
+  }
+}

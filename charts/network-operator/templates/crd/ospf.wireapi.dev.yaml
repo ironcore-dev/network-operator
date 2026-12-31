@@ -194,6 +194,29 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+              redistributeDirectRoutes:
+                description: |-
+                  RedistributeDirectRoutes controls redistribution of directly connected
+                  routes into this OSPF instance.
+                properties:
+                  routingPolicyRef:
+                    description: RoutingPolicyRef references a RoutingPolicy to apply
+                      during redistribution.
+                    properties:
+                      name:
+                        description: |-
+                          Name of the referent.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        maxLength: 63
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                    x-kubernetes-map-type: atomic
+                required:
+                - routingPolicyRef
+                type: object
               routerId:
                 description: |-
                   RouterID is the OSPF router identifier, used in OSPF messages to identify the originating router.
@@ -337,9 +360,7 @@ spec:
                   - routerId
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - routerId
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
               observedGeneration:
                 description: ObservedGeneration reflects the .metadata.generation
                   that was last processed by the controller.

@@ -21,10 +21,12 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/events"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -171,12 +173,46 @@ func (r *FabricReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			handler.EnqueueRequestsFromMapFunc(r.devicesToFabrics),
 			builder.WithPredicates(predicate.LabelChangedPredicate{}),
 		).
-		// Re-reconcile when an Interface's labels change so that interfaces
-		// newly matching the spec.underlay.interfaceSelector are enrolled into the fabric.
+		// Re-reconcile when an Interface's labels, IPv4 availability, or deletion state
+		// changes so underlay uplinks and loopbackSelector matches are enrolled or dropped.
+		// Both old and new objects are mapped on update so removing a label still wakes the Fabric.
 		Watches(
 			&v1alpha1.Interface{},
-			handler.EnqueueRequestsFromMapFunc(r.interfacesToFabrics),
-			builder.WithPredicates(predicate.LabelChangedPredicate{}),
+			handler.Funcs{
+				CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+					for _, req := range r.interfacesToFabrics(ctx, e.Object) {
+						q.Add(req)
+					}
+				},
+				UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+					for _, req := range r.interfacesToFabrics(ctx, e.ObjectOld) {
+						q.Add(req)
+					}
+					for _, req := range r.interfacesToFabrics(ctx, e.ObjectNew) {
+						q.Add(req)
+					}
+				},
+				DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+					for _, req := range r.interfacesToFabrics(ctx, e.Object) {
+						q.Add(req)
+					}
+				},
+			},
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldIntf, okOld := e.ObjectOld.(*v1alpha1.Interface)
+					newIntf, okNew := e.ObjectNew.(*v1alpha1.Interface)
+					if !okOld || !okNew {
+						return false
+					}
+					return !maps.Equal(oldIntf.Labels, newIntf.Labels) ||
+						oldIntf.HasIPv4() != newIntf.HasIPv4() ||
+						(oldIntf.DeletionTimestamp.IsZero() && !newIntf.DeletionTimestamp.IsZero())
+				},
+				GenericFunc: func(e event.GenericEvent) bool {
+					return false
+				},
+			}),
 		).
 		WithEventFilter(filter).
 		Named("evpn-fabric").
@@ -818,10 +854,34 @@ func (r *FabricReconciler) reconcileUnderlayIGP(ctx context.Context, fabric *evp
 		return ctrl.Result{}, fmt.Errorf("listing devices: %w", err)
 	}
 
+	extraLoopbacks := make(map[string][]*v1alpha1.Interface)
+	if fabric.Spec.Underlay.LoopbackSelector != nil {
+		loSelector, err := metav1.LabelSelectorAsSelector(fabric.Spec.Underlay.LoopbackSelector)
+		if err != nil {
+			return ctrl.Result{}, reconcile.TerminalError(fmt.Errorf("invalid loopbackSelector: %w", err))
+		}
+		matched := &v1alpha1.InterfaceList{}
+		if err := r.List(ctx, matched, client.InNamespace(fabric.Namespace), client.MatchingLabelsSelector{Selector: loSelector}); err != nil {
+			return ctrl.Result{}, fmt.Errorf("listing underlay loopbacks: %w", err)
+		}
+		for i := range matched.Items {
+			intf := &matched.Items[i]
+			if intf.Spec.Type != v1alpha1.InterfaceTypeLoopback || !intf.DeletionTimestamp.IsZero() || !intf.HasIPv4() {
+				continue
+			}
+			extraLoopbacks[intf.Spec.DeviceRef.Name] = append(extraLoopbacks[intf.Spec.DeviceRef.Name], intf)
+		}
+	}
+
 	for i := range devices.Items {
 		device := &devices.Items[i]
 
 		loopbacks := slices.Clone(state.loopbacks[device.Name])
+		for _, extra := range extraLoopbacks[device.Name] {
+			if !slices.ContainsFunc(loopbacks, func(lo *v1alpha1.Interface) bool { return lo.Name == extra.Name }) {
+				loopbacks = append(loopbacks, extra)
+			}
+		}
 		uplinks := slices.Clone(state.uplinks[device.Name])
 		slices.SortFunc(loopbacks, func(a, b *v1alpha1.Interface) int { return cmp.Compare(a.Name, b.Name) })
 		slices.SortFunc(uplinks, func(a, b *v1alpha1.Interface) int { return cmp.Compare(a.Name, b.Name) })
@@ -1481,16 +1541,25 @@ func (r *FabricReconciler) interfacesToFabrics(ctx context.Context, obj client.O
 	}
 
 	var requests []ctrl.Request
-	for _, fabric := range fabricList.Items {
-		selector, err := metav1.LabelSelectorAsSelector(&fabric.Spec.Underlay.InterfaceSelector)
-		if err != nil {
+	for i := range fabricList.Items {
+		fabric := &fabricList.Items[i]
+		matched := false
+		if selector, err := metav1.LabelSelectorAsSelector(&fabric.Spec.Underlay.InterfaceSelector); err != nil {
 			log.Error(err, "Failed to parse underlay interfaceSelector", "fabric", fabric.Name)
-			continue
+		} else if selector.Matches(labels.Set(intf.Labels)) {
+			matched = true
 		}
-		if selector.Matches(labels.Set(intf.Labels)) {
+		if !matched && intf.Spec.Type == v1alpha1.InterfaceTypeLoopback && fabric.Spec.Underlay.LoopbackSelector != nil {
+			if loSelector, err := metav1.LabelSelectorAsSelector(fabric.Spec.Underlay.LoopbackSelector); err != nil {
+				log.Error(err, "Failed to parse underlay loopbackSelector", "fabric", fabric.Name)
+			} else if loSelector.Matches(labels.Set(intf.Labels)) {
+				matched = true
+			}
+		}
+		if matched {
 			log.V(2).Info("Enqueuing Fabric for reconciliation", "fabric", fabric.Name)
 			requests = append(requests, ctrl.Request{
-				NamespacedName: client.ObjectKeyFromObject(&fabric),
+				NamespacedName: client.ObjectKeyFromObject(fabric),
 			})
 		}
 	}

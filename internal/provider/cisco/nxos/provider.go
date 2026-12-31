@@ -2768,6 +2768,9 @@ func (p *Provider) EnsureOSPF(ctx context.Context, req *provider.EnsureOSPFReque
 	}
 	dom.RtrID = req.OSPF.Spec.RouterID
 	dom.Ctrl = "default-passive"
+	if req.RedistributeDirectRoutes != nil {
+		dom.InterleakItems.InterLeakPList.Set(NewInterLeakPDirect(req.RedistributeDirectRoutes.Spec.Name))
+	}
 	o.DomItems.DomList.Set(dom)
 
 	interfaces := make([]*v1alpha1.Interface, 0, len(req.Interfaces))

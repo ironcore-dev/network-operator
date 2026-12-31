@@ -52,6 +52,19 @@ type OSPFSpec struct {
 	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
 	InterfaceRefs []OSPFInterface `json:"interfaceRefs,omitempty"`
+
+	// RedistributeDirectRoutes controls redistribution of directly connected
+	// routes into this OSPF instance.
+	// +optional
+	RedistributeDirectRoutes *OSPFRedistributeDirectRoutes `json:"redistributeDirectRoutes,omitempty"`
+}
+
+// OSPFRedistributeDirectRoutes configures redistribution of directly connected
+// routes into an OSPF instance.
+type OSPFRedistributeDirectRoutes struct {
+	// RoutingPolicyRef references a RoutingPolicy to apply during redistribution.
+	// +required
+	RoutingPolicyRef LocalObjectReference `json:"routingPolicyRef"`
 }
 
 // OSPFInterface defines the OSPF-specific configuration for an interface
@@ -92,10 +105,7 @@ type OSPFStatus struct {
 
 	// Neighbors is a list of OSPF neighbors and their adjacency states.
 	// +optional
-	// +listType=map
-	// +listMapKey=routerId
-	// +patchStrategy=merge
-	// +patchMergeKey=routerId
+	// +listType=atomic
 	Neighbors []OSPFNeighbor `json:"neighbors,omitempty"`
 
 	// The conditions are a list of status objects that describe the state of the OSPF.
