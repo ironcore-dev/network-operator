@@ -1,0 +1,67 @@
+# Stretched Layer 3 RoutingDomain and routed tenant Network across both AZs (leaf-1 and leaf-2 host ports only).
+# RoutingDomainReconciler automatically extends the VRF, shared VLAN-less L3VNI, VRF BGP, and NX-OS BGPConfig
+# (advertiseL2vpnEvpn: true) port-free onto all four Border Gateways for EVPN Type-5 re-origination.
+# NetworkReconciler simultaneously extends VLAN 210, the shared bridged L2VNI, and multisite ingress-replication
+# onto the four Border Gateways while keeping the distributed anycast gateway SVI on leaf-1 and leaf-2 only.
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: leaf-1-eth1-4
+  labels:
+    wireapi.dev/role: tenant-l3
+spec:
+  deviceRef:
+    name: leaf-1
+  name: eth1/4
+  description: host-1 trunk
+  adminState: Up
+  type: Physical
+  switchport:
+    mode: Trunk
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Interface
+metadata:
+  name: leaf-2-eth1-4
+  labels:
+    wireapi.dev/role: tenant-l3
+spec:
+  deviceRef:
+    name: leaf-2
+  name: eth1/4
+  description: host-2 trunk
+  adminState: Up
+  type: Physical
+  switchport:
+    mode: Trunk
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: RoutingDomain
+metadata:
+  name: tenant-l3-demo
+spec:
+  name: TENANT-L3
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: Network
+metadata:
+  name: tenant-l3-net
+spec:
+  routingDomainRef:
+    name: tenant-l3-demo
+  ipv4:
+    address: 172.16.210.1/24
+---
+apiVersion: overlay.wireapi.dev/v1alpha1
+kind: NetworkAttachment
+metadata:
+  name: tenant-l3-net-att
+spec:
+  networkRef:
+    name: tenant-l3-net
+  interfaceSelector:
+    matchLabels:
+      wireapi.dev/role: tenant-l3
+  encapsulation:
+    type: VLAN
+    id: 210

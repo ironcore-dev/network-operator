@@ -57,6 +57,7 @@ type RoutingDomainReconciler struct {
 // +kubebuilder:rbac:groups=overlay.wireapi.dev,resources=networkattachments,verbs=get;list;watch
 // +kubebuilder:rbac:groups=pool.wireapi.dev,resources=claims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=evpn.wireapi.dev,resources=fabrics,verbs=get;list;watch
+// +kubebuilder:rbac:groups=evpn.wireapi.dev,resources=interconnects,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=interfaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=wireapi.dev,resources=bgp,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=wireapi.dev,resources=routingpolicies,verbs=get;list;watch;create;update;patch;delete
@@ -204,11 +205,20 @@ func (r *RoutingDomainReconciler) reconcile(ctx context.Context, rd *overlayv1al
 }
 
 // reconcileEncapsulation claims the VNI of the RoutingDomain and reports it as the VXLAN encapsulation.
+// When the RoutingDomain spans multiple Fabrics, active Interconnect Border Gateway member Devices
+// are added to devices and fabrics so the VRF, L3VNI, and VRF BGP are realized port-free on BGWs.
 // It returns a nil map if the encapsulation is not allocated yet; the EncapsulationAllocated condition reports why.
 func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd *overlayv1alpha1.RoutingDomain, devices map[string]*v1alpha1.Device) (uint64, map[string]string, map[string]*evpnv1alpha1.Fabric, error) {
 	fabrics, err := resolveFabrics(ctx, r.Client, rd, evpnv1alpha1.EncapsulationAllocatedCondition, rd.GetNamespace(), devices)
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("resolve fabrics for routing domain %q: %w", rd.Name, err)
+	}
+
+	attachedFabrics := uniqueFabrics(fabrics)
+	if len(attachedFabrics) > 1 {
+		if err := r.extendDevicesWithInterconnectBGWs(ctx, rd.Namespace, attachedFabrics, devices, fabrics); err != nil {
+			return 0, nil, nil, fmt.Errorf("resolve BGW devices for routing domain %q: %w", rd.Name, err)
+		}
 	}
 
 	// A VNI pinned via the DangerouslySetVNILabel bypasses pool allocation and is used directly;
@@ -225,7 +235,7 @@ func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd
 		}
 		message = fmt.Sprintf("Using VNI %d pinned via label %q", vni, evpnv1alpha1.DangerouslySetVNILabel)
 	} else {
-		vniClaim, err := r.reconcileVNIClaim(ctx, rd, uniqueFabrics(fabrics))
+		vniClaim, err := r.reconcileVNIClaim(ctx, rd, attachedFabrics)
 		if err != nil {
 			return 0, nil, nil, fmt.Errorf("reconcile VNI claim for routing domain %q: %w", rd.Name, err)
 		}
@@ -250,6 +260,38 @@ func (r *RoutingDomainReconciler) reconcileEncapsulation(ctx context.Context, rd
 		Message: message,
 	})
 	return vni, routeTargets, fabrics, nil
+}
+
+// extendDevicesWithInterconnectBGWs adds all active Border Gateway member Devices of each involved
+// Fabric's bound Interconnect into devices and maps each added Device to its Fabric in fabrics.
+func (r *RoutingDomainReconciler) extendDevicesWithInterconnectBGWs(
+	ctx context.Context,
+	namespace string,
+	attachedFabrics []*evpnv1alpha1.Fabric,
+	devices map[string]*v1alpha1.Device,
+	fabrics map[string]*evpnv1alpha1.Fabric,
+) error {
+	icByFabric, _, err := resolveInterconnectsForFabrics(ctx, r.Client, namespace, attachedFabrics, false)
+	if err != nil {
+		return err
+	}
+	for _, fabric := range attachedFabrics {
+		ic := icByFabric[fabric.Name]
+		if ic == nil {
+			continue
+		}
+		bgwDevices, err := collectInterconnectDevices(ctx, r.Client, namespace, map[string]*evpnv1alpha1.Interconnect{fabric.Name: ic})
+		if err != nil {
+			return err
+		}
+		for devName, dev := range bgwDevices {
+			if _, exists := devices[devName]; !exists {
+				devices[devName] = dev
+				fabrics[devName] = fabric
+			}
+		}
+	}
+	return nil
 }
 
 // reportRealized reports on how many of the desired Devices the RoutingDomain is realized.
@@ -699,6 +741,10 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 		}
 	}
 
+	deletionStarted := func(oldObj, newObj client.Object) bool {
+		return oldObj.GetDeletionTimestamp().IsZero() && !newObj.GetDeletionTimestamp().IsZero()
+	}
+
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&overlayv1alpha1.RoutingDomain{}).
 		Named("evpn-routingdomain").
@@ -742,7 +788,7 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 				},
 			}),
 		).
-		// Claims are mapped to their RoutingDomain via labels, so enqueue allocation and deletion changes explicitly.
+		// Claims are mapped to their RoutingDomain via labels, and site Claims wake stretched RoutingDomains.
 		Watches(
 			&poolv1alpha1.Claim{},
 			handler.EnqueueRequestsFromMapFunc(r.claimToRoutingDomain),
@@ -751,11 +797,45 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 					oldClaim := e.ObjectOld.(*poolv1alpha1.Claim)
 					newClaim := e.ObjectNew.(*poolv1alpha1.Claim)
 					return !equality.Semantic.DeepEqual(oldClaim.Status, newClaim.Status) ||
-						!equality.Semantic.DeepEqual(oldClaim.DeletionTimestamp, newClaim.DeletionTimestamp)
+						!equality.Semantic.DeepEqual(oldClaim.DeletionTimestamp, newClaim.DeletionTimestamp) ||
+						oldClaim.Labels[evpnv1alpha1.InterconnectLabel] != newClaim.Labels[evpnv1alpha1.InterconnectLabel]
 				},
 				GenericFunc: func(event.GenericEvent) bool {
 					return false
 				},
+			}),
+		).
+		// Watches enqueues RoutingDomains when Interconnect membership or deletion state changes.
+		Watches(
+			&evpnv1alpha1.Interconnect{},
+			handler.EnqueueRequestsFromMapFunc(r.allRoutingDomainsInNamespace),
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldIC := e.ObjectOld.(*evpnv1alpha1.Interconnect)
+					newIC := e.ObjectNew.(*evpnv1alpha1.Interconnect)
+					return !equality.Semantic.DeepEqual(oldIC.Spec.InterfaceRefs, newIC.Spec.InterfaceRefs) ||
+						deletionStarted(oldIC, newIC)
+				},
+				GenericFunc: func(event.GenericEvent) bool { return false },
+			}),
+		).
+		// Watches enqueues RoutingDomains when a DCI Physical Interface appears, disappears, or changes Interconnect ownership.
+		Watches(
+			&v1alpha1.Interface{},
+			handler.EnqueueRequestsFromMapFunc(r.interconnectInterfaceToRoutingDomain),
+			builder.WithPredicates(predicate.Funcs{
+				CreateFunc: func(e event.CreateEvent) bool {
+					return e.Object.(*v1alpha1.Interface).Spec.Type == v1alpha1.InterfaceTypePhysical
+				},
+				DeleteFunc: func(e event.DeleteEvent) bool {
+					return e.Object.(*v1alpha1.Interface).Spec.Type == v1alpha1.InterfaceTypePhysical
+				},
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldIntf := e.ObjectOld.(*v1alpha1.Interface)
+					newIntf := e.ObjectNew.(*v1alpha1.Interface)
+					return oldIntf.Labels[evpnv1alpha1.InterconnectLabel] != newIntf.Labels[evpnv1alpha1.InterconnectLabel]
+				},
+				GenericFunc: func(event.GenericEvent) bool { return false },
 			}),
 		).
 		// Watches enqueues RoutingDomains when the Fabric's DeviceSelector or iBGP configuration changes.
@@ -782,16 +862,26 @@ func (r *RoutingDomainReconciler) SetupWithManager(ctx context.Context, mgr ctrl
 				predicate.NewPredicateFuncs(func(obj client.Object) bool { return obj.(*v1alpha1.BGP).Spec.VrfRef == nil }),
 			),
 		).
-		// Watches enqueues RoutingDomains when the Device's labels change, which may affect the Fabric selection.
+		// Watches enqueues RoutingDomains when a Device's labels, provider, or deletion state change.
 		Watches(
 			&v1alpha1.Device{},
 			handler.EnqueueRequestsFromMapFunc(r.deviceToRoutingDomain),
-			builder.WithPredicates(predicate.LabelChangedPredicate{}),
+			builder.WithPredicates(predicate.Funcs{
+				UpdateFunc: func(e event.UpdateEvent) bool {
+					oldDev := e.ObjectOld.(*v1alpha1.Device)
+					newDev := e.ObjectNew.(*v1alpha1.Device)
+					return !equality.Semantic.DeepEqual(oldDev.Labels, newDev.Labels) ||
+						oldDev.Spec.Provider != newDev.Spec.Provider ||
+						deletionStarted(oldDev, newDev)
+				},
+				GenericFunc: func(event.GenericEvent) bool { return false },
+			}),
 		).
 		Complete(r)
 }
 
-// deviceToRoutingDomain enqueues RoutingDomains whose NetworkAttachments select Interfaces on the changed Device.
+// deviceToRoutingDomain enqueues RoutingDomains whose NetworkAttachments select Interfaces on the changed Device,
+// or all RoutingDomains in the namespace when the Device is an Interconnect BGW member.
 func (r *RoutingDomainReconciler) deviceToRoutingDomain(ctx context.Context, obj client.Object) []ctrl.Request {
 	device, ok := obj.(*v1alpha1.Device)
 	if !ok {
@@ -802,6 +892,9 @@ func (r *RoutingDomainReconciler) deviceToRoutingDomain(ctx context.Context, obj
 	if err := r.List(ctx, interfaces, client.InNamespace(device.Namespace), client.MatchingFields{v1alpha1.DeviceRefIndexKey: device.Name}); err != nil {
 		log.Error(err, "Failed to list Interfaces")
 		return nil
+	}
+	if r.isInterconnectMember(ctx, device.Namespace, interfaces.Items) {
+		return r.allRoutingDomainsInNamespace(ctx, device)
 	}
 	attachments := &overlayv1alpha1.NetworkAttachmentList{}
 	if err := r.List(ctx, attachments, client.InNamespace(device.Namespace)); err != nil {
@@ -833,6 +926,32 @@ func (r *RoutingDomainReconciler) deviceToRoutingDomain(ctx context.Context, obj
 	return requests
 }
 
+func (r *RoutingDomainReconciler) isInterconnectMember(ctx context.Context, namespace string, interfaces []v1alpha1.Interface) bool {
+	if len(interfaces) == 0 {
+		return false
+	}
+	interconnects := &evpnv1alpha1.InterconnectList{}
+	if err := r.List(ctx, interconnects, client.InNamespace(namespace)); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "Failed to list Interconnects")
+		return false
+	}
+	if len(interconnects.Items) == 0 {
+		return false
+	}
+	intfNames := sets.New[string]()
+	for i := range interfaces {
+		intfNames.Insert(interfaces[i].Name)
+	}
+	for i := range interconnects.Items {
+		for j := range interconnects.Items[i].Spec.InterfaceRefs {
+			if intfNames.Has(interconnects.Items[i].Spec.InterfaceRefs[j].Name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // defaultBGPToRoutingDomain enqueues RoutingDomains using the Device of the changed default BGP instance.
 func (r *RoutingDomainReconciler) defaultBGPToRoutingDomain(ctx context.Context, obj client.Object) []ctrl.Request {
 	bgp, ok := obj.(*v1alpha1.BGP)
@@ -843,6 +962,11 @@ func (r *RoutingDomainReconciler) defaultBGPToRoutingDomain(ctx context.Context,
 	if err := r.Get(ctx, client.ObjectKey{Namespace: bgp.Namespace, Name: bgp.Spec.DeviceRef.Name}, device); err != nil {
 		if !apierrors.IsNotFound(err) {
 			ctrl.LoggerFrom(ctx, "BGP", klog.KObj(bgp)).Error(err, "Failed to get Device for BGP")
+			return nil
+		}
+		interconnects := &evpnv1alpha1.InterconnectList{}
+		if listErr := r.List(ctx, interconnects, client.InNamespace(bgp.Namespace)); listErr == nil && len(interconnects.Items) > 0 {
+			return r.allRoutingDomainsInNamespace(ctx, bgp)
 		}
 		return nil
 	}
@@ -915,20 +1039,57 @@ func (r *RoutingDomainReconciler) networkToRoutingDomain(ctx context.Context, ob
 	return []ctrl.Request{{Namespace: network.Namespace, Name: network.Spec.RoutingDomainRef.Name}}
 }
 
-// claimToRoutingDomain is a [handler.MapFunc] that enqueues
-// the RoutingDomain associated with a VNI Claim.
+// claimToRoutingDomain is a [handler.MapFunc] that enqueues the RoutingDomain associated with a VNI Claim,
+// or all RoutingDomains in the namespace when an Interconnect site reservation Claim changes.
 func (r *RoutingDomainReconciler) claimToRoutingDomain(ctx context.Context, obj client.Object) []ctrl.Request {
 	claim, ok := obj.(*poolv1alpha1.Claim)
 	if !ok {
 		panic(fmt.Sprintf("Expected a Claim but got a %T", obj))
 	}
 
-	name := claim.Labels[evpnv1alpha1.RoutingDomainLabel]
-	if name == "" {
+	if name := claim.Labels[evpnv1alpha1.RoutingDomainLabel]; name != "" {
+		log := ctrl.LoggerFrom(ctx, "Claim", klog.KObj(claim))
+		log.V(2).Info("Enqueuing RoutingDomain for reconciliation", "name", name, "namespace", claim.Namespace)
+		return []ctrl.Request{{Namespace: claim.Namespace, Name: name}}
+	}
+	if claim.Labels[evpnv1alpha1.InterconnectLabel] != "" || strings.HasSuffix(claim.Name, siteClaimSuffix) {
+		return r.allRoutingDomainsInNamespace(ctx, claim)
+	}
+	return nil
+}
+
+func (r *RoutingDomainReconciler) interconnectInterfaceToRoutingDomain(ctx context.Context, obj client.Object) []ctrl.Request {
+	intf, ok := obj.(*v1alpha1.Interface)
+	if !ok {
+		panic(fmt.Sprintf("Expected an Interface but got a %T", obj))
+	}
+	if intf.Labels[evpnv1alpha1.InterconnectLabel] != "" {
+		return r.allRoutingDomainsInNamespace(ctx, intf)
+	}
+	interconnects := &evpnv1alpha1.InterconnectList{}
+	if err := r.List(ctx, interconnects, client.InNamespace(intf.Namespace)); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "Failed to list Interconnects")
 		return nil
 	}
+	for i := range interconnects.Items {
+		for j := range interconnects.Items[i].Spec.InterfaceRefs {
+			if interconnects.Items[i].Spec.InterfaceRefs[j].Name == intf.Name {
+				return r.allRoutingDomainsInNamespace(ctx, intf)
+			}
+		}
+	}
+	return nil
+}
 
-	log := ctrl.LoggerFrom(ctx, "Claim", klog.KObj(claim))
-	log.V(2).Info("Enqueuing RoutingDomain for reconciliation", "name", name, "namespace", claim.Namespace)
-	return []ctrl.Request{{Namespace: claim.Namespace, Name: name}}
+func (r *RoutingDomainReconciler) allRoutingDomainsInNamespace(ctx context.Context, obj client.Object) []ctrl.Request {
+	list := &overlayv1alpha1.RoutingDomainList{}
+	if err := r.List(ctx, list, client.InNamespace(obj.GetNamespace())); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "Failed to list RoutingDomains")
+		return nil
+	}
+	requests := make([]ctrl.Request, 0, len(list.Items))
+	for i := range list.Items {
+		requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+	}
+	return requests
 }
