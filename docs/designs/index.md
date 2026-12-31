@@ -30,3 +30,4 @@ original and update the original's status to `Superseded by NNNN`.
 | [0004](./0004-device-resource-locking.md) | Device Resource Locking | Accepted |
 | [0005](./0005-brick-architecture.md) | Brick Architecture | Accepted |
 | [0006](./0006-api-deprecation-strategy.md) | API Deprecation Strategy | Accepted |
+| [0007](./0007-interconnect.md) | EVPN Multi-Site Interconnect | Proposed |
