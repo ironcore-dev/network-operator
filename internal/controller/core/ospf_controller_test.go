@@ -17,6 +17,7 @@ import (
 
 	"github.com/ironcore-dev/network-operator/api/core/v1alpha1"
 	"github.com/ironcore-dev/network-operator/internal/conditions"
+	"github.com/ironcore-dev/network-operator/internal/provider"
 )
 
 var _ = Describe("OSPF Controller", func() {
@@ -122,6 +123,36 @@ var _ = Describe("OSPF Controller", func() {
 			By("Ensuring the resource is created in the provider")
 			Eventually(func(g Gomega) {
 				g.Expect(testDevices.StateFor(name).OSPF.Has("UNDERLAY")).To(BeTrue(), "Provider should have OSPF instance configured")
+			}).Should(Succeed())
+		})
+
+		It("Should persist parallel neighbors sharing a router ID in deterministic order", func() {
+			state := testDevices.StateFor(name)
+			state.Lock()
+			state.OSPFNeighbors = []provider.OSPFNeighbor{
+				{RouterID: "10.0.0.20", Address: "192.0.2.3", Interface: &v1alpha1.Interface{Name: "eth1-2"}, AdjacencyState: v1alpha1.OSPFNeighborStateFull},
+				{RouterID: "10.0.0.10", Address: "192.0.2.5", Interface: &v1alpha1.Interface{Name: "eth1-2"}, AdjacencyState: v1alpha1.OSPFNeighborStateFull},
+				{RouterID: "10.0.0.20", Address: "192.0.2.1", Interface: &v1alpha1.Interface{Name: "eth1-1"}, AdjacencyState: v1alpha1.OSPFNeighborStateFull},
+			}
+			state.Unlock()
+
+			// Trigger reconciliation by updating spec.
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				resource.Spec.LogAdjacencyChanges = new(true)
+				g.Expect(k8sClient.Update(ctx, resource)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				g.Expect(resource.Status.Neighbors).To(HaveExactElements(
+					SatisfyAll(HaveField("RouterID", "10.0.0.10"), HaveField("InterfaceRef.Name", "eth1-2"), HaveField("Address", "192.0.2.5")),
+					SatisfyAll(HaveField("RouterID", "10.0.0.20"), HaveField("InterfaceRef.Name", "eth1-1"), HaveField("Address", "192.0.2.1")),
+					SatisfyAll(HaveField("RouterID", "10.0.0.20"), HaveField("InterfaceRef.Name", "eth1-2"), HaveField("Address", "192.0.2.3")),
+				))
+				g.Expect(resource.Status.AdjacencySummary).To(Equal("3 Full"))
 			}).Should(Succeed())
 		})
 
@@ -332,6 +363,124 @@ var _ = Describe("OSPF Controller", func() {
 				operational := meta.FindStatusCondition(resource.Status.Conditions, v1alpha1.OperationalCondition)
 				g.Expect(operational).NotTo(BeNil())
 				g.Expect(operational.Status).To(Equal(metav1.ConditionUnknown))
+			}).Should(Succeed())
+		})
+	})
+
+	Context("When redistributeDirectRoutes is configured", func() {
+		var (
+			name  string
+			key   client.ObjectKey
+			other *v1alpha1.Device
+		)
+
+		BeforeEach(func() {
+			device := &v1alpha1.Device{
+				GenerateName: "test-ospf-redist-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: v1alpha1.DeviceSpec{
+					Endpoint: v1alpha1.Endpoint{Address: "192.168.10.2:9339"},
+					Provider: "test-provider",
+				},
+			}
+			Expect(k8sClient.Create(ctx, device)).To(Succeed())
+			name = device.Name
+			key = client.ObjectKey{Name: name, Namespace: metav1.NamespaceDefault}
+
+			other = &v1alpha1.Device{
+				GenerateName: "test-ospf-other-",
+				Namespace:    metav1.NamespaceDefault,
+				Spec: v1alpha1.DeviceSpec{
+					Endpoint: v1alpha1.Endpoint{Address: "192.168.10.3:9339"},
+					Provider: "test-provider",
+				},
+			}
+			Expect(k8sClient.Create(ctx, other)).To(Succeed())
+		})
+
+		AfterEach(func() {
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.OSPF{Name: name, Namespace: metav1.NamespaceDefault}))).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &v1alpha1.OSPF{}))).To(BeTrue())
+			}).Should(Succeed())
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.RoutingPolicy{Name: name + "-rp", Namespace: metav1.NamespaceDefault}))).To(Succeed())
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.RoutingPolicy{Name: name + "-other-rp", Namespace: metav1.NamespaceDefault}))).To(Succeed())
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1alpha1.Device{Name: name, Namespace: metav1.NamespaceDefault}))).To(Succeed())
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, other))).To(Succeed())
+		})
+
+		It("Should report missing or cross-device RoutingPolicy and recover via watch", func() {
+			rpName := name + "-rp"
+			otherRPName := name + "-other-rp"
+
+			Expect(k8sClient.Create(ctx, &v1alpha1.RoutingPolicy{
+				Name: otherRPName, Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.RoutingPolicySpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: other.Name},
+					Name:      "other-direct",
+					Statements: []v1alpha1.PolicyStatement{{
+						Sequence: 10,
+						Actions:  v1alpha1.PolicyActions{RouteDisposition: v1alpha1.AcceptRoute},
+					}},
+				},
+			})).To(Succeed())
+
+			// Create OSPF referencing a missing RoutingPolicy.
+			Expect(k8sClient.Create(ctx, &v1alpha1.OSPF{
+				Name: name, Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.OSPFSpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Instance:  "DCI",
+					RouterID:  "10.1.0.1",
+					RedistributeDirectRoutes: &v1alpha1.OSPFRedistributeDirectRoutes{
+						RoutingPolicyRef: v1alpha1.LocalObjectReference{Name: rpName},
+					},
+				},
+			})).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				configured := meta.FindStatusCondition(resource.Status.Conditions, v1alpha1.ConfiguredCondition)
+				g.Expect(configured).NotTo(BeNil())
+				g.Expect(configured.Status).To(Equal(metav1.ConditionFalse))
+				g.Expect(configured.Reason).To(Equal(v1alpha1.RoutingPolicyNotFoundReason))
+			}).Should(Succeed())
+
+			// Create the RoutingPolicy on the right device; watch wakes OSPF.
+			Expect(k8sClient.Create(ctx, &v1alpha1.RoutingPolicy{
+				Name: rpName, Namespace: metav1.NamespaceDefault,
+				Spec: v1alpha1.RoutingPolicySpec{
+					DeviceRef: v1alpha1.LocalObjectReference{Name: name},
+					Name:      "dci-lo-direct",
+					Statements: []v1alpha1.PolicyStatement{{
+						Sequence: 10,
+						Actions:  v1alpha1.PolicyActions{RouteDisposition: v1alpha1.AcceptRoute},
+					}},
+				},
+			})).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				g.Expect(conditions.IsConfigured(resource)).To(BeTrue())
+			}).Should(Succeed())
+
+			// Point to a cross-device RoutingPolicy -> CrossDeviceReferenceReason.
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				resource.Spec.RedistributeDirectRoutes.RoutingPolicyRef.Name = otherRPName
+				g.Expect(k8sClient.Update(ctx, resource)).To(Succeed())
+			}).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				resource := &v1alpha1.OSPF{}
+				g.Expect(k8sClient.Get(ctx, key, resource)).To(Succeed())
+				configured := meta.FindStatusCondition(resource.Status.Conditions, v1alpha1.ConfiguredCondition)
+				g.Expect(configured).NotTo(BeNil())
+				g.Expect(configured.Status).To(Equal(metav1.ConditionFalse))
+				g.Expect(configured.Reason).To(Equal(v1alpha1.CrossDeviceReferenceReason))
 			}).Should(Succeed())
 		})
 	})

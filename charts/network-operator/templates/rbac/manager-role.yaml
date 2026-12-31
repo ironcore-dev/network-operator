@@ -49,6 +49,7 @@ rules:
   - evpn.wireapi.dev
   resources:
   - fabrics
+  - interconnects
   verbs:
   - create
   - delete
@@ -61,12 +62,14 @@ rules:
   - evpn.wireapi.dev
   resources:
   - fabrics/finalizers
+  - interconnects/finalizers
   verbs:
   - update
 - apiGroups:
   - evpn.wireapi.dev
   resources:
   - fabrics/status
+  - interconnects/status
   verbs:
   - get
   - patch
@@ -75,10 +78,8 @@ rules:
   - nx.cisco.wireapi.dev
   resources:
   - aaaconfigs
-  - bgppeerconfigs
   - dhcprelayconfigs
   - ethernetsegmentconfigs
-  - evpninstanceconfigs
   - interfaceconfigs
   - lldpconfigs
   - managementaccessconfigs
@@ -92,7 +93,9 @@ rules:
   - nx.cisco.wireapi.dev
   resources:
   - bgpconfigs
+  - bgppeerconfigs
   - bordergateways
+  - evpninstanceconfigs
   - systems
   - vpcdomains
   verbs:

@@ -202,10 +202,11 @@ func detectTestBinaryDir() string {
 type MockProvider struct {
 	sync.Mutex
 
-	BorderGateway *nxv1alpha1.BorderGateway
-	NVE           *v1alpha1.NetworkVirtualizationEdge
-	Settings      *nxv1alpha1.System
-	VPCDomain     *nxv1alpha1.VPCDomain
+	BorderGateway          *nxv1alpha1.BorderGateway
+	EnsureBorderGatewayErr error
+	NVE                    *v1alpha1.NetworkVirtualizationEdge
+	Settings               *nxv1alpha1.System
+	VPCDomain              *nxv1alpha1.VPCDomain
 }
 
 var (
@@ -277,6 +278,9 @@ func (p *MockProvider) GetStatusVPCDomain(_ context.Context) (nxos.VPCDomainStat
 func (p *MockProvider) EnsureBorderGatewaySettings(ctx context.Context, req *nxos.BorderGatewaySettingsRequest) error {
 	p.Lock()
 	defer p.Unlock()
+	if p.EnsureBorderGatewayErr != nil {
+		return p.EnsureBorderGatewayErr
+	}
 	p.BorderGateway = req.BorderGateway
 	return nil
 }

@@ -1,0 +1,101 @@
+# Declarative gNOI Ping probes verifying intra-AZ VIP enrollment, cross-AZ DCI reachability,
+# and underlay isolation between sites.
+apiVersion: wireapi.dev/v1alpha1
+kind: Probe
+metadata:
+  name: cross-az-bgw-a-reaches-bgw-2a-lo0-expect-true
+  annotations:
+    description: "AZ-1 BGW-A lo0 (10.1.0.3) -> AZ-2 BGW-A lo0 (10.2.0.3) across ISN (EVPN eBGP transport)"
+spec:
+  deviceRef:
+    name: bgw-1a
+  type: Ping
+  ping:
+    address: "10.2.0.3"
+    sourceInterface:
+      interfaceRef:
+        name: az1-bgw-1a-lo0
+    vrf:
+      name: default
+    count: 3
+    timeout: 5s
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Probe
+metadata:
+  name: cross-az-bgw-b-reaches-bgw-2b-lo0-expect-true
+  annotations:
+    description: "AZ-1 BGW-B lo0 (10.1.0.4) -> AZ-2 BGW-B lo0 (10.2.0.4) across ISN (EVPN eBGP transport)"
+spec:
+  deviceRef:
+    name: bgw-1b
+  type: Ping
+  ping:
+    address: "10.2.0.4"
+    sourceInterface:
+      interfaceRef:
+        name: az1-bgw-1b-lo0
+    vrf:
+      name: default
+    count: 3
+    timeout: 5s
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Probe
+metadata:
+  name: intra-leaf-1-reaches-local-bgw-vip-expect-true
+  annotations:
+    description: "AZ-1 leaf lo0 -> AZ-1 anycast VIP lo9 (10.1.9.1) via Fabric underlay loopbackSelector"
+spec:
+  deviceRef:
+    name: leaf-1
+  type: Ping
+  ping:
+    address: "10.1.9.1"
+    sourceInterface:
+      interfaceRef:
+        name: az1-leaf-1-lo0
+    vrf:
+      name: default
+    count: 3
+    timeout: 5s
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Probe
+metadata:
+  name: cross-az-bgw-1a-reaches-az2-bgw-vip-expect-true
+  annotations:
+    description: "AZ-1 BGW-A lo0 -> AZ-2 anycast VIP lo9 (10.2.9.1) across ISN (Multi-Site VXLAN underlay)"
+spec:
+  deviceRef:
+    name: bgw-1a
+  type: Ping
+  ping:
+    address: "10.2.9.1"
+    sourceInterface:
+      interfaceRef:
+        name: az1-bgw-1a-lo0
+    vrf:
+      name: default
+    count: 3
+    timeout: 5s
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Probe
+metadata:
+  name: cross-az-leaf-underlay-isolation-expect-false
+  annotations:
+    description: "Negative check (expect False): AZ-1 leaf lo0 -> AZ-2 leaf lo0 (10.2.0.2) must not leak across DCI"
+spec:
+  deviceRef:
+    name: leaf-1
+  type: Ping
+  ping:
+    address: "10.2.0.2"
+    sourceInterface:
+      interfaceRef:
+        name: az1-leaf-1-lo0
+    vrf:
+      name: default
+    count: 3
+    timeout: 5s

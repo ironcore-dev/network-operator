@@ -1,0 +1,122 @@
+# Replace endpoint addresses with the management IPs assigned by containerlab
+# (inspect with `containerlab inspect -t topology.clab.yml`).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fabric-credentials
+type: kubernetes.io/basic-auth
+stringData:
+  username: admin
+  password: admin
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: spine-1
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: evpn-spine
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.11:9339
+    secretRef:
+      name: fabric-credentials
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: leaf-1
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: evpn-leaf
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.12:9339
+    secretRef:
+      name: fabric-credentials
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: bgw-1a
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: evpn-bgw
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.13:9339
+    secretRef:
+      name: fabric-credentials
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: bgw-1b
+  labels:
+    topology.kubernetes.io/zone: az1
+    wireapi.dev/role: evpn-bgw
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.14:9339
+    secretRef:
+      name: fabric-credentials
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: spine-2
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: evpn-spine
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.15:9339
+    secretRef:
+      name: fabric-credentials
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: leaf-2
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: evpn-leaf
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.16:9339
+    secretRef:
+      name: fabric-credentials
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: bgw-2a
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: evpn-bgw
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.17:9339
+    secretRef:
+      name: fabric-credentials
+---
+apiVersion: wireapi.dev/v1alpha1
+kind: Device
+metadata:
+  name: bgw-2b
+  labels:
+    topology.kubernetes.io/zone: az2
+    wireapi.dev/role: evpn-bgw
+spec:
+  provider: nx.cisco.wireapi.dev
+  endpoint:
+    address: 172.20.20.18:9339
+    secretRef:
+      name: fabric-credentials
